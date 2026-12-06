@@ -8,9 +8,9 @@ It follows the approach of [docxify](https://github.com/mempipe/docxify), Mempip
 
 The first pipeline, [00001](docs/pipelines/00001-deck-engine/intent.md), is being built. Its [spec](docs/pipelines/00001-deck-engine/spec.md) records the decisions, and its [plan](docs/pipelines/00001-deck-engine/plan.md) says what is verified.
 
-- `crates/deck-engine` opens a PPTX, reads the deck, prepares commands and exports.
-- `crates/deck-engine-yrs` is the replica: the shared editing state in Yrs, with sync and undo.
-- `crates/deckify` is the command line.
+- `crates/deckify-engine` opens a PPTX, reads the deck, prepares commands and exports.
+- `crates/deckify-engine-yrs` is the replica: the shared editing state in Yrs, with sync and undo.
+- `crates/deckify-cli` is the command line.
 
 No export has been opened in PowerPoint yet. Nothing is published to a registry.
 
@@ -19,10 +19,10 @@ No export has been opened in PowerPoint yet. Nothing is published to a registry.
 The command line reads and writes JSON:
 
 ```bash
-cargo run -p deckify -- inspect deck.pptx
-cargo run -p deckify -- apply deck.pptx commands.json --out edited.pptx
-cargo run -p deckify -- validate edited.pptx
-cargo run -p deckify -- schema
+cargo run -p deckify-cli -- inspect deck.pptx
+cargo run -p deckify-cli -- apply deck.pptx commands.json --out edited.pptx
+cargo run -p deckify-cli -- validate edited.pptx
+cargo run -p deckify-cli -- schema
 ```
 
 `inspect` names every node and says whether it can be edited. `commands.json` is an array of commands that name nodes by those IDs:

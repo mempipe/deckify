@@ -124,7 +124,18 @@ dependencies = [
 ]
 
 [[package]]
-name = "deck-engine"
+name = "deckify-cli"
+version = "0.0.0"
+dependencies = [
+ "deckify-engine",
+ "deckify-engine-yrs",
+ "schemars",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "deckify-engine"
 version = "0.0.0"
 dependencies = [
  "roxmltree",
@@ -136,25 +147,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "deck-engine-yrs"
+name = "deckify-engine-yrs"
 version = "0.0.0"
 dependencies = [
- "deck-engine",
+ "deckify-engine",
  "serde_json",
  "sha2",
  "thiserror",
  "yrs",
-]
-
-[[package]]
-name = "deckify"
-version = "0.0.0"
-dependencies = [
- "deck-engine",
- "deck-engine-yrs",
- "schemars",
- "serde",
- "serde_json",
 ]
 
 [[package]]

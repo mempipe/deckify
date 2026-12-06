@@ -43,7 +43,7 @@ fn inspect_prints_the_deck_as_json() {
     let output = deckify(&["inspect", &fixture("basic.pptx")], None);
     assert!(output.status.success());
     let deck = json_of(&output.stdout);
-    assert_eq!(deck["format"], "deck-engine.inspect/1");
+    assert_eq!(deck["format"], "deckify-engine.inspect/1");
     assert_eq!(deck["slides"][1]["id"], "slide:257");
     assert_eq!(deck["slides"][1]["shapes"][0]["support"], "editable");
     assert_eq!(deck["slides"][1]["shapes"][8]["support"], "opaque");

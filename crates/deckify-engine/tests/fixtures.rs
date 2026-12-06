@@ -8,7 +8,7 @@ fn the_checked_in_decks_are_what_the_generator_writes() {
     for (name, bytes) in fixtures::all() {
         assert!(
             fixture(name) == bytes,
-            "{name} differs: run `cargo run -p deck-engine --example make_fixtures`"
+            "{name} differs: run `cargo run -p deckify-engine --example make_fixtures`"
         );
     }
 }
@@ -33,7 +33,7 @@ fn every_deck() -> Vec<(String, Vec<u8>)> {
 #[test]
 fn every_deck_opens_validates_and_exports_unchanged() {
     for (name, bytes) in every_deck() {
-        let report = deck_engine::validate_package(&bytes);
+        let report = deckify_engine::validate_package(&bytes);
         assert!(report.valid, "{name}: {:#?}", report.issues);
         let session = Session::open(&bytes);
         serde_json::to_string(&session.deck()).unwrap();
@@ -52,7 +52,10 @@ fn every_deck_takes_each_kind_of_edit_it_allows() {
         let deck = Session::open(&bytes).deck();
         let mut edits = Vec::new();
         for slide in &deck.slides {
-            fn walk<'a>(shapes: &'a [deck_engine::Shape], out: &mut Vec<&'a deck_engine::Shape>) {
+            fn walk<'a>(
+                shapes: &'a [deckify_engine::Shape],
+                out: &mut Vec<&'a deckify_engine::Shape>,
+            ) {
                 for shape in shapes {
                     out.push(shape);
                     walk(&shape.children, out);
@@ -61,7 +64,7 @@ fn every_deck_takes_each_kind_of_edit_it_allows() {
             let mut shapes = Vec::new();
             walk(&slide.shapes, &mut shapes);
             for shape in shapes {
-                let editable = shape.support == deck_engine::Support::Editable;
+                let editable = shape.support == deckify_engine::Support::Editable;
                 if let Some(frame) = shape.frame.filter(|_| editable) {
                     edits.push(json!([
                         {"type": "move_shape", "shape": shape.id, "x": frame.x + 100, "y": frame.y + 100},
@@ -71,7 +74,7 @@ fn every_deck_takes_each_kind_of_edit_it_allows() {
                 let Some(body) = shape
                     .text
                     .as_ref()
-                    .filter(|b| b.support == deck_engine::Support::Editable)
+                    .filter(|b| b.support == deckify_engine::Support::Editable)
                 else {
                     continue;
                 };
@@ -108,13 +111,13 @@ fn every_deck_takes_each_kind_of_edit_it_allows() {
             match session.try_apply(&commands(edit.clone())) {
                 Ok(_) => applied += 1,
                 // A slide another links to, or already last.
-                Err(deck_engine::PrepareError::Refused(_)) => continue,
+                Err(deckify_engine::PrepareError::Refused(_)) => continue,
                 Err(other) => panic!("{name}: {edit}: {other}"),
             }
             let exported = session.export();
             let again = Session::open(&exported);
             let (before, after) = (session.deck(), again.deck());
-            let texts = |deck: &deck_engine::Deck| -> Vec<String> {
+            let texts = |deck: &deckify_engine::Deck| -> Vec<String> {
                 let json = serde_json::to_value(deck).unwrap();
                 let mut out = Vec::new();
                 fn collect(value: &serde_json::Value, out: &mut Vec<String>) {

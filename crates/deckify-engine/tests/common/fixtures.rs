@@ -1,6 +1,6 @@
 //! The generated fixture decks, as hand-written OOXML.
 //!
-//! `cargo run -p deck-engine --example make_fixtures` writes them to
+//! `cargo run -p deckify-engine --example make_fixtures` writes them to
 //! `fixtures/generated/`. ZIP timestamps are fixed, so the output is
 //! reproducible, and a test fails when a checked-in deck differs.
 

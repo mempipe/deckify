@@ -105,7 +105,7 @@ fn every_pair_of_edits_converges() {
                             one_value(kept).is_some() && one_value(kept) == one_value(undone);
                         if !both_remove && !one_value {
                             let mut alone =
-                                deck_engine_yrs::Replica::open(8, &fixture("contract.pptx"))
+                                deckify_engine_yrs::Replica::open(8, &fixture("contract.pptx"))
                                     .unwrap();
                             apply(&mut alone, json!([kept]));
                             let alone = alone.deck().unwrap();
@@ -126,7 +126,7 @@ fn every_pair_of_edits_converges() {
 
 /// What a deck shows, leaving out the names of slides made since, which
 /// carry their maker's client.
-fn shown(deck: &deck_engine::Deck) -> Value {
+fn shown(deck: &deckify_engine::Deck) -> Value {
     let mut value = serde_json::to_value(&deck.slides).unwrap();
     fn strip(value: &mut Value) {
         match value {

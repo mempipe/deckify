@@ -1,7 +1,7 @@
 #![allow(dead_code)]
 
-use deck_engine::{Command, Deck, NodeId};
-use deck_engine_yrs::Replica;
+use deckify_engine::{Command, Deck, NodeId};
+use deckify_engine_yrs::Replica;
 
 pub fn fixture(name: &str) -> Vec<u8> {
     let path = format!(
@@ -34,7 +34,7 @@ pub fn text(deck: &Deck, shape: &str) -> Vec<String> {
 
 /// The title of each slide, in the order shown. A slide made since reads `+`.
 pub fn titles(deck: &Deck) -> String {
-    let title = |slide: &deck_engine::Slide| match slide.part {
+    let title = |slide: &deckify_engine::Slide| match slide.part {
         Some(_) => text(deck, &format!("{}/shape:1", slide.id)).concat(),
         None => "+".to_string(),
     };
@@ -120,9 +120,9 @@ impl Session {
         let how = self.delivery;
         let deck = self.alice.deck().unwrap();
         let exported = self.alice.export().unwrap();
-        let report = deck_engine::validate_package(&exported);
+        let report = deckify_engine::validate_package(&exported);
         assert!(report.valid, "{how:?}: {:#?}", report.issues);
-        deck_engine::Base::open(&exported).unwrap();
+        deckify_engine::Base::open(&exported).unwrap();
 
         // Someone who joins now, from what Bob saved.
         let mut late = Replica::join(4, &self.bytes, &self.bob.save()).unwrap();

@@ -18,13 +18,13 @@ The goal is the outcome in the [intent](intent.md). The decisions are in the [sp
 
 | Outcome | Verified by |
 | --- | --- |
-| The engine opens a PPTX into a document that can be walked | `crates/deck-engine/tests/open.rs` |
+| The engine opens a PPTX into a document that can be walked | `crates/deckify-engine/tests/open.rs` |
 | Nothing is dropped, and a deck exported with no edit copies every part | `tests/export.rs`: `an_export_with_no_edit_is_the_original_bytes`, `an_edit_rewrites_only_the_part_it_reaches`, `reordering_rewrites_only_the_presentation_part`. `tests/fixtures.rs`: `every_deck_opens_validates_and_exports_unchanged` |
-| An agent can use it without reading the source | `crates/deckify/tests/cli.rs` |
+| An agent can use it without reading the source | `crates/deckify-cli/tests/cli.rs` |
 | Node IDs are stable | `tests/open.rs`: `the_same_bytes_give_the_same_ids` |
-| An edit is a command that applies whole or is refused | `crates/deck-engine/tests/commands.rs`, and `a_refused_batch_changes_nothing_and_sends_nothing` in `crates/deck-engine-yrs/tests/sync.rs` |
+| An edit is a command that applies whole or is refused | `crates/deckify-engine/tests/commands.rs`, and `a_refused_batch_changes_nothing_and_sends_nothing` in `crates/deckify-engine-yrs/tests/sync.rs` |
 | Every edit goes through a deck replica | The command line edits only through `Replica`. `one_person_edits_through_a_replica_and_undoes_back_to_the_file` in `tests/sync.rs` |
-| Replicas converge | `crates/deck-engine-yrs/tests/contract.rs`, rows 1 to 17, and `tests/pairs.rs` |
+| Replicas converge | `crates/deckify-engine-yrs/tests/contract.rs`, rows 1 to 17, and `tests/pairs.rs` |
 | A person's undo takes back their own change | Rows 12, 13, 14, 16 and 17, and the undo runs of `tests/pairs.rs` |
 | State syncs | `tests/sync.rs`, and the joiners in every contract row |
 | The edited deck exports as a PPTX that passes package validation | Every export in the tests above is validated and opened again. `tests/fixtures.rs`: `every_deck_takes_each_kind_of_edit_it_allows` |

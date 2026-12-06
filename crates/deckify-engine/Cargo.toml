@@ -1,5 +1,5 @@
 [package]
-name = "deck-engine"
+name = "deckify-engine"
 description = "Preservation-first PPTX engine: OOXML package, deck model, edit commands, selective export"
 version.workspace = true
 edition.workspace = true

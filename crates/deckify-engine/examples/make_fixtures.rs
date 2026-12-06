@@ -1,6 +1,6 @@
 //! Writes the generated fixture decks to `fixtures/generated/`.
 //!
-//!     cargo run -p deck-engine --example make_fixtures
+//!     cargo run -p deckify-engine --example make_fixtures
 
 #[path = "../tests/common/fixtures.rs"]
 mod fixtures;

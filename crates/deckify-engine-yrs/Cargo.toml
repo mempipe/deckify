@@ -1,12 +1,12 @@
 [package]
-name = "deck-engine-yrs"
-description = "The deck replica: deck-engine's shared editing state in Yrs, with sync and undo"
+name = "deckify-engine-yrs"
+description = "The deck replica: deckify-engine's shared editing state in Yrs, with sync and undo"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
 [dependencies]
-deck-engine = { path = "../deck-engine" }
+deckify-engine = { path = "../deckify-engine" }
 sha2 = "0.10"
 thiserror = { workspace = true }
 # Exact pin: the update encoding is what docxify measured, and a replica's

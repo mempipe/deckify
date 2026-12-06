@@ -11,8 +11,8 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use deck_engine::state::{Basis, Item, Position};
-use deck_engine::{
+use deckify_engine::state::{Basis, Item, Position};
+use deckify_engine::{
     Base, Command, Corrupt, Deck, ExportError, NodeId, OpenError, PrepareError, Refusal, State,
     Write, prepare, read,
 };
@@ -27,7 +27,7 @@ use yrs::{
 
 /// The shared state's format. Replicas of different formats cannot share a
 /// session.
-pub const FORMAT: &str = "deck-engine.yrs/1";
+pub const FORMAT: &str = "deckify-engine.yrs/1";
 
 /// Every replica writes the seed as this client, so the seeds of two replicas
 /// opened from the same bytes are the same items.
@@ -410,7 +410,7 @@ impl Replica {
     pub fn export(&mut self) -> Result<Vec<u8>, ReplicaError> {
         self.state()?;
         let state = self.state.as_ref().expect("just read");
-        Ok(deck_engine::export(&self.base, state)?)
+        Ok(deckify_engine::export(&self.base, state)?)
     }
 
     /// Applies a batch of commands as one change. Each command names nodes of

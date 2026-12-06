@@ -5,7 +5,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 /// The contract the inspection JSON follows.
-pub const INSPECT_FORMAT: &str = "deck-engine.inspect/1";
+pub const INSPECT_FORMAT: &str = "deckify-engine.inspect/1";
 
 /// A node's name. A slide or a shape keeps its ID through every edit, on
 /// every replica. A paragraph's or a run's ID is its place in one view.

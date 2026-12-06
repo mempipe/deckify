@@ -136,7 +136,7 @@ fn a_part_the_source_never_reached_survives_a_deletion() {
 fn validation_reports_what_an_export_could_break() {
     let basic = fixture("basic.pptx");
     let codes = |bytes: &[u8]| {
-        let report = deck_engine::validate_package(bytes);
+        let report = deckify_engine::validate_package(bytes);
         assert_eq!(report.valid, report.issues.is_empty());
         let mut codes: Vec<_> = report.issues.iter().map(|i| i.code).collect();
         codes.sort_unstable();

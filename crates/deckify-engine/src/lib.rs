@@ -3,7 +3,7 @@
 //! [`Base::open`] parses a PPTX once. A deck is read from the base and a
 //! [`State`] of shared facts, and nothing edits the base. [`prepare`] checks
 //! a batch of [`Command`]s and returns the writes they need; a replica, such
-//! as `deck-engine-yrs`, commits them. [`export`] writes a PPTX in which
+//! as `deckify-engine-yrs`, commits them. [`export`] writes a PPTX in which
 //! every part no edit reached is copied from the source.
 
 mod command;

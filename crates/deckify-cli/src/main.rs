@@ -10,8 +10,8 @@
 
 use std::io::Read;
 
-use deck_engine::{Command, Deck, NodeId, Refusal, ValidationReport, validate_package};
-use deck_engine_yrs::{Replica, ReplicaError};
+use deckify_engine::{Command, Deck, NodeId, Refusal, ValidationReport, validate_package};
+use deckify_engine_yrs::{Replica, ReplicaError};
 use schemars::JsonSchema;
 use serde::Serialize;
 use serde_json::{Value, json};

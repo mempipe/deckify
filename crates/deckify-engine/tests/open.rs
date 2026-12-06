@@ -1,7 +1,7 @@
 mod common;
 
 use common::*;
-use deck_engine::{Base, OpenError, ShapeKind, Support};
+use deckify_engine::{Base, OpenError, ShapeKind, Support};
 use serde_json::json;
 
 #[test]
@@ -164,7 +164,7 @@ fn the_same_bytes_give_the_same_ids() {
     let once = serde_json::to_string(&Session::fixture("basic.pptx").deck()).unwrap();
     let again = serde_json::to_string(&Session::fixture("basic.pptx").deck()).unwrap();
     assert_eq!(once, again);
-    assert!(once.contains(r#""format":"deck-engine.inspect/1""#));
+    assert!(once.contains(r#""format":"deckify-engine.inspect/1""#));
 }
 
 #[test]

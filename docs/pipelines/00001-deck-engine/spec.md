@@ -10,6 +10,7 @@ These are not the builder's to change.
 - 2026-12-06, shape: it follows docxify's philosophy. It is built for agents first. The engine parses a deck into an intermediate representation. Editing goes through a deck replica that keeps its state in Yrs. Replicas sync their state.
 - 2026-12-06, first edits: text in shapes and placeholders, moving and resizing shapes, and adding, deleting and reordering slides.
 - 2026-12-06, approval: the operator approved the intent and asked for the build to start.
+- 2026-12-06, names: every crate is named `deckify-*`, not `deck-*`.
 
 ## The repository
 
@@ -19,19 +20,19 @@ Proposed: awaiting operator approval.
 
 | Crate | Holds | Depends on |
 | --- | --- | --- |
-| `deck-engine` | The package, the document model, the commands, the reading rules, export and validation | No CRDT library |
-| `deck-engine-yrs` | The replica: shared state in Yrs, sync and undo | `deck-engine`, `yrs` |
-| `deckify` | The command line, as the binary `deckify` | Both |
+| `deckify-engine` | The package, the document model, the commands, the reading rules, export and validation | No CRDT library |
+| `deckify-engine-yrs` | The replica: shared state in Yrs, sync and undo | `deckify-engine`, `yrs` |
+| `deckify-cli` | The command line, as the binary `deckify` | Both |
 
-The names follow docxify's `docx-engine` and `docx-engine-yrs`, so a reader of one repository finds the same part in the other.
+The operator set the `deckify-` prefix. The rest of each name follows docxify's `docx-engine` and `docx-engine-yrs`, so a reader of one repository finds the same part in the other. The contracts are named after the engine crate: `deckify-engine.inspect/1` and `deckify-engine.yrs/1`.
 
-The command line is its own crate because the intent sends every edit through a replica. A command line inside `deck-engine` could not edit without making the core depend on Yrs.
+The command line is its own crate because the intent sends every edit through a replica. A command line inside `deckify-engine` could not edit without making the core depend on Yrs.
 
 ### D2 — The package layer is copied from docxify, not shared
 
 Proposed: awaiting operator approval.
 
-`deck-engine` starts from a copy of three docxify files at commit `a20ea2785086736a422d7d5ed9ea765fef147a14`: `package.rs`, the namespace-neutral helpers of `xml.rs`, and `validate.rs`. The Word-specific parts are replaced: the relationship constants, the main content types, and the check that a package is a Word document. Export's loop over the ZIP entries follows docxify's `export.rs`. Both repositories are Mempipe's and carry the same license.
+`deckify-engine` starts from a copy of three docxify files at commit `a20ea2785086736a422d7d5ed9ea765fef147a14`: `package.rs`, the namespace-neutral helpers of `xml.rs`, and `validate.rs`. The Word-specific parts are replaced: the relationship constants, the main content types, and the check that a package is a Word document. Export's loop over the ZIP entries follows docxify's `export.rs`. Both repositories are Mempipe's and carry the same license.
 
 A shared crate was the other choice. It is not taken now, for these reasons:
 
@@ -190,7 +191,7 @@ Unless a row gives a sequence, the two edits happen concurrently and then sync.
 
 What the tests cover:
 
-- **Every row** runs in `crates/deck-engine-yrs/tests/contract.rs`, on `fixtures/generated/contract.pptx`, and row 16 on `links.pptx`.
+- **Every row** runs in `crates/deckify-engine-yrs/tests/contract.rs`, on `fixtures/generated/contract.pptx`, and row 16 on `links.pptx`.
 - **Each row runs with four replicas.** Alice and Bob each open the file on their own. Cara joins from what Alice saved and only receives. A fourth joins after the edits, from what Bob saved.
 - **Each row runs under three deliveries to Cara:** Alice's update first, Bob's first, and every update twice.
 - **Each run compares** the four decks and the four exported files byte for byte, validates the export, and opens it again.
@@ -211,11 +212,11 @@ Taken for now, and the operator can move each. All three are what Yrs's undo doe
 
 Proposed: awaiting operator approval.
 
-- **The core has one editing model and no CRDT.** `deck_engine::State` is a plain snapshot of the facts in D7. `read` turns a base and a state into a deck. `prepare` checks a batch of commands against a private copy of the state and returns the writes they need. `export` turns a base and a state into a PPTX.
-- **The replica is an adapter.** `deck_engine_yrs::Replica` keeps the facts in Yrs, takes a snapshot, asks the core to prepare, and commits the writes in one Yrs transaction. It then reads the snapshot again from Yrs, so the view comes from the stored facts and never from the prediction.
+- **The core has one editing model and no CRDT.** `deckify_engine::State` is a plain snapshot of the facts in D7. `read` turns a base and a state into a deck. `prepare` checks a batch of commands against a private copy of the state and returns the writes they need. `export` turns a base and a state into a PPTX.
+- **The replica is an adapter.** `deckify_engine_yrs::Replica` keeps the facts in Yrs, takes a snapshot, asks the core to prepare, and commits the writes in one Yrs transaction. It then reads the snapshot again from Yrs, so the view comes from the stored facts and never from the prediction.
 - **There is no headless editor.** The intent sends every edit through a replica. The core's tests drive `prepare` and `read` directly.
 - **Every replica seeds itself.** The seed is the text of every editable text body, written as Yrs client 0 in a fixed order. Two replicas opened from the same bytes write the same seed, item for item, so they can exchange updates without one having saved for the other. Client 0 is reserved, and a replica refuses it.
-- **The seed names its format and its base.** The format is `deck-engine.yrs/1`. The base is the SHA-256 of the PPTX. Joining from a saved state checks both and refuses a mismatch. An update on its own carries neither, so the transport must keep replicas of different bases apart. docxify has the same limit.
+- **The seed names its format and its base.** The format is `deckify-engine.yrs/1`. The base is the SHA-256 of the PPTX. Joining from a saved state checks both and refuses a mismatch. An update on its own carries neither, so the transport must keep replicas of different bases apart. docxify has the same limit.
 - **Sync is Yrs's.** A replica gives its whole state, its state vector, the update another state vector lacks, and its own unsent changes. It takes any update, in any order, any number of times.
 - **Undo is Yrs's undo manager over this replica's writes.** One batch is one step. Updates from others are not tracked.
 - **Every command rebuilds the view.** The cost is proportional to the deck, not to the edit. Nothing draws from the view yet, so nothing needs the incremental redraw docxify has. That waits for the editor.
@@ -236,7 +237,7 @@ Proposed: awaiting operator approval.
 - `apply` names what each command made by its ID in the written deck. The written deck is a new file (D5), so a slide added in this run is named as the next `inspect` will name it.
 - Errors are JSON on standard error, as `{"error": {...}}` with a `code` an agent can branch on and a `message` a person can read. A refusal's code is its kind, such as `unknown_node`, and it carries the command's place in the batch.
 - The schema is generated by `schemars` from the Rust types that the JSON is read into and written from. It is printed on demand and not checked in, so it cannot drift from the code.
-- The inspection names its contract, `deck-engine.inspect/1`.
+- The inspection names its contract, `deckify-engine.inspect/1`.
 
 The command line does not keep a session between runs. Each `apply` starts from a file and ends with a file. A long-lived agent that shares a session uses the replica as a library, until bindings exist.
 
@@ -244,7 +245,7 @@ The command line does not keep a session between runs. Each `apply` starts from 
 
 Proposed: awaiting operator approval.
 
-- **Generated decks** are written by `cargo run -p deck-engine --example make_fixtures` into `fixtures/generated/`. Each is hand-written OOXML with fixed ZIP timestamps, so the output is reproducible. A test fails when a checked-in fixture differs from what the generator writes.
+- **Generated decks** are written by `cargo run -p deckify-engine --example make_fixtures` into `fixtures/generated/`. Each is hand-written OOXML with fixed ZIP timestamps, so the output is reproducible. A test fails when a checked-in fixture differs from what the generator writes.
 - **Real-world decks** live in `fixtures/real-world/`, with a [README](../../../fixtures/real-world/README.md) naming each file's producer, source and license. Four were written by PowerPoint and come from Open-Xml-PowerTools under the MIT license. One is written by python-pptx from a script in that directory.
 - **A test runs every fixture** through open, inspect and export with no edit. It then makes each edit the deck allows, one at a time: every shape moved and resized, every paragraph typed in, split, emptied and joined, every slide moved and deleted, and a slide added from every layout. Each export is validated and opened again, and must read as the replica did.
 - **No generated fixture has been opened in PowerPoint.** They are hand-written to the format's definition. The real-world decks are the evidence that the engine reads what PowerPoint writes.

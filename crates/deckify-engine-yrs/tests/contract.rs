@@ -65,7 +65,7 @@ fn row_3_typing_inside_text_someone_deletes() {
             // Bob's character keeps the formatting he stated, with no run of
             // the deleted text left around it.
             let exported = session.cara.export().unwrap();
-            let again = deck_engine_yrs::Replica::open(9, &exported)
+            let again = deckify_engine_yrs::Replica::open(9, &exported)
                 .unwrap()
                 .deck()
                 .unwrap();
@@ -246,7 +246,7 @@ fn row_15_two_slides_added_at_the_same_place() {
             );
             // The file gives them slide IDs and parts of their own.
             let exported = session.bob.export().unwrap();
-            let again = deck_engine_yrs::Replica::open(9, &exported)
+            let again = deckify_engine_yrs::Replica::open(9, &exported)
                 .unwrap()
                 .deck()
                 .unwrap();

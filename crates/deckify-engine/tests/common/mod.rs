@@ -5,7 +5,7 @@ pub mod fixtures;
 use std::collections::BTreeMap;
 use std::io::{Cursor, Read, Write};
 
-use deck_engine::{Base, Command, Deck, NodeId, PrepareError, State, prepare, read};
+use deckify_engine::{Base, Command, Deck, NodeId, PrepareError, State, prepare, read};
 
 pub fn fixture(name: &str) -> Vec<u8> {
     let path = format!(
@@ -119,8 +119,8 @@ impl Session {
 
     /// The exported deck, which must validate and open again.
     pub fn export(&self) -> Vec<u8> {
-        let bytes = deck_engine::export(&self.base, &self.state).unwrap();
-        let report = deck_engine::validate_package(&bytes);
+        let bytes = deckify_engine::export(&self.base, &self.state).unwrap();
+        let report = deckify_engine::validate_package(&bytes);
         assert!(report.valid, "{:#?}", report.issues);
         Base::open(&bytes).unwrap();
         bytes

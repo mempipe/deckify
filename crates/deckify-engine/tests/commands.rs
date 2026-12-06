@@ -1,7 +1,7 @@
 mod common;
 
 use common::*;
-use deck_engine::Base;
+use deckify_engine::Base;
 use serde_json::json;
 
 const BODY: &str = "slide:257/shape:2";
@@ -506,11 +506,11 @@ fn slide_commands_are_refused_in_a_deck_with_sections() {
 
 #[test]
 fn a_command_with_a_field_it_does_not_have_is_not_read() {
-    let unknown = serde_json::from_value::<deck_engine::Command>(
+    let unknown = serde_json::from_value::<deckify_engine::Command>(
         json!({"type": "delete_slide", "slide": "slide:1", "force": true}),
     );
     assert!(unknown.is_err());
-    let unknown = serde_json::from_value::<deck_engine::Command>(
+    let unknown = serde_json::from_value::<deckify_engine::Command>(
         json!({"type": "paint", "slide": "slide:1"}),
     );
     assert!(unknown.is_err());

@@ -1,13 +1,17 @@
 [package]
-name = "deckify"
+name = "deckify-cli"
 description = "Command line for the deck engine: inspect, apply commands, validate, print the schema"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
+[[bin]]
+name = "deckify"
+path = "src/main.rs"
+
 [dependencies]
-deck-engine = { path = "../deck-engine", features = ["schema"] }
-deck-engine-yrs = { path = "../deck-engine-yrs" }
+deckify-engine = { path = "../deckify-engine", features = ["schema"] }
+deckify-engine-yrs = { path = "../deckify-engine-yrs" }
 schemars = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
