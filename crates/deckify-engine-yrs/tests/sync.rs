@@ -119,6 +119,24 @@ fn several_batches_leave_as_one_update_with_undo_included() {
 }
 
 #[test]
+fn a_client_yrs_cannot_tell_from_another_is_refused() {
+    let bytes = fixture("contract.pptx");
+    let largest = (1 << 53) - 1;
+    assert!(Replica::open(largest, &bytes).is_ok());
+    // Yrs keeps 53 bits of a client, so these would be clients 0 and 1.
+    for client in [1 << 53, (1 << 53) + 1, u64::MAX] {
+        assert!(matches!(
+            Replica::open(client, &bytes),
+            Err(ReplicaError::ClientOutOfRange { client: found }) if found == client
+        ));
+        assert!(matches!(
+            Replica::join(client, &bytes, &Replica::open(1, &bytes).unwrap().save()),
+            Err(ReplicaError::ClientOutOfRange { .. })
+        ));
+    }
+}
+
+#[test]
 fn joining_checks_the_format_and_the_base() {
     let bytes = fixture("contract.pptx");
     let alice = Replica::open(1, &bytes).unwrap();

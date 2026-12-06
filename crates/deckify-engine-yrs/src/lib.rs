@@ -33,6 +33,10 @@ pub const FORMAT: &str = "deckify-engine.yrs/1";
 /// opened from the same bytes are the same items.
 const SEED_CLIENT: u64 = 0;
 
+/// Yrs keeps 53 bits of a client and drops the rest, so two clients that
+/// differ only above them would write as one.
+const MAX_CLIENT: u64 = (1 << 53) - 1;
+
 const LOCAL: &str = "local";
 const REMOTE: &str = "remote";
 const TEXT: &str = "text:";
@@ -53,6 +57,8 @@ pub enum ReplicaError {
     Update(String),
     #[error("client 0 is reserved for the seed every replica writes")]
     ReservedClient,
+    #[error("client {client} is past {MAX_CLIENT}, the largest client Yrs keeps apart from others")]
+    ClientOutOfRange { client: u64 },
     #[error("the saved state has format {found:?}, and this engine reads {FORMAT}")]
     Format { found: Option<String> },
     #[error("the saved state was started from base {expected}, not {found}")]
@@ -205,11 +211,15 @@ pub struct Replica {
 }
 
 impl Replica {
-    /// Opens a PPTX as Yrs client `client`. Two replicas opened from the same
-    /// bytes can exchange updates straight away.
+    /// Opens a PPTX as Yrs client `client`, which is from 1 to 2^53 - 1 and
+    /// which no other replica in the session uses. Two replicas opened from
+    /// the same bytes can exchange updates straight away.
     pub fn open(client: u64, bytes: &[u8]) -> Result<Replica, ReplicaError> {
         if client == SEED_CLIENT {
             return Err(ReplicaError::ReservedClient);
+        }
+        if client > MAX_CLIENT {
+            return Err(ReplicaError::ClientOutOfRange { client });
         }
         let base = Base::open(bytes)?;
         let doc = new_doc(client);
