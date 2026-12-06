@@ -14,6 +14,8 @@ These are not the builder's to change.
 - 2026-12-06, slide edits left out: for this pipeline the operator accepted that slides cannot be reordered in a deck with sections, and that a slide cannot be deleted while a shown slide links to it or a custom show names it. The Deferred section says what each waits for.
 - 2026-12-06, undo: undo is Yrs's own for now. The operator accepted the three cases under "Taken for now" in D7 on that basis.
 - 2026-12-06, decisions: the operator approved D1 to D11.
+- 2026-12-06, the PowerPoint check: it compares a table's offset and not its size. A deck written by Google Slides states a size for each table that its grid does not have. What the inspection should report for a table is [issue 5](https://github.com/mempipe/deckify/issues/5).
+- 2026-12-06, embedded objects: moving or resizing one leaves a second picture in PowerPoint. The operator asked for it to be filed and fixed later, as [issue 4](https://github.com/mempipe/deckify/issues/4).
 
 ## The repository
 
@@ -266,7 +268,7 @@ The command line does not keep a session between runs. Each `apply` starts from 
   - `slides-then-edits`: the `slides` deck opened again, with the text and frames of its slides edited, added slides included, and its last slide deleted.
   - `all`: the first three in one batch.
 - **A refused command is reported.** When the engine refuses a batch, the script tries each command after the ones it kept, leaves out the ones the engine refuses, and prints how many. A variant is skipped only when nothing is left. Any other failure of the command line, such as an export that does not validate, ends the check with the error.
-- **What fails a deck.** PowerPoint does not open it within the time limit, which is what a prompt to repair or an error looks like to the script. Or PowerPoint reads a slide count, a top-level shape's frame or a shape's text that differs from `deckify inspect` of the same file.
+- **What fails a deck.** PowerPoint does not open it within the time limit, which is what a prompt to repair or an error looks like to the script. Or PowerPoint reads a slide count, a top-level shape's frame or a shape's text that differs from `deckify inspect` of the same file. A table is compared by its offset only, because PowerPoint ignores the size its frame states (D6).
 - **The check can fail.** A copy of a good deck with one slide ID repeated did not open.
 - **PowerPoint is restarted after a deck it does not open,** by force when it has stopped answering. On one run PowerPoint stopped answering part way through, for a deck it opened on the next run. Why is not known.
 - **Result on 2026-12-06:** 63 decks, each opened with no prompt and read the same as the engine. That is every variant of every deck, apart from the three a deck cannot have: `empty.pptx` has no text and no frames, and the chart deck has no editable text. The engine refused no command the script sent.
