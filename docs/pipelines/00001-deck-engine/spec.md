@@ -123,6 +123,8 @@ A command is JSON with a `type`. A batch of commands applies whole or not at all
 - **A split copies the paragraph's properties to the new paragraph. A join keeps the first paragraph's properties.** PowerPoint does the same on Enter and on Backspace at a paragraph start.
 - **Offsets and sizes are in EMU, in the coordinate space the file stores them in.** For a shape inside a group that is the group's child space.
 - **A placeholder that takes its frame from its layout gets its own frame when it is moved or resized.** The part not named by the command is the inherited value. A move is refused when no size can be found to keep.
+- **A shape with a frame element takes nothing from its layout.** PowerPoint reads a missing offset or size as zero, and an empty frame element as all zeros (D11). The engine reads the same, and refuses to set a frame that does not state both.
+- **A table can be moved and not resized.** PowerPoint sizes a table from its columns and rows, and ignores the size its frame states (D11). Resizing a table is a table edit, and waits for the pipeline that edits tables.
 - **`add_slide` adds a new slide from a layout the deck already has.** The slide gets one placeholder for each of the layout's, apart from date, footer and slide number, which is what PowerPoint adds. Duplicating a slide is not built.
 - **A shape with no text body gets one on its first typed character.**
 
@@ -133,7 +135,19 @@ Refused, each with its reason:
 - A range or offset outside the paragraph.
 - A negative size.
 - Deleting a slide that a slide in view links to.
-- **Adding, deleting or reordering slides in a deck that has sections, and deleting a slide that a custom show names.** Sections and custom shows list slides by ID in the presentation part. The engine does not rewrite those lists yet, and a stale list is a file PowerPoint might repair. See Deferred.
+- Reordering slides in a deck that has sections.
+- Deleting a slide that a custom show names. A custom show lists slides by relationship, so the list would name a relationship the export removed.
+
+**Sections are left as the file has them.** A section lists its slides by ID in the presentation part, and the engine does not rewrite that list. What PowerPoint does with the stale list decides what is allowed (D11):
+
+| Edit | What PowerPoint shows | Allowed |
+| --- | --- | --- |
+| A slide added after another | The new slide in the section of the slide before it | Yes |
+| A slide added first | The new slide in the first section | Yes |
+| A slide deleted | The rest, in their sections | Yes |
+| The last slide of two moved first, each in its own section | The moved slide in the first section, and the other slide in the second | No |
+
+The last row is why a reorder is refused: a slide nobody moved changed section. See Deferred.
 
 ### D7 — The shared state and how it is read
 
@@ -248,14 +262,39 @@ Proposed: awaiting operator approval.
 - **Generated decks** are written by `cargo run -p deckify-engine --example make_fixtures` into `fixtures/generated/`. Each is hand-written OOXML with fixed ZIP timestamps, so the output is reproducible. A test fails when a checked-in fixture differs from what the generator writes.
 - **Real-world decks** live in `fixtures/real-world/`, with a [README](../../../fixtures/real-world/README.md) naming each file's producer, source and license. Four were written by PowerPoint and come from Open-Xml-PowerTools under the MIT license. One is written by python-pptx from a script in that directory.
 - **A test runs every fixture** through open, inspect and export with no edit. It then makes each edit the deck allows, one at a time: every shape moved and resized, every paragraph typed in, split, emptied and joined, every slide moved and deleted, and a slide added from every layout. Each export is validated and opened again, and must read as the replica did.
-- **No generated fixture has been opened in PowerPoint.** They are hand-written to the format's definition. The real-world decks are the evidence that the engine reads what PowerPoint writes.
+- **The generated fixtures are hand-written to the format's definition.** PowerPoint opens each of them (D11).
+
+### D11 — PowerPoint is asked directly
+
+Proposed: awaiting operator approval.
+
+`scripts/powerpoint_check.py` settles what PowerPoint accepts and how it reads a deck. It needs macOS with PowerPoint installed, so it is not part of `moon check --all`.
+
+- **What it does.** For every deck under `fixtures/`, it writes the original and up to five edited copies with the `deckify` command line, and opens each in PowerPoint through AppleScript.
+  - `text`: in every editable text body, a join, a deletion, typed text with an accent, an emoji and `<&>`, and a split.
+  - `frames`: every shape moved and resized, where the engine allows it.
+  - `slides`: a slide added from each of the first six layouts, and the last slide moved first.
+  - `slides-then-edits`: the `slides` deck opened again, with the text and frames of its slides edited, added slides included, and its last slide deleted.
+  - `all`: the first three in one batch.
+- **What fails a deck.** PowerPoint does not open it within the time limit, which is what a prompt to repair or an error looks like to the script. Or PowerPoint reads a slide count, a top-level shape's frame or a shape's text that differs from `deckify inspect` of the same file.
+- **The check can fail.** A copy of a good deck with one slide ID repeated did not open.
+- **Result on 2026-12-06:** 59 decks, each opened with no prompt and read the same as the engine.
+
+It changed three things, each recorded in D6: a frame element that states half of itself reads as zero where it is silent, a table's frame size is ignored, and decks with sections accept added and deleted slides.
+
+What it does not cover:
+
+- Shapes inside groups, a table's cells, and paragraphs that hold a field are not compared.
+- It compares what PowerPoint reads, not what it draws.
+- It ran on one PowerPoint, on macOS.
+
+PowerPoint is sandboxed and asks for access to each file outside its own container, one prompt a file. The script writes its decks under PowerPoint's container folder and removes them afterwards.
 
 ## Deferred
 
 Each of these waits for the condition named.
 
-- **Acceptance by PowerPoint.** The intent's outcome says PowerPoint opens an edited deck without offering to repair it. PowerPoint is not installed on the machine this was built on, so no export has been opened in it. It waits for a machine with PowerPoint. Until then this part of the outcome is unverified, and the pipeline cannot close.
-- **Sections and custom shows.** Slide commands are refused in a deck with sections, and deleting a slide a custom show names is refused (D6). Rewriting those lists waits for PowerPoint, to see what it accepts for a slide that is in no section.
+- **Rewriting sections and custom shows.** Reordering slides is refused in a deck with sections, and deleting a slide a custom show names is refused (D6). Both wait for the engine to rewrite those lists in the presentation part. For sections the target is known: a moved slide joins the section of the slide before it, as PowerPoint does for an added one.
 - **Text in tables.** It is walked and read-only. It waits for the pipeline that edits tables.
 - **Formatting commands.** A character's basis never changes in this pipeline. Bold and the like need ranges over the sequence, as docxify 00002 D3 has them, and D7 binds how they must be read.
 - **Carets that follow content.** A replica gives no relative positions. They wait for the editor.

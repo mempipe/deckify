@@ -12,7 +12,7 @@ The first pipeline, [00001](docs/pipelines/00001-deck-engine/intent.md), is bein
 - `crates/deckify-engine-yrs` is the replica: the shared editing state in Yrs, with sync and undo.
 - `crates/deckify-cli` is the command line.
 
-No export has been opened in PowerPoint yet. Nothing is published to a registry.
+Nothing is published to a registry.
 
 ## Using it
 
@@ -47,6 +47,13 @@ moon check --all
 ```
 
 That runs the formatting check, the lint and the tests in every crate.
+
+One check needs macOS with PowerPoint installed, and is run by hand. It opens edited copies of every fixture in PowerPoint and compares what PowerPoint reads with what the engine reads:
+
+```bash
+cargo build --release -p deckify-cli
+python3 scripts/powerpoint_check.py
+```
 
 ## How work is organised
 

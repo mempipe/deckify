@@ -10,11 +10,11 @@ The goal is the outcome in the [intent](intent.md). The decisions are in the [sp
 4. **The replica.** The facts in Yrs, the seed, sync, undo, and the contract's rows. Done.
 5. **The command line.** `inspect`, `apply`, `validate` and `schema`. Done.
 6. **Fixtures.** The generator, the generated decks and the real-world decks. Done.
-7. **Acceptance by PowerPoint.** Open edited decks in PowerPoint and see that it offers no repair. Not done: PowerPoint is not installed on the machine this was built on.
+7. **Acceptance by PowerPoint.** Open edited decks in PowerPoint and see that it offers no repair. Done, with `scripts/powerpoint_check.py`. It changed how the engine reads a half-stated frame, refused resizing a table, and allowed adding and deleting slides in a deck with sections.
 
 ## What is verified, and by what
 
-`moon check --all` runs `format`, `lint` and `test` in every crate. Each line below names the test that checks one part of the intent's outcome.
+`moon check --all` runs `format`, `lint` and `test` in every crate. Each line below names the test that checks one part of the intent's outcome. The PowerPoint check needs PowerPoint, so it is run by hand and not by moon.
 
 | Outcome | Verified by |
 | --- | --- |
@@ -28,7 +28,7 @@ The goal is the outcome in the [intent](intent.md). The decisions are in the [sp
 | A person's undo takes back their own change | Rows 12, 13, 14, 16 and 17, and the undo runs of `tests/pairs.rs` |
 | State syncs | `tests/sync.rs`, and the joiners in every contract row |
 | The edited deck exports as a PPTX that passes package validation | Every export in the tests above is validated and opened again. `tests/fixtures.rs`: `every_deck_takes_each_kind_of_edit_it_allows` |
-| PowerPoint opens the edited deck without offering to repair it | **Not verified.** See step 7 |
+| PowerPoint opens the edited deck without offering to repair it | `python3 scripts/powerpoint_check.py`, run by hand on 2026-12-06: 59 decks opened with no prompt and read the same as the engine. The spec's D11 says what it covers |
 | The checks run in one command | `moon check --all` |
 
 Checked once by hand, and not part of the checks:
