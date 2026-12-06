@@ -85,19 +85,34 @@ def inspect(path):
 
 
 def apply(source, commands, out):
-    """Whether the batch applied. A refusal writes nothing."""
+    """Whether the batch applied. A refusal writes nothing. Any other failure
+    is the engine's or the machine's, and ends the check."""
     done = deckify("apply", str(source), "-", "--out", str(out), stdin=json.dumps(commands))
-    return done.returncode == 0
+    if done.returncode == 0:
+        return True
+    try:
+        error = json.loads(done.stderr)["error"]
+    except (ValueError, KeyError, TypeError):
+        error = {}
+    # Only a refusal names the command it refused.
+    if "command" not in error:
+        sys.exit(f"deckify apply failed on {source}, and not by refusing a command:\n{done.stderr}")
+    return False
 
 
 def apply_accepted(source, commands, out, name):
-    """Writes the deck with the commands the engine accepts, and says which
-    it left out. False when it accepts none, and nothing is written."""
+    """Writes the deck with the commands the engine accepts, and says how
+    many it left out. False when it accepts none, and nothing is written."""
     if apply(source, commands, out):
         return True
-    kept = [command for command in commands if apply(source, [command], out)]
+    # A command can depend on the ones before it, so each is tried after
+    # the ones already kept.
+    kept = []
+    for command in commands:
+        if apply(source, kept + [command], out):
+            kept.append(command)
     print(f"  {name}: {len(commands) - len(kept)} of {len(commands)} commands were refused and left out")
-    return bool(kept) and apply(source, kept, out)
+    return bool(kept)
 
 
 def shapes(deck):
@@ -179,6 +194,10 @@ def variants(source, work):
 def restart():
     subprocess.run(["pkill", "-x", "Microsoft PowerPoint"])
     time.sleep(3)
+    # A PowerPoint that has stopped answering also ignores a request to
+    # quit, and every deck after it would wait out the time limit.
+    subprocess.run(["pkill", "-9", "-x", "Microsoft PowerPoint"])
+    time.sleep(1)
 
 
 def read(path):

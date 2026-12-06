@@ -282,9 +282,10 @@ Proposed: awaiting operator approval.
   - `slides`: a slide added from each of the first six layouts, and the last slide moved first.
   - `slides-then-edits`: the `slides` deck opened again, with the text and frames of its slides edited, added slides included, and its last slide deleted.
   - `all`: the first three in one batch.
-- **A refused command is reported.** When the engine refuses a batch, the script leaves out the commands it refuses and prints how many. A variant is skipped only when nothing is left.
+- **A refused command is reported.** When the engine refuses a batch, the script tries each command after the ones it kept, leaves out the ones the engine refuses, and prints how many. A variant is skipped only when nothing is left. Any other failure of the command line, such as an export that does not validate, ends the check with the error.
 - **What fails a deck.** PowerPoint does not open it within the time limit, which is what a prompt to repair or an error looks like to the script. Or PowerPoint reads a slide count, a top-level shape's frame or a shape's text that differs from `deckify inspect` of the same file.
 - **The check can fail.** A copy of a good deck with one slide ID repeated did not open.
+- **PowerPoint is restarted after a deck it does not open,** by force when it has stopped answering. On one run PowerPoint stopped answering part way through, for a deck it opened on the next run. Why is not known.
 - **Result on 2026-12-06:** 63 decks, each opened with no prompt and read the same as the engine. That is every variant of every deck, apart from the three a deck cannot have: `empty.pptx` has no text and no frames, and the chart deck has no editable text. The engine refused no command the script sent.
 
 It changed three things, each recorded in D6: a frame element that states half of itself reads as zero where it is silent, a table's frame size is ignored, and decks with sections accept added and deleted slides.
