@@ -130,10 +130,10 @@ pub(crate) struct Xfrm {
 }
 
 pub(crate) enum XfrmSite {
-    /// The `a:off` and `a:ext` elements.
+    /// The values of `x` and `y` on `a:off`, and of `cx` and `cy` on `a:ext`.
     Elements {
-        off: Range<usize>,
-        ext: Range<usize>,
+        off: [Range<usize>; 2],
+        ext: [Range<usize>; 2],
     },
     /// The shape states no frame. One goes first in its properties element.
     Insert { properties: Range<usize>, a: Prefix },
@@ -695,11 +695,13 @@ pub(crate) const NOT_A_SLIDE: &str = "layouts and masters are not editable";
 fn read_xfrm(xfrm: Node) -> Xfrm {
     let pair = |name: &str, x: &str, y: &str| {
         let el = xml::child(xfrm, A, name)?;
-        let value = [
-            el.attribute(x)?.parse().ok()?,
-            el.attribute(y)?.parse().ok()?,
-        ];
-        Some((value, el.range()))
+        let value = |name: &str| {
+            let mut attributes = el.attributes();
+            let attribute = attributes.find(|a| a.namespace().is_none() && a.name() == name)?;
+            Some((attribute.value().parse().ok()?, attribute.range_value()))
+        };
+        let ((x, at_x), (y, at_y)) = (value(x)?, value(y)?);
+        Some(([x, y], [at_x, at_y]))
     };
     match (pair("off", "x", "y"), pair("ext", "cx", "cy")) {
         (Some((off, off_range)), Some((ext, ext_range))) => Xfrm {

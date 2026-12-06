@@ -154,13 +154,12 @@ fn slide_splices(
                     ext: at_ext,
                 } => {
                     let own = shape.xfrm.own.expect("a frame with elements states both");
-                    if off != own.0 {
-                        let name = xml::qname(text, at_off);
-                        out.push((at_off.clone(), offset_markup(name, off)));
-                    }
-                    if ext != own.1 {
-                        let name = xml::qname(text, at_ext);
-                        out.push((at_ext.clone(), size_markup(name, ext)));
+                    let now = off.into_iter().chain(ext);
+                    let was = own.0.into_iter().chain(own.1);
+                    for ((now, was), at) in now.zip(was).zip(at_off.iter().chain(at_ext)) {
+                        if now != was {
+                            out.push((at.clone(), now.to_string()));
+                        }
                     }
                 }
                 XfrmSite::Insert { properties, a } => {

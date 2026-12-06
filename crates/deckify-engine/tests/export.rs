@@ -57,6 +57,32 @@ fn an_edit_rewrites_only_the_part_it_reaches() {
 }
 
 #[test]
+fn a_moved_or_resized_shape_keeps_what_else_its_frame_elements_hold() {
+    let a = "http://schemas.openxmlformats.org/drawingml/2006/main";
+    let bytes = patched(
+        &fixture("basic.pptx"),
+        "ppt/slides/slide2.xml",
+        r#"<a:off x="1000000" y="5000000"/><a:ext cx="3000000" cy="400000"/>"#,
+        &format!(
+            r#"<o:off xmlns:o="{a}" x="1000000" y = '5000000'/><a:ext cy="400000" cx="3000000"><!-- kept --></a:ext>"#
+        ),
+    );
+    let mut s = Session::open(&bytes);
+    s.apply(&commands(json!([
+        {"type": "move_shape", "shape": "slide:257/shape:3", "x": 12, "y": -34},
+        {"type": "resize_shape", "shape": "slide:257/shape:3", "width": 56, "height": 78},
+    ])));
+    let exported = s.export();
+    let report = deckify_engine::validate_package(&exported);
+    assert!(report.valid, "{:?}", report.issues);
+    let slide = part_text(&exported, "ppt/slides/slide2.xml");
+    let written = format!(
+        r#"<o:off xmlns:o="{a}" x="12" y = '-34'/><a:ext cy="78" cx="56"><!-- kept --></a:ext>"#
+    );
+    assert!(slide.contains(&written), "{slide}");
+}
+
+#[test]
 fn an_edited_text_body_keeps_the_runs_and_paragraphs_the_edit_did_not_reach() {
     let mut s = Session::fixture("basic.pptx");
     s.apply(&commands(json!([

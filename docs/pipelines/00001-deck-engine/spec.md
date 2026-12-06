@@ -70,7 +70,7 @@ Proposed: awaiting operator approval.
 - **Export splices.**
   - With no edit, export returns the original bytes.
   - A part that no edit reaches is copied as its compressed ZIP entry.
-  - In an edited slide, only the changed paragraphs and the changed offset and size elements are written anew.
+  - In an edited slide, only the changed paragraphs and the changed offset and size values are written anew. A frame the slide already states keeps its elements, and only the values of `x`, `y`, `cx` and `cy` are replaced.
   - An edited paragraph keeps its source start tag and properties. A source run whose text is unchanged is copied whole.
 - **Export derives package changes from the slide list.** Adding and deleting slides change parts, relationships and content types. Export works them out from what the state reads to. This departs from docxify 00001 D1, where no command adds or removes a part. The intent binds deckify to the first sentence of that decision, not to this one, and slide commands cannot exist without it.
   - A new slide gets a part name, a relationship ID and a slide ID that the source does not use.
