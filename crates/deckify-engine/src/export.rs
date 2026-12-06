@@ -13,13 +13,13 @@ use std::ops::Range;
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, DateTime, ZipWriter};
 
-use crate::deck::{Deck, NodeId, Slide};
+use crate::deck::{Deck, Frame, Shape, Slide};
 use crate::error::{Corrupt, ExportError};
 use crate::import::{
     Base, Body, BodySite, LeafKind, SLIDE_IDS, SourceLayout, SourceShape, SourceSlide, XfrmSite,
 };
 use crate::package::{REL_SLIDE_LAYOUT, SLIDE_CONTENT_TYPE};
-use crate::read::{created_placeholders, inherited_frame, read};
+use crate::read::{created_placeholders, read};
 use crate::state::{self, Basis, Item, State};
 use crate::xml::{self, A, P, R};
 
@@ -36,16 +36,7 @@ pub fn export(base: &Base, state: &State) -> Result<Vec<u8>, ExportError> {
             continue;
         };
         let mut splices = Vec::new();
-        let layout = source.layout.map(|l| &base.layouts[l]);
-        slide_splices(
-            base,
-            state,
-            source,
-            &slide.id,
-            &source.shapes,
-            layout,
-            &mut splices,
-        )?;
+        slide_splices(state, source, &source.shapes, &slide.shapes, &mut splices)?;
         if !splices.is_empty() {
             let text = spliced(&source.part.text, splices);
             let bytes = with_bom(source.part.bom, text);
@@ -127,47 +118,35 @@ fn damaged(key: &str, reason: &str) -> Corrupt {
     }
 }
 
-/// What the facts change in a source slide's part.
+/// What the facts change in a source slide's part. `shapes` are the part's
+/// shapes, and `read` the same shapes as the deck shows them.
 fn slide_splices(
-    base: &Base,
     state: &State,
     slide: &SourceSlide,
-    slide_id: &NodeId,
     shapes: &[SourceShape],
-    layout: Option<&SourceLayout>,
+    read: &[Shape],
     out: &mut Vec<Splice>,
 ) -> Result<(), Corrupt> {
     let text = &slide.part.text;
-    for shape in shapes {
-        let id = slide_id.child("shape", shape.ordinal);
-        let offset = state.offsets.get(id.as_str()).copied();
-        let size = state.sizes.get(id.as_str()).copied();
-        let inherited = layout
-            .zip(shape.placeholder.as_ref())
-            .and_then(|(layout, ph)| inherited_frame(base, layout, ph));
-        let source = shape.xfrm.own.or(inherited);
-        let frame = (offset.or(source.map(|s| s.0))).zip(size.or(source.map(|s| s.1)));
-        if let (true, Some((off, ext))) = (offset.is_some() || size.is_some(), frame) {
-            match &shape.xfrm.site {
-                XfrmSite::Elements {
-                    off: at_off,
-                    ext: at_ext,
-                } => {
-                    let own = shape.xfrm.own.expect("a frame with elements states both");
-                    let now = off.into_iter().chain(ext);
-                    let was = own.0.into_iter().chain(own.1);
-                    for ((now, was), at) in now.zip(was).zip(at_off.iter().chain(at_ext)) {
-                        if now != was {
-                            out.push((at.clone(), now.to_string()));
-                        }
+    for (shape, read) in shapes.iter().zip(read) {
+        let id = &read.id;
+        match (&shape.xfrm.site, read.frame) {
+            (XfrmSite::Elements { off, ext }, Some(frame)) => {
+                let own = shape.xfrm.own.expect("a frame with elements states both");
+                let now = [frame.x, frame.y, frame.width, frame.height];
+                let was = own.0.into_iter().chain(own.1);
+                for ((now, was), at) in now.into_iter().zip(was).zip(off.iter().chain(ext)) {
+                    if now != was {
+                        out.push((at.clone(), now.to_string()));
                     }
                 }
-                XfrmSite::Insert { properties, a } => {
-                    let frame = frame_markup(&a.name, &a.declaration, off, ext);
-                    out.push(first_child(text, properties, frame));
-                }
-                XfrmSite::Locked(_) => {}
             }
+            // The shape states no frame until a command gives it one.
+            (XfrmSite::Insert { properties, a }, Some(frame)) if !frame.inherited => {
+                let frame = frame_markup(&a.name, &a.declaration, frame);
+                out.push(first_child(text, properties, frame));
+            }
+            _ => {}
         }
 
         let items = state.text.get(id.as_str());
@@ -189,24 +168,21 @@ fn slide_splices(
                 }
             });
         }
-        slide_splices(base, state, slide, slide_id, &shape.children, layout, out)?;
+        slide_splices(state, slide, &shape.children, &read.children, out)?;
     }
     Ok(())
 }
 
-fn offset_markup(name: &str, [x, y]: [i64; 2]) -> String {
-    format!(r#"<{name} x="{x}" y="{y}"/>"#)
-}
-
-fn size_markup(name: &str, [cx, cy]: [i64; 2]) -> String {
-    format!(r#"<{name} cx="{cx}" cy="{cy}"/>"#)
-}
-
-fn frame_markup(a: &str, declaration: &str, off: [i64; 2], ext: [i64; 2]) -> String {
+fn frame_markup(a: &str, declaration: &str, frame: Frame) -> String {
+    let Frame {
+        x,
+        y,
+        width,
+        height,
+        ..
+    } = frame;
     format!(
-        "<{a}xfrm{declaration}>{}{}</{a}xfrm>",
-        offset_markup(&format!("{a}off"), off),
-        size_markup(&format!("{a}ext"), ext)
+        r#"<{a}xfrm{declaration}><{a}off x="{x}" y="{y}"/><{a}ext cx="{width}" cy="{height}"/></{a}xfrm>"#
     )
 }
 
@@ -497,7 +473,7 @@ fn slide_list(
             Some(&base.layouts[index])
         });
         let layout = layout.expect("a created slide reads with its layout");
-        added.push((part.clone(), created_slide(base, state, slide, layout)?));
+        added.push((part.clone(), created_slide(state, slide, layout)?));
         added.push((
             rels_part(&part),
             format!(
@@ -584,25 +560,16 @@ fn prefixed(markup: &str, root: roxmltree::Node, local: &str) -> String {
 
 /// The part of a slide made from a layout: one placeholder for each of the
 /// layout's that a slide takes, as PowerPoint adds them.
-fn created_slide(
-    base: &Base,
-    state: &State,
-    slide: &Slide,
-    layout: &SourceLayout,
-) -> Result<String, Corrupt> {
+fn created_slide(state: &State, slide: &Slide, layout: &SourceLayout) -> Result<String, Corrupt> {
     let mut shapes = String::new();
-    for (i, source) in created_placeholders(layout).enumerate() {
-        let id = slide.id.child("shape", i + 1);
+    for (i, (source, read)) in created_placeholders(layout).zip(&slide.shapes).enumerate() {
+        let id = &read.id;
         let placeholder = source.placeholder.as_ref().expect("a placeholder");
         let attributes: String = (placeholder.attributes.iter())
             .map(|(name, value)| format!(r#" {name}="{}""#, xml::escape_attr(value)))
             .collect();
-        let offset = state.offsets.get(id.as_str()).copied();
-        let size = state.sizes.get(id.as_str()).copied();
-        let inherited = inherited_frame(base, layout, placeholder);
-        let frame = (offset.or(inherited.map(|f| f.0))).zip(size.or(inherited.map(|f| f.1)));
-        let frame = match (offset.is_some() || size.is_some(), frame) {
-            (true, Some((off, ext))) => frame_markup("a:", "", off, ext),
+        let frame = match read.frame {
+            Some(frame) if !frame.inherited => frame_markup("a:", "", frame),
             _ => String::new(),
         };
         let items = state

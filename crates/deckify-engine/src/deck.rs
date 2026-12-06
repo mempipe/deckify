@@ -200,10 +200,6 @@ pub struct Shape {
     /// A group's shapes.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub children: Vec<Shape>,
-    /// Whether a command can set the frame, and why not.
-    #[serde(skip)]
-    #[cfg_attr(feature = "schema", schemars(skip))]
-    pub(crate) frame_lock: Option<&'static str>,
 }
 
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -226,6 +222,14 @@ pub struct Frame {
     /// none of its own.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub inherited: bool,
+    /// Why `move_shape` is refused on this shape, when the shape is editable
+    /// and it would be.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub move_locked: Option<&'static str>,
+    /// Why `resize_shape` is refused on this shape, when the shape is
+    /// editable and it would be.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub resize_locked: Option<&'static str>,
 }
 
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]

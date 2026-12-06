@@ -451,6 +451,12 @@ fn a_frame_that_states_half_of_itself_cannot_be_set() {
         (frame.x, frame.y, frame.width, frame.height, frame.inherited),
         (5, 5, 0, 0, false)
     );
+    // The inspection says so before a command is refused.
+    let reason = "the frame does not state both an offset and a size";
+    assert_eq!(
+        (frame.move_locked, frame.resize_locked),
+        (Some(reason), Some(reason))
+    );
     for command in [
         json!({"type": "move_shape", "shape": "slide:256/shape:4", "x": 1, "y": 1}),
         json!({"type": "resize_shape", "shape": "slide:256/shape:4", "width": 1, "height": 1}),
@@ -460,11 +466,47 @@ fn a_frame_that_states_half_of_itself_cannot_be_set() {
             json!({"command": 0, "code": "refused", "node": "slide:256/shape:4", "reason": "the frame does not state both an offset and a size"})
         );
     }
+
+    // No command writes a frame for this shape, so one found in the shared
+    // state is not read, and export writes what the reading shows.
+    let source = s.export();
+    (s.state.offsets).insert("slide:256/shape:4".to_string(), [9, 9]);
+    (s.state.sizes).insert("slide:256/shape:4".to_string(), [9, 9]);
+    assert_eq!(
+        s.deck().shape(&id("slide:256/shape:4")).unwrap().frame,
+        Some(frame)
+    );
+    assert!(s.export() == source);
 }
 
 #[test]
 fn a_table_can_be_moved_and_not_resized() {
     let mut s = Session::fixture("basic.pptx");
+    let reason =
+        "a table's size comes from its columns and rows, which the engine does not edit yet";
+    let frame = |s: &Session| {
+        s.deck()
+            .shape(&id("slide:257/shape:9"))
+            .unwrap()
+            .frame
+            .unwrap()
+    };
+    assert_eq!(
+        (frame(&s).move_locked, frame(&s).resize_locked),
+        (None, Some(reason))
+    );
+    // A shape that takes both says nothing.
+    let free = s
+        .deck()
+        .shape(&id("slide:257/shape:3"))
+        .unwrap()
+        .frame
+        .unwrap();
+    assert_eq!((free.move_locked, free.resize_locked), (None, None));
+    s.apply(&commands(json!([
+        {"type": "move_shape", "shape": "slide:257/shape:9", "x": 7, "y": 8},
+    ])));
+    assert_eq!((frame(&s).x, frame(&s).y), (7, 8));
     let resize =
         json!([{"type": "resize_shape", "shape": "slide:257/shape:9", "width": 7, "height": 8}]);
     assert_eq!(

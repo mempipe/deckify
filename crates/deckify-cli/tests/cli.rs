@@ -47,6 +47,19 @@ fn inspect_prints_the_deck_as_json() {
     assert_eq!(deck["slides"][1]["id"], "slide:257");
     assert_eq!(deck["slides"][1]["shapes"][0]["support"], "editable");
     assert_eq!(deck["slides"][1]["shapes"][8]["support"], "opaque");
+    // A frame says which of its halves no command can set, and only then.
+    let table = &deck["slides"][1]["shapes"][6]["frame"];
+    assert_eq!(deck["slides"][1]["shapes"][6]["kind"], "table");
+    assert!(table.get("move_locked").is_none());
+    assert_eq!(
+        table["resize_locked"],
+        "a table's size comes from its columns and rows, which the engine does not edit yet"
+    );
+    assert!(
+        deck["slides"][1]["shapes"][2]["frame"]
+            .get("resize_locked")
+            .is_none()
+    );
     assert_eq!(
         deck["layouts"][0]["shapes"][0]["reason"],
         "layouts and masters are not editable"
@@ -287,7 +300,8 @@ fn the_schema_covers_every_command_and_the_inspection() {
     // engine keeps to itself.
     let shape = &schema["$defs"]["Shape"]["properties"];
     assert!(shape.get("frame").is_some() && shape.get("support").is_some());
-    assert!(shape.get("frame_lock").is_none());
+    let frame = &schema["$defs"]["Frame"]["properties"];
+    assert!(frame.get("move_locked").is_some() && frame.get("resize_locked").is_some());
     assert!(
         schema["$defs"]["Paragraph"]["properties"]
             .get("span")

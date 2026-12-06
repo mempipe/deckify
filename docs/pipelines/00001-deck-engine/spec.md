@@ -125,6 +125,7 @@ A command is JSON with a `type`. A batch of commands applies whole or not at all
 - **A placeholder that takes its frame from its layout gets its own frame when it is moved or resized.** The part not named by the command is the inherited value. A move is refused when no size can be found to keep.
 - **A shape with a frame element takes nothing from its layout.** PowerPoint reads a missing offset or size as zero, and an empty frame element as all zeros (D11). The engine reads the same, and refuses to set a frame that does not state both.
 - **A table can be moved and not resized.** PowerPoint sizes a table from its columns and rows, and ignores the size its frame states (D11). Resizing a table is a table edit, and waits for the pipeline that edits tables.
+- **The inspection says which half of a frame no command can set.** An editable shape's frame carries `move_locked`, `resize_locked` or both, each with the reason the command would be refused for. A frame that states half of itself carries both, and a table's carries `resize_locked`. A frame that can be set carries neither.
 - **`add_slide` adds a new slide from a layout the deck already has.** The slide gets one placeholder for each of the layout's, apart from date, footer and slide number, which is what PowerPoint adds. Duplicating a slide is not built.
 - **A shape with no text body gets one on its first typed character.**
 
@@ -180,6 +181,7 @@ What would overturn this: a case where every reading rule that needs no repair w
 - **A source slide's position is derived from its place in the file until someone moves it.** Slides are shown in the order of their sort keys. Two slides with one key are ordered by ID.
 - **A slide is shown unless a removal names it.** A removed slide stays shown while a shown slide links to it, and the reading reports that it was held. Its removal stays stored and takes effect when the last link goes.
 - **Facts about a slide that is not shown stay stored.** They show again if the removal is undone.
+- **A fact that no command could have written is not read.** That is an offset or a size for a frame that cannot be set (D6), and text for a read-only text body. It stays stored. The reading and the export both leave it out, so they agree. A value of the wrong shape is different: the state is reported as damaged.
 
 Unless a row gives a sequence, the two edits happen concurrently and then sync.
 

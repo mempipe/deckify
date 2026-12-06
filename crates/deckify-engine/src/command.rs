@@ -4,7 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::deck::{Deck, NodeId, Paragraph, Shape, ShapeKind, Slide, Support};
+use crate::deck::{Deck, Frame, NodeId, Paragraph, Shape, ShapeKind, Slide, Support};
 use crate::error::{EditError, PrepareError, Refusal};
 use crate::import::Base;
 use crate::read::read;
@@ -231,7 +231,9 @@ fn one(base: &Base, state: &State, deck: &Deck, command: &Command, minted: usize
             Ok((vec![write], None))
         }
         Command::MoveShape { shape, x, y } => {
-            framed(deck, shape)?;
+            if let Some(reason) = framed(deck, shape)?.move_locked {
+                return Err(refused(shape, reason));
+            }
             let write = Write::Offset {
                 shape: shape.0.clone(),
                 value: [*x, *y],
@@ -243,11 +245,7 @@ fn one(base: &Base, state: &State, deck: &Deck, command: &Command, minted: usize
             width,
             height,
         } => {
-            let framed = framed(deck, shape)?;
-            if framed.kind == ShapeKind::Table {
-                // PowerPoint sizes a table from its grid and ignores the
-                // size its frame states.
-                let reason = "a table's size comes from its columns and rows, which the engine does not edit yet";
+            if let Some(reason) = framed(deck, shape)?.resize_locked {
                 return Err(refused(shape, reason));
             }
             if *width < 0 || *height < 0 {
@@ -394,8 +392,8 @@ fn inside(paragraph: &Paragraph, start: usize, end: usize) -> Result<(), EditErr
     Ok(())
 }
 
-/// A shape whose frame a command can set.
-fn framed<'a>(deck: &'a Deck, id: &NodeId) -> Result<&'a Shape, EditError> {
+/// The frame of an editable shape, which says whether a command can set it.
+fn framed(deck: &Deck, id: &NodeId) -> Result<Frame, EditError> {
     let Some(shape) = deck.shape(id) else {
         return Err(match known(deck, id) {
             true => EditError::WrongKind {
@@ -411,15 +409,11 @@ fn framed<'a>(deck: &'a Deck, id: &NodeId) -> Result<&'a Shape, EditError> {
             reason: shape.reason.unwrap_or("it is not editable").to_string(),
         });
     }
-    if let Some(reason) = shape.frame_lock {
-        return Err(refused(id, reason));
-    }
-    if shape.frame.is_none() {
+    shape.frame.ok_or_else(|| {
         let reason =
             "neither it nor its layout states a frame, so there is no offset or size to keep";
-        return Err(refused(id, reason));
-    }
-    Ok(shape)
+        refused(id, reason)
+    })
 }
 
 /// The sort key that puts a slide after `after`, or first. `moving` is left

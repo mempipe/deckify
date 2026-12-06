@@ -17,6 +17,9 @@ use crate::state::{self, Basis, Item, Position, State};
 const SECTIONS: &str =
     "the deck groups its slides into sections, and the engine does not rewrite them yet";
 
+const TABLE_SIZE: &str =
+    "a table's size comes from its columns and rows, which the engine does not edit yet";
+
 /// The deck every replica holding these facts shows.
 pub fn read(base: &Base, state: &State) -> Result<Deck, Corrupt> {
     let layout_id = |index: usize| NodeId(format!("layout:{}", index + 1));
@@ -133,7 +136,7 @@ pub fn read(base: &Base, state: &State) -> Result<Deck, Corrupt> {
 
 /// The frame a placeholder takes from the layout, or through it from the
 /// master: the first of them that states one.
-pub(crate) fn inherited_frame(
+fn inherited_frame(
     base: &Base,
     layout: &SourceLayout,
     placeholder: &SourcePlaceholder,
@@ -170,16 +173,20 @@ pub(crate) fn inherited_frame(
         .and_then(|s| s.xfrm.own)
 }
 
-/// The frame facts for a shape over what the source gives it.
+/// The frame facts for a shape over what the source gives it. `locked` says
+/// why no command moves the shape, and why none resizes it.
 fn frame(
     state: &State,
     id: &NodeId,
     own: Option<([i64; 2], [i64; 2])>,
     inherited: Option<([i64; 2], [i64; 2])>,
+    [move_locked, resize_locked]: [Option<&'static str>; 2],
 ) -> Option<Frame> {
     let source = own.or(inherited);
-    let offset = state.offsets.get(id.as_str()).copied();
-    let size = state.sizes.get(id.as_str()).copied();
+    // No command writes a fact for a locked half, so one that is there is
+    // not read.
+    let offset = (state.offsets.get(id.as_str()).copied()).filter(|_| move_locked.is_none());
+    let size = (state.sizes.get(id.as_str()).copied()).filter(|_| resize_locked.is_none());
     let [x, y] = offset.or(source.map(|s| s.0))?;
     let [width, height] = size.or(source.map(|s| s.1))?;
     Some(Frame {
@@ -188,6 +195,8 @@ fn frame(
         width,
         height,
         inherited: own.is_none() && offset.is_none() && size.is_none(),
+        move_locked,
+        resize_locked,
     })
 }
 
@@ -208,12 +217,15 @@ fn shapes(
             let inherited = layout
                 .zip(shape.placeholder.as_ref())
                 .and_then(|(layout, ph)| inherited_frame(base, layout, ph));
-            let frame_lock = match &shape.xfrm.site {
+            let lock = match &shape.xfrm.site {
                 XfrmSite::Locked(reason) => Some(*reason),
                 _ => None,
             };
+            // PowerPoint sizes a table from its grid and ignores the size
+            // its frame states.
+            let sized = (shape.kind == ShapeKind::Table).then_some(TABLE_SIZE);
             let (support, reason) = match (shape.kind, slide) {
-                (ShapeKind::Opaque, _) => (Support::Opaque, frame_lock),
+                (ShapeKind::Opaque, _) => (Support::Opaque, lock),
                 (_, false) => (Support::ReadOnly, Some(crate::import::NOT_A_SLIDE)),
                 (_, true) => (Support::Editable, None),
             };
@@ -227,9 +239,15 @@ fn shapes(
                     index: p.index,
                 }),
                 frame: if slide {
-                    frame(state, &id, shape.xfrm.own, inherited)
+                    frame(
+                        state,
+                        &id,
+                        shape.xfrm.own,
+                        inherited,
+                        [lock, lock.or(sized)],
+                    )
                 } else {
-                    frame(&State::default(), &id, shape.xfrm.own, None)
+                    frame(&State::default(), &id, shape.xfrm.own, None, [None; 2])
                 },
                 text: shape.body.as_ref().map(|body| {
                     let items = match (&body.lock, state.text.get(id.as_str())) {
@@ -243,7 +261,6 @@ fn shapes(
                 table: shape.table.as_ref().map(|rows| table(&id, rows)),
                 element: shape.element.clone(),
                 children: shapes(base, state, &id, &shape.children, layout, slide),
-                frame_lock: frame_lock.or((!slide).then_some(crate::import::NOT_A_SLIDE)),
                 id,
             }
         })
@@ -274,14 +291,13 @@ fn created_shapes(base: &Base, state: &State, slide: &NodeId, layout: &SourceLay
                     kind: placeholder.kind.clone(),
                     index: placeholder.index,
                 }),
-                frame: frame(state, &id, None, inherited),
+                frame: frame(state, &id, None, inherited, [None; 2]),
                 text: Some(text_body(&id, items.unwrap_or(&[]), None)),
                 image: None,
                 graphic: None,
                 table: None,
                 element: None,
                 children: Vec::new(),
-                frame_lock: None,
                 id,
             }
         })
