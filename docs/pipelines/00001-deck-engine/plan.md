@@ -33,7 +33,7 @@ The goal is the outcome in the [intent](intent.md). The decisions are in the [sp
 
 Checked once by hand, and not part of the checks:
 
-- Five edited decks were opened with python-pptx 1.0.2, a second reader that is not PowerPoint. They came from `basic.pptx`, `empty.pptx` and `python-pptx.pptx`, after adding, deleting and reordering slides, typing, splitting a paragraph, and moving and resizing shapes. It read the slides, layouts, frames and text the engine had written.
+- Four edited decks were opened with python-pptx 1.0.2, a second reader that is not PowerPoint. They came from `basic.pptx`, `empty.pptx` and `python-pptx.pptx`, after adding, deleting and reordering slides, typing, splitting a paragraph, and moving and resizing shapes. It read the slides, layouts, frames and text the engine had written.
 - The seed's size and the time to open were measured on the fixtures. The spec's D7 has the numbers.
 
 ## Not built here

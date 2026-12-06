@@ -210,7 +210,7 @@ What the tests cover:
 - **Each row runs under three deliveries to Cara:** Alice's update first, Bob's first, and every update twice.
 - **Each run compares** the four decks and the four exported files byte for byte, validates the export, and opens it again.
 - **Where a row permits two outcomes,** either passes, and every replica must agree.
-- **A bounded enumeration** in `tests/pairs.rs` runs every ordered pair from 27 single edits on the same deck. Each pair runs under the three deliveries, with no undo, with Alice undoing after the sync, and with Bob undoing after it: 6,561 runs, each checked as a row is. After an undo it also checks that the deck shows what the other person's edit alone would have made, apart from the two cases below.
+- **A bounded enumeration** in `tests/pairs.rs` runs every ordered pair from 27 single edits on the same deck. Each pair runs under the three deliveries, with no undo, with Alice undoing after the sync, and with Bob undoing after it: 6,561 runs, each checked as a row is. After an undo it also checks that the deck shows what the other person's edit alone would have made, apart from the first two cases below.
 
 This says nothing of longer decks or longer histories.
 
@@ -261,7 +261,7 @@ Proposed: awaiting operator approval.
 
 - **Generated decks** are written by `cargo run -p deckify-engine --example make_fixtures` into `fixtures/generated/`. Each is hand-written OOXML with fixed ZIP timestamps, so the output is reproducible. A test fails when a checked-in fixture differs from what the generator writes.
 - **Real-world decks** live in `fixtures/real-world/`, with a [README](../../../fixtures/real-world/README.md) naming each file's producer, source and license. Four were written by PowerPoint and come from Open-Xml-PowerTools under the MIT license. One is written by python-pptx from a script in that directory.
-- **A test runs every fixture** through open, inspect and export with no edit. It then makes each edit the deck allows, one at a time: every shape moved and resized, every paragraph typed in, split, emptied and joined, every slide moved and deleted, and a slide added from every layout. Each export is validated and opened again, and must read as the replica did.
+- **A test runs every fixture** through open, inspect and export with no edit. It then makes each edit the deck allows, one at a time: every shape moved and resized, every paragraph typed in, split, emptied and joined, every slide moved and deleted, and a slide added from every layout. An edit the engine refuses is skipped. Each export is validated and opened again, and must show the same slides and text as the engine read before it exported.
 - **The generated fixtures are hand-written to the format's definition.** PowerPoint opens each of them (D11).
 
 ### D11 — PowerPoint is asked directly
