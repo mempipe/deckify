@@ -1,0 +1,667 @@
+//! Writing a PPTX from the base and the shared facts.
+//!
+//! With no edit the original bytes are returned. Otherwise a part no edit
+//! reaches is copied as its compressed entry, and an edited slide is its
+//! source text with only the changed paragraphs and frames written anew.
+//! Parts, relationships and content types for added and deleted slides are
+//! worked out here, from the slides the state reads to.
+
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::io::{Cursor, Write as _};
+use std::ops::Range;
+
+use zip::write::SimpleFileOptions;
+use zip::{CompressionMethod, DateTime, ZipWriter};
+
+use crate::deck::{Deck, Frame, Shape, Slide};
+use crate::error::{Corrupt, ExportError};
+use crate::import::{
+    Base, Body, BodySite, LeafKind, SLIDE_IDS, SourceLayout, SourceShape, SourceSlide, XfrmSite,
+};
+use crate::package::{REL_SLIDE_LAYOUT, SLIDE_CONTENT_TYPE};
+use crate::read::{created_placeholders, read};
+use crate::state::{self, Basis, Item, State};
+use crate::xml::{self, A, P, R};
+
+const DECLARATION: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#;
+
+type Splice = (Range<usize>, String);
+
+/// The PPTX every replica holding these facts writes.
+pub fn export(base: &Base, state: &State) -> Result<Vec<u8>, ExportError> {
+    let deck = read(base, state)?;
+    let mut replaced: HashMap<String, Vec<u8>> = HashMap::new();
+    for slide in &deck.slides {
+        let Some(source) = slide.source.map(|i| &base.slides[i]) else {
+            continue;
+        };
+        let mut splices = Vec::new();
+        slide_splices(state, source, &source.shapes, &slide.shapes, &mut splices)?;
+        if !splices.is_empty() {
+            let text = spliced(&source.part.text, splices);
+            let bytes = with_bom(source.part.bom, text);
+            replaced.insert(source.part.name.to_ascii_lowercase(), bytes);
+        }
+    }
+
+    let unmoved = (deck.slides.iter().map(|s| s.source)).eq((0..base.slides.len()).map(Some));
+    if replaced.is_empty() && unmoved {
+        return Ok(base.bytes().to_vec());
+    }
+
+    let mut removed = HashSet::new();
+    let mut added = Vec::new();
+    if !unmoved {
+        slide_list(base, state, &deck, &mut replaced, &mut removed, &mut added)?;
+    }
+
+    let mut archive = base.package.archive()?;
+    let mut writer = ZipWriter::new(Cursor::new(Vec::with_capacity(base.bytes().len())));
+    let deflated = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+    for i in 0..archive.len() {
+        let entry = archive.by_index_raw(i)?;
+        let name = entry.name()?.to_string();
+        let key = name.to_ascii_lowercase();
+        if removed.contains(&key) {
+            continue;
+        }
+        match replaced.remove(&key) {
+            Some(bytes) => {
+                let modified = entry.last_modified().unwrap_or_default();
+                drop(entry);
+                writer.start_file(name, deflated.last_modified_time(modified))?;
+                writer.write_all(&bytes)?;
+            }
+            None => writer.raw_copy_file(entry)?,
+        }
+    }
+    for (name, text) in added {
+        // A fixed time, so two replicas write the same bytes.
+        writer.start_file(name, deflated.last_modified_time(DateTime::default()))?;
+        writer.write_all(text.as_bytes())?;
+    }
+    if !archive.comment().is_empty() {
+        writer.set_raw_comment(archive.comment().into())?;
+    }
+    Ok(writer.finish()?.into_inner())
+}
+
+fn with_bom(bom: bool, text: String) -> Vec<u8> {
+    let mut bytes = if bom {
+        vec![0xEF, 0xBB, 0xBF]
+    } else {
+        Vec::new()
+    };
+    bytes.extend(text.into_bytes());
+    bytes
+}
+
+/// `text` with each range replaced. The ranges do not overlap.
+fn spliced(text: &str, mut splices: Vec<Splice>) -> String {
+    splices.sort_by_key(|(range, _)| (range.start, range.end));
+    let mut out = String::with_capacity(text.len());
+    let mut at = 0;
+    for (range, new) in splices {
+        debug_assert!(range.start >= at, "splices overlap");
+        out.push_str(&text[at..range.start]);
+        out.push_str(&new);
+        at = range.end;
+    }
+    out.push_str(&text[at..]);
+    out
+}
+
+fn damaged(key: &str, reason: &str) -> Corrupt {
+    Corrupt {
+        key: key.to_string(),
+        reason: reason.to_string(),
+    }
+}
+
+/// What the facts change in a source slide's part. `shapes` are the part's
+/// shapes, and `read` the same shapes as the deck shows them.
+fn slide_splices(
+    state: &State,
+    slide: &SourceSlide,
+    shapes: &[SourceShape],
+    read: &[Shape],
+    out: &mut Vec<Splice>,
+) -> Result<(), Corrupt> {
+    let text = &slide.part.text;
+    for (shape, read) in shapes.iter().zip(read) {
+        let id = &read.id;
+        match (&shape.xfrm.site, read.frame) {
+            (XfrmSite::Elements { off, ext }, Some(frame)) => {
+                let own = shape.xfrm.own.expect("a frame with elements states both");
+                let now = [frame.x, frame.y, frame.width, frame.height];
+                let was = own.0.into_iter().chain(own.1);
+                for ((now, was), at) in now.into_iter().zip(was).zip(off.iter().chain(ext)) {
+                    if now != was {
+                        out.push((at.clone(), now.to_string()));
+                    }
+                }
+            }
+            // The shape states no frame until a command gives it one.
+            (XfrmSite::Insert { properties, a }, Some(frame)) if !frame.inherited => {
+                let frame = frame_markup(&a.name, &a.declaration, frame);
+                out.push(first_child(text, properties, frame));
+            }
+            _ => {}
+        }
+
+        let items = state.text.get(id.as_str());
+        if let Some((body, items)) = shape.body.as_ref().zip(items)
+            && body.lock.is_none()
+            && items != &body.seed
+        {
+            let paragraphs = paragraphs_markup(text, Some(body), &body.a.name, items)
+                .map_err(|reason| damaged(id.as_str(), &reason))?;
+            out.push(match &body.site {
+                BodySite::Paragraphs(range) => (range.clone(), paragraphs),
+                BodySite::Insert { at, p } => {
+                    let a = &body.a;
+                    let body = format!(
+                        "<{0}txBody{1}{2}><{3}bodyPr/><{3}lstStyle/>{paragraphs}</{0}txBody>",
+                        p.name, p.declaration, a.declaration, a.name
+                    );
+                    (*at..*at, body)
+                }
+            });
+        }
+        slide_splices(state, slide, &shape.children, &read.children, out)?;
+    }
+    Ok(())
+}
+
+fn frame_markup(a: &str, declaration: &str, frame: Frame) -> String {
+    let Frame {
+        x,
+        y,
+        width,
+        height,
+        ..
+    } = frame;
+    format!(
+        r#"<{a}xfrm{declaration}><{a}off x="{x}" y="{y}"/><{a}ext cx="{width}" cy="{height}"/></{a}xfrm>"#
+    )
+}
+
+/// A splice that puts `markup` first inside the element at `range`, opening
+/// the element when the source closed it in place.
+fn first_child(text: &str, range: &Range<usize>, markup: String) -> Splice {
+    let open_end = xml::start_tag_end(text, range.start);
+    if open_end == range.end && text[..open_end].ends_with("/>") {
+        let name = xml::qname(text, range);
+        let open = xml::open_tag(text, range);
+        return (range.clone(), format!("{open}{markup}</{name}>"));
+    }
+    (open_end..open_end, markup)
+}
+
+/// A text body's paragraphs as markup. A paragraph that reads as its source
+/// is copied. An edited one keeps its source start tag and properties, and a
+/// source run whose text is unchanged is copied whole.
+fn paragraphs_markup(
+    text: &str,
+    body: Option<&Body>,
+    a: &str,
+    items: &[Item],
+) -> Result<String, String> {
+    let seed = body.map(|b| state::paragraphs(&b.seed, Some(0)));
+    let mut out = String::new();
+    for span in state::paragraphs(items, body.filter(|b| !b.paragraphs.is_empty()).map(|_| 0)) {
+        let content = &items[span.start..span.start + span.len];
+        let source = match (body, span.basis) {
+            (Some(body), Some(j)) => {
+                let j = j as usize;
+                let paragraph = body
+                    .paragraphs
+                    .get(j)
+                    .ok_or("a paragraph copies one the file lacks")?;
+                let seed = &seed.as_ref().expect("a body")[j];
+                Some((
+                    body,
+                    paragraph,
+                    &body.seed[seed.start..seed.start + seed.len],
+                ))
+            }
+            (None, Some(_)) => return Err("a paragraph copies one the file lacks".to_string()),
+            (_, None) => None,
+        };
+        let Some((body, paragraph, seeded)) = source else {
+            out.push_str(&format!(
+                "<{a}p>{}</{a}p>",
+                inlines_markup(text, body, a, content)?
+            ));
+            continue;
+        };
+        if content == seeded {
+            out.push_str(&text[paragraph.range.clone()]);
+            continue;
+        }
+        out.push_str(&xml::open_tag(text, &paragraph.range));
+        out.extend(paragraph.properties.clone().map(|range| &text[range]));
+        out.push_str(&inlines_markup(text, Some(body), a, content)?);
+        out.extend(paragraph.end.clone().map(|range| &text[range]));
+        out.push_str(&format!("</{}>", xml::qname(text, &paragraph.range)));
+    }
+    Ok(out)
+}
+
+fn inlines_markup(
+    text: &str,
+    body: Option<&Body>,
+    a: &str,
+    items: &[Item],
+) -> Result<String, String> {
+    let leaf = |n: u32| {
+        body.and_then(|b| b.leaves.get(n as usize))
+            .ok_or("text names an inline the file lacks")
+    };
+    let mut out = String::new();
+    let mut at = 0;
+    while at < items.len() {
+        let basis = match items[at] {
+            Item::Char(_, basis) => basis,
+            Item::Leaf(n) => {
+                out.push_str(&text[leaf(n)?.range.clone()]);
+                at += 1;
+                continue;
+            }
+            Item::Mark(_) => unreachable!("a paragraph holds no mark"),
+        };
+        let run: String = items[at..]
+            .iter()
+            .map_while(|item| match item {
+                Item::Char(c, b) if *b == basis => Some(*c),
+                _ => None,
+            })
+            .collect();
+        at += run.chars().count();
+        let properties = match basis {
+            Basis::Leaf(n) => {
+                let leaf = leaf(n)?;
+                if matches!(&leaf.kind, LeafKind::Run(source) if *source == run) {
+                    out.push_str(&text[leaf.range.clone()]);
+                    continue;
+                }
+                leaf.properties.clone().map(|range| text[range].to_string())
+            }
+            Basis::ParagraphEnd(j) => {
+                let paragraph = body.and_then(|b| b.paragraphs.get(j as usize));
+                let paragraph = paragraph
+                    .ok_or("text takes the end properties of a paragraph the file lacks")?;
+                paragraph
+                    .end
+                    .clone()
+                    .map(|range| renamed(&text[range], "rPr"))
+            }
+            Basis::None => None,
+        };
+        out.push_str(&format!(
+            "<{a}r>{}<{a}t>{}</{a}t></{a}r>",
+            properties.unwrap_or_default(),
+            xml::escape_text(&run)
+        ));
+    }
+    Ok(out)
+}
+
+/// An element's markup under another local name, with its prefix kept.
+fn renamed(element: &str, local: &str) -> String {
+    let name = xml::start_tag_name(element);
+    let prefix = name.rsplit_once(':').map_or("", |(prefix, _)| prefix);
+    let new = match prefix {
+        "" => local.to_string(),
+        prefix => format!("{prefix}:{local}"),
+    };
+    let rest = &element[1 + name.len()..];
+    match rest.rfind("</").filter(|_| !rest.ends_with("/>")) {
+        Some(close) => format!("<{new}{}</{new}>", &rest[..close]),
+        None => format!("<{new}{rest}"),
+    }
+}
+
+/// The relationships part of `part`.
+pub(crate) fn rels_part(part: &str) -> String {
+    match part.rfind('/') {
+        Some(i) => format!("{}_rels/{}.rels", &part[..=i], &part[i + 1..]),
+        None => format!("_rels/{part}.rels"),
+    }
+}
+
+/// A relationship target for `to`, relative to the part `from`.
+fn relative(from: &str, to: &str) -> String {
+    let from: Vec<&str> = from.split('/').collect();
+    let to: Vec<&str> = to.split('/').collect();
+    let dir = &from[..from.len() - 1];
+    let shared = dir.iter().zip(&to).take_while(|(a, b)| a == b).count();
+    let shared = shared.min(to.len() - 1);
+    let mut out = "../".repeat(dir.len() - shared);
+    out.push_str(&to[shared..].join("/"));
+    out
+}
+
+/// A splice that puts `markup` last inside the root element.
+fn last_in_root(text: &str, root: roxmltree::Node, markup: &str) -> Splice {
+    let range = root.range();
+    let open_end = xml::start_tag_end(text, range.start);
+    if open_end == range.end && text[..open_end].ends_with("/>") {
+        let name = xml::qname(text, &range);
+        let open = xml::open_tag(text, &range);
+        return (range, format!("{open}{markup}</{name}>"));
+    }
+    let close = text[..range.end]
+        .rfind("</")
+        .expect("an open element closes");
+    (close..close, markup.to_string())
+}
+
+/// The parts the package's relationships reach from its root, leaving out
+/// the presentation's relationships named in `without`.
+fn reachable(base: &Base, without: &HashSet<&str>) -> BTreeSet<String> {
+    let main = base.presentation.name.to_ascii_lowercase();
+    let mut seen = BTreeSet::new();
+    let mut queue = vec![String::new()];
+    while let Some(part) = queue.pop() {
+        for rel in base.package.relationships(&part) {
+            if part == main && without.contains(rel.id.as_str()) {
+                continue;
+            }
+            let target = rel
+                .part
+                .as_deref()
+                .and_then(|p| base.package.actual_name(p));
+            if let Some(target) = target.map(str::to_ascii_lowercase)
+                && seen.insert(target.clone())
+            {
+                queue.push(target);
+            }
+        }
+    }
+    seen
+}
+
+/// Rewrites the package for a slide list that differs from the source's.
+fn slide_list(
+    base: &Base,
+    state: &State,
+    deck: &Deck,
+    replaced: &mut HashMap<String, Vec<u8>>,
+    removed: &mut HashSet<String>,
+    added: &mut Vec<(String, String)>,
+) -> Result<(), ExportError> {
+    let main = &base.presentation;
+    let shown: HashSet<usize> = deck.slides.iter().filter_map(|s| s.source).collect();
+    let gone: Vec<&SourceSlide> = (base.slides.iter().enumerate())
+        .filter(|(i, _)| !shown.contains(i))
+        .map(|(_, slide)| slide)
+        .collect();
+
+    // Names for the new slides, none of which the source uses.
+    let directory = match base.slides.first() {
+        Some(slide) => slide
+            .part
+            .name
+            .rsplit_once('/')
+            .map_or("", |(dir, _)| dir)
+            .to_string(),
+        None => match main.name.rsplit_once('/') {
+            Some((dir, _)) => format!("{dir}/slides"),
+            None => "slides".to_string(),
+        },
+    };
+    let stem = format!("{}/slide", directory.to_ascii_lowercase());
+    let mut number = (base.package.entries().iter())
+        .filter_map(|entry| {
+            let entry = entry.to_ascii_lowercase();
+            entry
+                .strip_prefix(&stem)?
+                .strip_suffix(".xml")?
+                .parse::<u32>()
+                .ok()
+        })
+        .max()
+        .unwrap_or(0);
+    // A section can name a slide that has gone, and a new slide with that
+    // ID would join the section.
+    let mut ids: BTreeSet<u32> = (base.slides.iter().map(|s| s.id))
+        .chain(base.section_slides.iter().copied())
+        .collect();
+    let rels = base.package.relationships(&main.name);
+    let mut rids: HashSet<String> = rels.iter().map(|r| r.id.clone()).collect();
+    let mut rid_number = 0;
+
+    let (p, r) = (&base.slide_list.p, &base.slide_list.r);
+    let mut entries = String::new();
+    let mut new_rels = String::new();
+    let mut new_types = String::new();
+    for slide in &deck.slides {
+        if let Some(i) = slide.source {
+            entries.push_str(&main.text[base.slides[i].entry.clone()]);
+            continue;
+        }
+        number += 1;
+        let part = format!("{directory}/slide{number}.xml");
+        let id = match ids
+            .last()
+            .map_or(Some(*SLIDE_IDS.start()), |id| id.checked_add(1))
+        {
+            Some(id) if SLIDE_IDS.contains(&id) => id,
+            _ => (SLIDE_IDS.clone().find(|id| !ids.contains(id)))
+                .ok_or_else(|| ExportError::Zip("the deck has no free slide ID".to_string()))?,
+        };
+        ids.insert(id);
+        let rid = loop {
+            rid_number += 1;
+            let rid = format!("rId{rid_number}");
+            if rids.insert(rid.clone()) {
+                break rid;
+            }
+        };
+        entries.push_str(&format!(
+            r#"<{}sldId id="{id}" {}id="{rid}"{}/>"#,
+            p.name, r.name, r.declaration
+        ));
+        new_rels.push_str(&format!(
+            r#"<Relationship Id="{rid}" Type="{REL_SLIDE}" Target="{}"/>"#,
+            xml::escape_attr(&relative(&main.name, &part)),
+            REL_SLIDE = crate::package::REL_SLIDE,
+        ));
+        new_types.push_str(&format!(
+            r#"<Override PartName="/{}" ContentType="{SLIDE_CONTENT_TYPE}"/>"#,
+            xml::escape_attr(&part)
+        ));
+        let layout = slide.layout.as_ref().and_then(|id| {
+            let index = deck.layouts.iter().position(|l| &l.id == id)?;
+            Some(&base.layouts[index])
+        });
+        let layout = layout.expect("a created slide reads with its layout");
+        added.push((part.clone(), created_slide(state, slide, layout)?));
+        added.push((
+            rels_part(&part),
+            format!(
+                r#"{DECLARATION}
+<Relationships xmlns="{}"><Relationship Id="rId1" Type="{REL_SLIDE_LAYOUT}" Target="{}"/></Relationships>"#,
+                xml::PKG_RELS,
+                xml::escape_attr(&relative(&part, &layout.part))
+            ),
+        ));
+    }
+
+    let list = match entries.is_empty() {
+        // PowerPoint writes no list for a deck with no slide.
+        true => String::new(),
+        false => format!(
+            "<{0}sldIdLst{1}>{entries}</{0}sldIdLst>",
+            p.name, p.declaration
+        ),
+    };
+    let at = match &base.slide_list.range {
+        Some(range) => range.clone(),
+        None => base.slide_list.insert_at..base.slide_list.insert_at,
+    };
+    let text = spliced(&main.text, vec![(at, list)]);
+    replaced.insert(main.name.to_ascii_lowercase(), with_bom(main.bom, text));
+
+    // Every part that only the deleted slides reached goes with them.
+    let gone_rids: HashSet<&str> = gone.iter().map(|s| s.rid.as_str()).collect();
+    let before = reachable(base, &HashSet::new());
+    let after = reachable(base, &gone_rids);
+    for part in before.difference(&after) {
+        removed.insert(rels_part(part));
+        removed.insert(part.clone());
+    }
+
+    if !gone.is_empty() || !new_rels.is_empty() {
+        let name = rels_part(&main.name);
+        let part = base.package.read_text(&name)?;
+        let doc = xml::parse(&name, &part.text)?;
+        let mut splices: Vec<Splice> = xml::elements(doc.root_element())
+            .filter(|e| e.attribute("Id").is_some_and(|id| gone_rids.contains(id)))
+            .map(|e| (e.range(), String::new()))
+            .collect();
+        if !new_rels.is_empty() {
+            let prefixed = prefixed(&new_rels, doc.root_element(), "Relationship");
+            splices.push(last_in_root(&part.text, doc.root_element(), &prefixed));
+        }
+        let text = spliced(&part.text, splices);
+        replaced.insert(name.to_ascii_lowercase(), with_bom(part.bom, text));
+    }
+
+    if !removed.is_empty() || !new_types.is_empty() {
+        let name = "[Content_Types].xml";
+        let part = base.package.read_text(name)?;
+        let doc = xml::parse(name, &part.text)?;
+        let mut splices: Vec<Splice> = xml::elements(doc.root_element())
+            .filter(|e| {
+                let part = e.attribute("PartName").unwrap_or_default();
+                removed.contains(&part.trim_start_matches('/').to_ascii_lowercase())
+            })
+            .map(|e| (e.range(), String::new()))
+            .collect();
+        if !new_types.is_empty() {
+            let prefixed = prefixed(&new_types, doc.root_element(), "Override");
+            splices.push(last_in_root(&part.text, doc.root_element(), &prefixed));
+        }
+        let text = spliced(&part.text, splices);
+        replaced.insert(name.to_ascii_lowercase(), with_bom(part.bom, text));
+    }
+    Ok(())
+}
+
+/// New package markup, written for the default namespace, under the prefix
+/// the part's root uses.
+fn prefixed(markup: &str, root: roxmltree::Node, local: &str) -> String {
+    let namespace = root.tag_name().namespace().unwrap_or_default();
+    match root.lookup_prefix(namespace) {
+        Some(prefix) if !prefix.is_empty() => {
+            markup.replace(&format!("<{local} "), &format!("<{prefix}:{local} "))
+        }
+        _ => markup.to_string(),
+    }
+}
+
+/// The part of a slide made from a layout: one placeholder for each of the
+/// layout's that a slide takes, as PowerPoint adds them.
+fn created_slide(state: &State, slide: &Slide, layout: &SourceLayout) -> Result<String, Corrupt> {
+    let mut shapes = String::new();
+    for (i, (source, read)) in created_placeholders(layout).zip(&slide.shapes).enumerate() {
+        let id = &read.id;
+        let placeholder = source.placeholder.as_ref().expect("a placeholder");
+        let attributes: String = (placeholder.attributes.iter())
+            .map(|(name, value)| format!(r#" {name}="{}""#, xml::escape_attr(value)))
+            .collect();
+        let frame = match read.frame {
+            Some(frame) if !frame.inherited => frame_markup("a:", "", frame),
+            _ => String::new(),
+        };
+        let items = state
+            .text
+            .get(id.as_str())
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
+        let paragraphs = paragraphs_markup("", None, "a:", items)
+            .map_err(|reason| damaged(id.as_str(), &reason))?;
+        shapes.push_str(&format!(
+            concat!(
+                r#"<p:sp><p:nvSpPr><p:cNvPr id="{}" name="{}"/>"#,
+                r#"<p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr>"#,
+                r#"<p:nvPr><p:ph{}/></p:nvPr></p:nvSpPr><p:spPr>{}</p:spPr>"#,
+                r#"<p:txBody><a:bodyPr/><a:lstStyle/>{}</p:txBody></p:sp>"#
+            ),
+            i + 2,
+            xml::escape_attr(source.name.as_deref().unwrap_or_default()),
+            attributes,
+            frame,
+            paragraphs
+        ));
+    }
+    Ok(format!(
+        concat!(
+            "{}\n",
+            r#"<p:sld xmlns:a="{}" xmlns:r="{}" xmlns:p="{}"><p:cSld><p:spTree>"#,
+            r#"<p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>"#,
+            r#"<p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/>"#,
+            r#"<a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>"#,
+            r#"{}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>"#
+        ),
+        DECLARATION, A, R, P, shapes
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_element_is_renamed_with_its_prefix_attributes_and_children_kept() {
+        assert_eq!(
+            renamed(r#"<a:endParaRPr lang="en-US"/>"#, "rPr"),
+            r#"<a:rPr lang="en-US"/>"#
+        );
+        assert_eq!(
+            renamed(
+                r#"<d:endParaRPr b="1"><d:latin typeface="</x"/></d:endParaRPr>"#,
+                "rPr"
+            ),
+            r#"<d:rPr b="1"><d:latin typeface="</x"/></d:rPr>"#
+        );
+        assert_eq!(renamed("<endParaRPr></endParaRPr >", "rPr"), "<rPr></rPr>");
+    }
+
+    #[test]
+    fn a_target_is_relative_to_the_part_that_names_it() {
+        let target = |from, to| relative(from, to);
+        assert_eq!(
+            target("ppt/presentation.xml", "ppt/slides/slide1.xml"),
+            "slides/slide1.xml"
+        );
+        assert_eq!(
+            target("ppt/slides/slide1.xml", "ppt/slideLayouts/slideLayout2.xml"),
+            "../slideLayouts/slideLayout2.xml"
+        );
+        assert_eq!(
+            target("presentation.xml", "slides/slide1.xml"),
+            "slides/slide1.xml"
+        );
+        assert_eq!(target("a/b/c.xml", "d/e.xml"), "../../d/e.xml");
+        assert_eq!(target("a/b.xml", "a/c.xml"), "c.xml");
+    }
+
+    #[test]
+    fn a_first_child_opens_an_element_closed_in_place() {
+        let text = r#"<x><p:spPr bwMode=">"/></x>"#;
+        let splice = first_child(text, &(3..23), "<n/>".to_string());
+        assert_eq!(
+            spliced(text, vec![splice]),
+            r#"<x><p:spPr bwMode=">"><n/></p:spPr></x>"#
+        );
+        let text = "<x><spPr><old/></spPr></x>";
+        let splice = first_child(text, &(3..22), "<n/>".to_string());
+        assert_eq!(
+            spliced(text, vec![splice]),
+            "<x><spPr><n/><old/></spPr></x>"
+        );
+    }
+}
