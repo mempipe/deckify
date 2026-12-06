@@ -73,7 +73,7 @@ Proposed: awaiting operator approval.
   - In an edited slide, only the changed paragraphs and the changed offset and size values are written anew. A frame the slide already states keeps its elements, and only the values of `x`, `y`, `cx` and `cy` are replaced.
   - An edited paragraph keeps its source start tag and properties. A source run whose text is unchanged is copied whole.
 - **Export derives package changes from the slide list.** Adding and deleting slides change parts, relationships and content types. Export works them out from what the state reads to. This departs from docxify 00001 D1, where no command adds or removes a part. The intent binds deckify to the first sentence of that decision, not to this one, and slide commands cannot exist without it.
-  - A new slide gets a part name, a relationship ID and a slide ID that the source does not use.
+  - A new slide gets a part name, a relationship ID and a slide ID that the source does not use. A slide ID that a section names counts as used, even when its slide has gone, because a section list is left as the file has it (D6).
   - A deleted slide's part goes, with its relationships. So does every part that only the deleted slides reached, such as its notes and its pictures. A part that was unreachable in the source stays.
 - **Strict OOXML and packages that are not presentations are refused at open.** So is a presentation whose slide IDs repeat.
 - **`docProps/app.xml` is not updated.** Its slide count and titles can go stale after slides are added or deleted. Nothing reads it to open a deck.

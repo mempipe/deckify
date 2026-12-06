@@ -568,6 +568,21 @@ fn a_deck_with_sections_takes_new_slides_and_deletions_and_refuses_a_reorder() {
     assert!(presentation.contains(r#"<p14:sldIdLst><p14:sldId id="257"/></p14:sldIdLst>"#));
     assert!(presentation.contains(r#"<p:sldIdLst><p:sldId id="256" r:id="rId2"/><p:sldId id="258" r:id="rId4"/></p:sldIdLst>"#), "{presentation}");
 
+    // A section can still name a slide that was deleted before the file was
+    // written. A slide added to that file does not take the name, or it
+    // would land in that section.
+    let mut s = Session::fixture("sections.pptx");
+    s.apply(&commands(
+        json!([{"type": "delete_slide", "slide": "slide:257"}]),
+    ));
+    let mut s = Session::open(&s.export());
+    s.apply(&commands(
+        json!([{"type": "add_slide", "layout": "layout:1", "after": "slide:256"}]),
+    ));
+    let presentation = part_text(&s.export(), "ppt/presentation.xml");
+    assert!(presentation.contains(r#"<p14:sldId id="257"/>"#));
+    assert!(presentation.contains(r#"<p:sldIdLst><p:sldId id="256" r:id="rId2"/><p:sldId id="258" r:id="rId3"/></p:sldIdLst>"#), "{presentation}");
+
     // Without the sections, the custom show still holds its slide.
     let presentation = part_text(&fixture("sections.pptx"), "ppt/presentation.xml");
     let start = presentation.find("<p:extLst>").unwrap();

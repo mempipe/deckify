@@ -423,7 +423,11 @@ fn slide_list(
         })
         .max()
         .unwrap_or(0);
-    let mut ids: BTreeSet<u32> = base.slides.iter().map(|s| s.id).collect();
+    // A section can name a slide that has gone, and a new slide with that
+    // ID would join the section.
+    let mut ids: BTreeSet<u32> = (base.slides.iter().map(|s| s.id))
+        .chain(base.section_slides.iter().copied())
+        .collect();
     let rels = base.package.relationships(&main.name);
     let mut rids: HashSet<String> = rels.iter().map(|r| r.id.clone()).collect();
     let mut rid_number = 0;

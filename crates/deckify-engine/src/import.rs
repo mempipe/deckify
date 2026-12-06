@@ -38,6 +38,9 @@ pub struct Base {
     pub(crate) themes: Vec<SourceTheme>,
     /// The presentation groups its slides into sections.
     pub(crate) sections: bool,
+    /// The slide IDs the sections name. A slide that has gone can still be
+    /// named.
+    pub(crate) section_slides: Vec<u32>,
 }
 
 /// How a name in a namespace is written at some place in a part: the prefix
@@ -205,6 +208,10 @@ impl Base {
             layouts: Vec::new(),
             themes: Vec::new(),
             sections: doc.descendants().any(|n| xml::is(n, P14, "section")),
+            section_slides: (doc.descendants())
+                .filter(|n| xml::is(*n, P14, "sldId"))
+                .filter_map(|n| n.attribute("id")?.parse().ok())
+                .collect(),
             presentation,
             package,
         };
