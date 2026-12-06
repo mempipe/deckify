@@ -1,0 +1,176 @@
+mod common;
+
+use std::io::Cursor;
+
+use common::*;
+use serde_json::json;
+
+/// Each entry's name and its compressed bytes, as the ZIP stores them.
+fn raw_entries(bytes: &[u8]) -> Vec<(String, u32, u64)> {
+    let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
+    (0..archive.len())
+        .map(|i| {
+            let entry = archive.by_index_raw(i).unwrap();
+            (
+                entry.name().unwrap().to_string(),
+                entry.crc32(),
+                entry.compressed_size(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn an_export_with_no_edit_is_the_original_bytes() {
+    for (name, bytes) in fixtures::all() {
+        assert_eq!(Session::open(&bytes).export(), bytes, "{name}");
+    }
+}
+
+#[test]
+fn an_edit_rewrites_only_the_part_it_reaches() {
+    let mut s = Session::fixture("basic.pptx");
+    s.apply(&commands(json!([
+        {"type": "insert_text", "at": {"paragraph": "slide:257/shape:2/p:1", "offset": 12}, "text": "!"},
+    ])));
+    let source = fixture("basic.pptx");
+    let exported = s.export();
+    let before = raw_entries(&source);
+    let after = raw_entries(&exported);
+    assert_eq!(before.len(), after.len());
+    for (before, after) in before.iter().zip(&after) {
+        assert_eq!(before.0, after.0, "the parts keep their order");
+        if before.0 != "ppt/slides/slide2.xml" {
+            assert_eq!(before, after);
+        }
+    }
+
+    // In the edited part, everything outside the edited paragraph is the
+    // source text.
+    let old = part_text(&source, "ppt/slides/slide2.xml");
+    let new = part_text(&exported, "ppt/slides/slide2.xml");
+    let prefix = old.find("<a:t>Second point</a:t>").unwrap();
+    let suffix = old.len() - prefix - "<a:t>Second point</a:t>".len();
+    assert_eq!(new[..prefix], old[..prefix]);
+    assert_eq!(new[new.len() - suffix..], old[old.len() - suffix..]);
+    assert_eq!(&new[prefix..new.len() - suffix], "<a:t>Second point!</a:t>");
+}
+
+#[test]
+fn reordering_rewrites_only_the_presentation_part() {
+    let mut s = Session::fixture("basic.pptx");
+    s.apply(&commands(
+        json!([{"type": "move_slide", "slide": "slide:258", "after": "slide:256"}]),
+    ));
+    let source = fixture("basic.pptx");
+    let exported = s.export();
+    for (before, after) in raw_entries(&source).iter().zip(&raw_entries(&exported)) {
+        if before.0 != "ppt/presentation.xml" {
+            assert_eq!(before, after);
+        }
+    }
+    let old = part_text(&source, "ppt/presentation.xml");
+    let new = part_text(&exported, "ppt/presentation.xml");
+    let reordered = old.replace(
+        r#"<p:sldId id="257" r:id="rId3"/><p:sldId id="258" r:id="rId4"/>"#,
+        r#"<p:sldId id="258" r:id="rId4"/><p:sldId id="257" r:id="rId3"/>"#,
+    );
+    assert_eq!(new, reordered);
+}
+
+#[test]
+fn two_exports_of_the_same_facts_are_the_same_bytes() {
+    let edit = commands(json!([
+        {"type": "add_slide", "layout": "layout:1", "after": "slide:258"},
+        {"type": "delete_slide", "slide": "slide:256"},
+        {"type": "resize_shape", "shape": "slide:257/shape:1", "width": 5, "height": 5},
+    ]));
+    let mut one = Session::fixture("basic.pptx");
+    one.apply(&edit);
+    let mut two = Session::fixture("basic.pptx");
+    two.apply(&edit);
+    assert_eq!(one.export(), two.export());
+}
+
+#[test]
+fn a_part_the_source_never_reached_survives_a_deletion() {
+    // An orphan part: nothing relates to it.
+    let mut orphaned = Vec::new();
+    {
+        use std::io::Write;
+        let mut writer = zip::ZipWriter::new(Cursor::new(&mut orphaned));
+        let options = zip::write::SimpleFileOptions::default();
+        for (name, data) in parts(&fixture("basic.pptx")) {
+            writer.start_file(name, options).unwrap();
+            writer.write_all(&data).unwrap();
+        }
+        writer.start_file("ppt/orphan.xml", options).unwrap();
+        writer.write_all(b"<orphan/>").unwrap();
+        writer.finish().unwrap();
+    }
+    let mut s = Session::open(&orphaned);
+    s.apply(&commands(
+        json!([{"type": "delete_slide", "slide": "slide:257"}]),
+    ));
+    let exported = parts(&s.export());
+    assert!(exported.contains_key("ppt/orphan.xml"));
+    assert!(!exported.contains_key("ppt/slides/slide2.xml"));
+}
+
+#[test]
+fn validation_reports_what_an_export_could_break() {
+    let basic = fixture("basic.pptx");
+    let codes = |bytes: &[u8]| {
+        let report = deck_engine::validate_package(bytes);
+        assert_eq!(report.valid, report.issues.is_empty());
+        let mut codes: Vec<_> = report.issues.iter().map(|i| i.code).collect();
+        codes.sort_unstable();
+        codes.dedup();
+        codes
+    };
+    assert!(codes(&basic).is_empty());
+    assert_eq!(codes(b"junk"), ["zip"]);
+    let missing = rezip(&basic, |name, data| {
+        (name != "ppt/slides/slide2.xml").then_some(data)
+    });
+    assert_eq!(
+        codes(&missing),
+        [
+            "broken_relationship",
+            "dangling_content_type",
+            "orphan_relationships"
+        ]
+    );
+    let untyped = patched(
+        &basic,
+        "[Content_Types].xml",
+        r#"<Default Extension="png" ContentType="image/png"/>"#,
+        "",
+    );
+    assert_eq!(codes(&untyped), ["missing_content_type"]);
+    let unresolved = patched(
+        &basic,
+        "ppt/slides/slide2.xml",
+        r#"r:embed="rId2""#,
+        r#"r:embed="rId5""#,
+    );
+    assert_eq!(codes(&unresolved), ["unresolved_relationship_id"]);
+    let repeated = patched(&basic, "ppt/presentation.xml", r#"id="257""#, r#"id="256""#);
+    assert_eq!(codes(&repeated), ["slide_list"]);
+    let low = patched(&basic, "ppt/presentation.xml", r#"id="257""#, r#"id="7""#);
+    assert_eq!(codes(&low), ["slide_list"]);
+    let unlaid = patched(
+        &basic,
+        "ppt/slides/_rels/slide1.xml.rels",
+        "relationships/slideLayout",
+        "relationships/other",
+    );
+    assert_eq!(codes(&unlaid), ["slide_list"]);
+    let word = patched(
+        &basic,
+        "[Content_Types].xml",
+        "presentationml.presentation.main+xml",
+        "wordprocessingml.document.main+xml",
+    );
+    assert_eq!(codes(&word), ["not_presentation"]);
+}

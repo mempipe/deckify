@@ -1,0 +1,745 @@
+//! Opening a PPTX into the base: the parts the engine models, parsed once and
+//! never edited. Byte ranges index the part's decoded text.
+
+use std::collections::{HashMap, HashSet};
+use std::ops::{Range, RangeInclusive};
+use std::sync::Arc;
+
+use roxmltree::Node;
+
+use crate::deck::{ShapeKind, Size};
+use crate::error::OpenError;
+use crate::package::{Package, REL_SLIDE, REL_SLIDE_LAYOUT, REL_SLIDE_MASTER, REL_THEME};
+use crate::state::{Basis, Item};
+use crate::xml::{self, A, P, P14, R};
+
+/// PowerPoint accepts slide IDs from 256 up to, but not including, 2^31.
+pub(crate) const SLIDE_IDS: RangeInclusive<u32> = 256..=2_147_483_647;
+
+/// The placeholders a new slide does not take from its layout.
+pub(crate) const LAYOUT_ONLY: [&str; 3] = ["dt", "ftr", "sldNum"];
+
+pub(crate) struct PartXml {
+    pub name: String,
+    pub text: Arc<str>,
+    pub bom: bool,
+}
+
+/// An opened PPTX. Every deck is read from a base and a state, and nothing
+/// edits the base.
+pub struct Base {
+    pub(crate) package: Package,
+    pub(crate) presentation: PartXml,
+    pub(crate) slide_size: Option<Size>,
+    pub(crate) slide_list: SlideList,
+    pub(crate) slides: Vec<SourceSlide>,
+    pub(crate) masters: Vec<SourceMaster>,
+    pub(crate) layouts: Vec<SourceLayout>,
+    pub(crate) themes: Vec<SourceTheme>,
+    /// The presentation groups its slides into sections.
+    pub(crate) sections: bool,
+}
+
+/// How a name in a namespace is written at some place in a part: the prefix
+/// with its colon, and the declaration new markup must carry when the part
+/// binds no prefix there.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Prefix {
+    pub name: String,
+    pub declaration: String,
+}
+
+impl Prefix {
+    fn at(node: Node, namespace: &str, fallback: &str) -> Prefix {
+        let (name, declaration) = xml::prefix_at(node, namespace, fallback);
+        Prefix { name, declaration }
+    }
+}
+
+pub(crate) struct SlideList {
+    /// The `p:sldIdLst` element, when the presentation has one.
+    pub range: Option<Range<usize>>,
+    /// Where one goes when it has none.
+    pub insert_at: usize,
+    pub p: Prefix,
+    pub r: Prefix,
+}
+
+pub(crate) struct SourceSlide {
+    pub id: u32,
+    pub rid: String,
+    /// The slide's `p:sldId` element in the presentation part.
+    pub entry: Range<usize>,
+    pub part: PartXml,
+    pub layout: Option<usize>,
+    pub shapes: Vec<SourceShape>,
+    /// The source slides this one links to.
+    pub links: Vec<usize>,
+    pub in_custom_show: bool,
+}
+
+pub(crate) struct SourceMaster {
+    pub part: String,
+    pub theme: Option<usize>,
+    pub layouts: Vec<usize>,
+    pub shapes: Vec<SourceShape>,
+}
+
+pub(crate) struct SourceLayout {
+    pub part: String,
+    pub name: Option<String>,
+    pub kind: Option<String>,
+    pub master: Option<usize>,
+    pub shapes: Vec<SourceShape>,
+}
+
+pub(crate) struct SourceTheme {
+    pub part: String,
+    pub name: Option<String>,
+}
+
+pub(crate) struct SourceShape {
+    /// The shape's place among its slide's shapes, counted from one in
+    /// document order.
+    pub ordinal: usize,
+    pub kind: ShapeKind,
+    pub name: Option<String>,
+    pub placeholder: Option<SourcePlaceholder>,
+    pub xfrm: Xfrm,
+    pub body: Option<Body>,
+    pub image: Option<String>,
+    pub graphic: Option<String>,
+    /// A table's rows, each cell as the text of its paragraphs.
+    pub table: Option<Vec<Vec<Vec<String>>>>,
+    pub element: Option<String>,
+    pub children: Vec<SourceShape>,
+}
+
+pub(crate) struct SourcePlaceholder {
+    pub kind: String,
+    pub index: u32,
+    /// The attributes a new slide's placeholder copies, as the layout
+    /// writes them.
+    pub attributes: Vec<(&'static str, String)>,
+}
+
+pub(crate) struct Xfrm {
+    /// The offset and size the shape states itself.
+    pub own: Option<([i64; 2], [i64; 2])>,
+    pub site: XfrmSite,
+}
+
+pub(crate) enum XfrmSite {
+    /// The `a:off` and `a:ext` elements.
+    Elements {
+        off: Range<usize>,
+        ext: Range<usize>,
+    },
+    /// The shape states no frame. One goes first in its properties element.
+    Insert { properties: Range<usize>, a: Prefix },
+    /// No command can set the frame.
+    Locked(&'static str),
+}
+
+pub(crate) struct Body {
+    pub site: BodySite,
+    pub paragraphs: Vec<SourceParagraph>,
+    pub leaves: Vec<Leaf>,
+    /// The sequence the source reads as.
+    pub seed: Vec<Item>,
+    /// Why the text is read-only.
+    pub lock: Option<&'static str>,
+    pub a: Prefix,
+}
+
+pub(crate) enum BodySite {
+    /// From the first paragraph's start to the last one's end.
+    Paragraphs(Range<usize>),
+    /// The shape has no text body. One goes here.
+    Insert { at: usize, p: Prefix },
+}
+
+pub(crate) struct SourceParagraph {
+    pub range: Range<usize>,
+    pub properties: Option<Range<usize>>,
+    pub end: Option<Range<usize>>,
+}
+
+pub(crate) struct Leaf {
+    pub kind: LeafKind,
+    pub range: Range<usize>,
+    pub properties: Option<Range<usize>>,
+}
+
+pub(crate) enum LeafKind {
+    Run(String),
+    Break,
+    Field(String),
+    Opaque(String),
+}
+
+impl Base {
+    pub fn open(bytes: &[u8]) -> Result<Base, OpenError> {
+        let package = Package::open(bytes)?;
+        let presentation = read_part(&package, package.main_part())?;
+        let text = presentation.text.clone();
+        let doc = xml::parse(&presentation.name, &text)?;
+        let root = doc.root_element();
+        if !xml::is(root, P, "presentation") {
+            return Err(unsupported(
+                &presentation.name,
+                "its root is not p:presentation",
+            ));
+        }
+
+        let mut base = Base {
+            slide_size: xml::child(root, P, "sldSz").and_then(|size| {
+                Some(Size {
+                    width: size.attribute("cx")?.parse().ok()?,
+                    height: size.attribute("cy")?.parse().ok()?,
+                })
+            }),
+            slide_list: slide_list(root, &text),
+            slides: Vec::new(),
+            masters: Vec::new(),
+            layouts: Vec::new(),
+            themes: Vec::new(),
+            sections: doc.descendants().any(|n| xml::is(n, P14, "section")),
+            presentation,
+            package,
+        };
+
+        let related = |package: &Package, from: &str, node: Node| {
+            let rid = node.attribute((R, "id"))?;
+            let rel = package.relationship(from, rid)?;
+            let part = package.actual_name(rel.part.as_deref()?)?.to_string();
+            Some((rid.to_string(), rel.rel_type.clone(), part))
+        };
+
+        let main = base.presentation.name.clone();
+        let masters = xml::child(root, P, "sldMasterIdLst");
+        for entry in masters.into_iter().flat_map(xml::elements) {
+            if let Some((_, rel_type, part)) = related(&base.package, &main, entry)
+                && rel_type == REL_SLIDE_MASTER
+            {
+                base.master(&part)?;
+            }
+        }
+
+        let custom: HashSet<&str> = doc
+            .descendants()
+            .filter(|n| xml::is(*n, P, "custShow"))
+            .flat_map(|show| show.descendants())
+            .filter(|n| xml::is(*n, P, "sld"))
+            .filter_map(|n| n.attribute((R, "id")))
+            .collect();
+
+        let mut seen = HashSet::new();
+        let list = xml::child(root, P, "sldIdLst");
+        for entry in list.into_iter().flat_map(xml::elements) {
+            if !xml::is(entry, P, "sldId") {
+                continue;
+            }
+            let id = entry.attribute("id").and_then(|id| id.parse::<u32>().ok());
+            let Some(id) = id.filter(|id| seen.insert(*id)) else {
+                return Err(unsupported(&main, "a slide ID is missing or repeats"));
+            };
+            let slide = related(&base.package, &main, entry).filter(|(_, t, _)| t == REL_SLIDE);
+            let Some((rid, _, part)) = slide else {
+                return Err(unsupported(
+                    &main,
+                    &format!("slide ID {id} names no slide part"),
+                ));
+            };
+            let part = read_part(&base.package, &part)?;
+            let layout = base.package.related_part(&part.name, REL_SLIDE_LAYOUT);
+            let layout = match layout {
+                Some(layout) => Some(base.layout(&layout, None)?),
+                None => None,
+            };
+            let shapes = shape_tree(&base.package, &part, true)?;
+            base.slides.push(SourceSlide {
+                id,
+                in_custom_show: custom.contains(rid.as_str()),
+                rid,
+                entry: entry.range(),
+                part,
+                layout,
+                shapes,
+                links: Vec::new(),
+            });
+        }
+
+        let by_part: HashMap<String, usize> = (base.slides.iter().enumerate())
+            .map(|(i, s)| (s.part.name.to_ascii_lowercase(), i))
+            .collect();
+        for i in 0..base.slides.len() {
+            let rels = base.package.relationships(&base.slides[i].part.name);
+            let mut links: Vec<usize> = rels
+                .iter()
+                .filter(|r| r.rel_type == REL_SLIDE && !r.external)
+                .filter_map(|r| {
+                    by_part
+                        .get(&r.part.as_deref()?.to_ascii_lowercase())
+                        .copied()
+                })
+                .filter(|target| *target != i)
+                .collect();
+            links.sort_unstable();
+            links.dedup();
+            base.slides[i].links = links;
+        }
+        Ok(base)
+    }
+
+    fn master(&mut self, part: &str) -> Result<usize, OpenError> {
+        if let Some(i) = self.masters.iter().position(|m| m.part == part) {
+            return Ok(i);
+        }
+        let xml_part = read_part(&self.package, part)?;
+        let theme = match self.package.related_part(part, REL_THEME) {
+            Some(theme) => Some(self.theme(&theme)?),
+            None => None,
+        };
+        let index = self.masters.len();
+        self.masters.push(SourceMaster {
+            part: part.to_string(),
+            theme,
+            layouts: Vec::new(),
+            shapes: shape_tree(&self.package, &xml_part, false)?,
+        });
+        let doc = xml::parse(part, &xml_part.text)?;
+        let list = xml::child(doc.root_element(), P, "sldLayoutIdLst");
+        for entry in list.into_iter().flat_map(xml::elements) {
+            let rel =
+                (entry.attribute((R, "id"))).and_then(|rid| self.package.relationship(part, rid));
+            let layout = rel
+                .filter(|rel| rel.rel_type == REL_SLIDE_LAYOUT)
+                .and_then(|rel| self.package.actual_name(rel.part.as_deref()?))
+                .map(str::to_string);
+            if let Some(layout) = layout {
+                self.layout(&layout, Some(index))?;
+            }
+        }
+        Ok(index)
+    }
+
+    fn layout(&mut self, part: &str, master: Option<usize>) -> Result<usize, OpenError> {
+        if let Some(i) = self.layouts.iter().position(|l| l.part == part) {
+            return Ok(i);
+        }
+        let xml_part = read_part(&self.package, part)?;
+        let (name, kind) = {
+            let doc = xml::parse(part, &xml_part.text)?;
+            let root = doc.root_element();
+            let name = xml::child(root, P, "cSld").and_then(|c| c.attribute("name"));
+            (
+                name.map(str::to_string),
+                root.attribute("type").map(str::to_string),
+            )
+        };
+        let shapes = shape_tree(&self.package, &xml_part, false)?;
+        // A layout that only a slide names still has a master of its own.
+        let master = match master {
+            Some(master) => Some(master),
+            None => match self.package.related_part(part, REL_SLIDE_MASTER) {
+                Some(master) => Some(self.master(&master)?),
+                None => None,
+            },
+        };
+        if let Some(i) = self.layouts.iter().position(|l| l.part == part) {
+            return Ok(i);
+        }
+        let index = self.layouts.len();
+        self.layouts.push(SourceLayout {
+            part: part.to_string(),
+            name,
+            kind,
+            master,
+            shapes,
+        });
+        if let Some(master) = master {
+            self.masters[master].layouts.push(index);
+        }
+        Ok(index)
+    }
+
+    fn theme(&mut self, part: &str) -> Result<usize, OpenError> {
+        if let Some(i) = self.themes.iter().position(|t| t.part == part) {
+            return Ok(i);
+        }
+        let text = self.package.read_text(part)?;
+        let doc = xml::parse(part, &text.text)?;
+        let name = doc.root_element().attribute("name").map(str::to_string);
+        self.themes.push(SourceTheme {
+            part: part.to_string(),
+            name,
+        });
+        Ok(self.themes.len() - 1)
+    }
+
+    /// The text every editable text body starts from, by shape. A replica
+    /// seeds its shared state with it.
+    pub fn seed(&self) -> Vec<(String, Vec<Item>)> {
+        fn walk(
+            slide: &crate::deck::NodeId,
+            shapes: &[SourceShape],
+            out: &mut Vec<(String, Vec<Item>)>,
+        ) {
+            for shape in shapes {
+                if let Some(body) = shape.body.as_ref().filter(|b| b.lock.is_none()) {
+                    out.push((slide.child("shape", shape.ordinal).0, body.seed.clone()));
+                }
+                walk(slide, &shape.children, out);
+            }
+        }
+        let mut out = Vec::new();
+        for slide in &self.slides {
+            walk(
+                &crate::deck::NodeId::slide(&slide.id.to_string()),
+                &slide.shapes,
+                &mut out,
+            );
+        }
+        out
+    }
+
+    /// The opened file's bytes.
+    pub fn bytes(&self) -> &[u8] {
+        self.package.original_bytes()
+    }
+}
+
+fn unsupported(part: &str, reason: &str) -> OpenError {
+    OpenError::Unsupported {
+        part: part.to_string(),
+        reason: reason.to_string(),
+    }
+}
+
+fn read_part(package: &Package, part: &str) -> Result<PartXml, OpenError> {
+    let text = package.read_text(part)?;
+    Ok(PartXml {
+        name: part.to_string(),
+        text: text.text,
+        bom: text.bom,
+    })
+}
+
+fn slide_list(root: Node, text: &str) -> SlideList {
+    let list = xml::child(root, P, "sldIdLst");
+    // The slide list follows the master lists.
+    let before = ["sldMasterIdLst", "notesMasterIdLst", "handoutMasterIdLst"];
+    let insert_at = xml::elements(root)
+        .filter(|e| before.iter().any(|name| xml::is(*e, P, name)))
+        .map(|e| e.range().end)
+        .last()
+        .unwrap_or_else(|| xml::start_tag_end(text, root.range().start));
+    let at = list.unwrap_or(root);
+    SlideList {
+        range: list.map(|l| l.range()),
+        insert_at,
+        p: Prefix::at(at, P, "p"),
+        r: Prefix::at(at, R, "r"),
+    }
+}
+
+/// The shapes of a slide, layout or master. Only a slide's text can be
+/// edited, so only a slide's text bodies are checked for it.
+fn shape_tree(
+    package: &Package,
+    part: &PartXml,
+    slide: bool,
+) -> Result<Vec<SourceShape>, OpenError> {
+    let doc = xml::parse(&part.name, &part.text)?;
+    let tree = xml::child(doc.root_element(), P, "cSld").and_then(|c| xml::child(c, P, "spTree"));
+    let mut reader = ShapeReader {
+        package,
+        part: &part.name,
+        slide,
+        ordinal: 0,
+    };
+    Ok(tree.map(|tree| reader.children(tree)).unwrap_or_default())
+}
+
+struct ShapeReader<'a> {
+    package: &'a Package,
+    part: &'a str,
+    slide: bool,
+    ordinal: usize,
+}
+
+impl ShapeReader<'_> {
+    fn children(&mut self, parent: Node) -> Vec<SourceShape> {
+        let skipped = ["nvGrpSpPr", "grpSpPr", "extLst"];
+        xml::elements(parent)
+            .filter(|e| !skipped.iter().any(|name| xml::is(*e, P, name)))
+            .map(|e| self.shape(e))
+            .collect()
+    }
+
+    fn shape(&mut self, el: Node) -> SourceShape {
+        self.ordinal += 1;
+        let kind = match (el.tag_name().namespace(), el.tag_name().name()) {
+            (Some(P), "sp") => ShapeKind::Shape,
+            (Some(P), "pic") => ShapeKind::Picture,
+            (Some(P), "cxnSp") => ShapeKind::Connector,
+            (Some(P), "grpSp") => ShapeKind::Group,
+            (Some(P), "graphicFrame") => ShapeKind::Graphic,
+            _ => ShapeKind::Opaque,
+        };
+        let mut shape = SourceShape {
+            ordinal: self.ordinal,
+            kind,
+            name: None,
+            placeholder: None,
+            xfrm: Xfrm {
+                own: None,
+                site: XfrmSite::Locked("the engine does not model this markup"),
+            },
+            body: None,
+            image: None,
+            graphic: None,
+            table: None,
+            element: None,
+            children: Vec::new(),
+        };
+        if kind == ShapeKind::Opaque {
+            shape.element = Some(xml::display_name(el));
+            return shape;
+        }
+
+        let non_visual = xml::elements(el).find(|e| e.tag_name().name().starts_with("nv"));
+        if let Some(nv) = non_visual {
+            shape.name = xml::child(nv, P, "cNvPr")
+                .and_then(|c| c.attribute("name"))
+                .filter(|name| !name.is_empty())
+                .map(str::to_string);
+            let ph = xml::child(nv, P, "nvPr").and_then(|p| xml::child(p, P, "ph"));
+            shape.placeholder = ph.map(|ph| SourcePlaceholder {
+                kind: ph.attribute("type").unwrap_or("obj").to_string(),
+                index: ph
+                    .attribute("idx")
+                    .and_then(|i| i.parse().ok())
+                    .unwrap_or(0),
+                attributes: ["type", "orient", "sz", "idx"]
+                    .into_iter()
+                    .filter_map(|name| Some((name, ph.attribute(name)?.to_string())))
+                    .collect(),
+            });
+        }
+
+        shape.xfrm = match kind {
+            ShapeKind::Graphic => match xml::child(el, P, "xfrm") {
+                Some(xfrm) => read_xfrm(xfrm),
+                None => Xfrm {
+                    own: None,
+                    site: XfrmSite::Locked("the frame states no offset and size"),
+                },
+            },
+            _ => {
+                let name = if kind == ShapeKind::Group {
+                    "grpSpPr"
+                } else {
+                    "spPr"
+                };
+                match xml::child(el, P, name) {
+                    Some(properties) => match xml::child(properties, A, "xfrm") {
+                        Some(xfrm) => read_xfrm(xfrm),
+                        None => Xfrm {
+                            own: None,
+                            site: XfrmSite::Insert {
+                                properties: properties.range(),
+                                a: Prefix::at(properties, A, "a"),
+                            },
+                        },
+                    },
+                    None => Xfrm {
+                        own: None,
+                        site: XfrmSite::Locked("the shape has no properties element"),
+                    },
+                }
+            }
+        };
+
+        match kind {
+            ShapeKind::Shape => shape.body = self.body(el),
+            ShapeKind::Picture => {
+                shape.image = xml::child(el, P, "blipFill")
+                    .and_then(|fill| xml::child(fill, A, "blip"))
+                    .and_then(|blip| blip.attribute((R, "embed")))
+                    .and_then(|rid| self.package.relationship(self.part, rid))
+                    .and_then(|rel| rel.part.clone());
+            }
+            ShapeKind::Group => shape.children = self.children(el),
+            ShapeKind::Graphic => {
+                let data =
+                    xml::child(el, A, "graphic").and_then(|g| xml::child(g, A, "graphicData"));
+                shape.graphic = data.and_then(|d| d.attribute("uri")).map(str::to_string);
+                if let Some(table) = data.and_then(|d| xml::child(d, A, "tbl")) {
+                    shape.kind = ShapeKind::Table;
+                    shape.table = Some(read_table(table));
+                }
+            }
+            _ => {}
+        }
+        shape
+    }
+
+    fn body(&self, sp: Node) -> Option<Body> {
+        let text = sp.document().input_text();
+        let Some(body) = xml::child(sp, P, "txBody") else {
+            // A text body follows the properties and the style.
+            let before = xml::elements(sp)
+                .filter(|e| xml::is(*e, P, "spPr") || xml::is(*e, P, "style"))
+                .last()?;
+            return Some(Body {
+                site: BodySite::Insert {
+                    at: before.range().end,
+                    p: Prefix::at(sp, P, "p"),
+                },
+                paragraphs: Vec::new(),
+                leaves: Vec::new(),
+                seed: Vec::new(),
+                lock: (!self.slide).then_some(NOT_A_SLIDE),
+                a: Prefix::at(sp, A, "a"),
+            });
+        };
+
+        let mut paragraphs = Vec::new();
+        let mut leaves = Vec::new();
+        let mut seed = Vec::new();
+        let mut declares = false;
+        let declared_here = |node: Node| {
+            node.parent()
+                .is_some_and(|p| !node.namespaces().eq(p.namespaces()))
+        };
+        for p in xml::elements(body).filter(|e| xml::is(*e, A, "p")) {
+            declares |= declared_here(p);
+            if !paragraphs.is_empty() {
+                seed.push(Item::Mark(Some(paragraphs.len() as u32)));
+            }
+            let (mut properties, mut end) = (None, None);
+            for child in xml::elements(p) {
+                if xml::is(child, A, "pPr") {
+                    properties = Some(child.range());
+                    continue;
+                }
+                if xml::is(child, A, "endParaRPr") {
+                    end = Some(child.range());
+                    continue;
+                }
+                let n = leaves.len() as u32;
+                let shown = || {
+                    xml::child(child, A, "t")
+                        .map(xml::character_data)
+                        .unwrap_or_default()
+                };
+                let kind = match (child.tag_name().namespace(), child.tag_name().name()) {
+                    (Some(A), "r") => LeafKind::Run(shown()),
+                    (Some(A), "br") => LeafKind::Break,
+                    (Some(A), "fld") => LeafKind::Field(shown()),
+                    _ => LeafKind::Opaque(xml::display_name(child)),
+                };
+                match &kind {
+                    LeafKind::Run(text) => {
+                        seed.extend(text.chars().map(|c| Item::Char(c, Basis::Leaf(n))));
+                    }
+                    _ => seed.push(Item::Leaf(n)),
+                }
+                // A run's properties are copied without the run, so they
+                // cannot lean on a namespace the run declares.
+                if !matches!(kind, LeafKind::Opaque(_)) {
+                    declares |= declared_here(child);
+                }
+                leaves.push(Leaf {
+                    kind,
+                    range: child.range(),
+                    properties: xml::child(child, A, "rPr").map(|r| r.range()),
+                });
+            }
+            paragraphs.push(SourceParagraph {
+                range: p.range(),
+                properties,
+                end,
+            });
+        }
+
+        let lock = if !self.slide {
+            Some(NOT_A_SLIDE)
+        } else if paragraphs.is_empty() {
+            Some("the text body has no paragraph")
+        } else if declares {
+            Some("the text declares namespaces below its text body")
+        } else {
+            None
+        };
+        let site = match (paragraphs.first(), paragraphs.last()) {
+            (Some(first), Some(last)) => first.range.start..last.range.end,
+            _ => body.range().end..body.range().end,
+        };
+        debug_assert!(text.len() >= site.end);
+        Some(Body {
+            site: BodySite::Paragraphs(site),
+            paragraphs,
+            leaves,
+            seed,
+            lock,
+            a: Prefix::at(body, A, "a"),
+        })
+    }
+}
+
+pub(crate) const NOT_A_SLIDE: &str = "layouts and masters are not editable";
+
+fn read_xfrm(xfrm: Node) -> Xfrm {
+    let pair = |name: &str, x: &str, y: &str| {
+        let el = xml::child(xfrm, A, name)?;
+        let value = [
+            el.attribute(x)?.parse().ok()?,
+            el.attribute(y)?.parse().ok()?,
+        ];
+        Some((value, el.range()))
+    };
+    match (pair("off", "x", "y"), pair("ext", "cx", "cy")) {
+        (Some((off, off_range)), Some((ext, ext_range))) => Xfrm {
+            own: Some((off, ext)),
+            site: XfrmSite::Elements {
+                off: off_range,
+                ext: ext_range,
+            },
+        },
+        _ => Xfrm {
+            own: None,
+            site: XfrmSite::Locked("the frame states an offset or a size, but not both"),
+        },
+    }
+}
+
+fn read_table(table: Node) -> Vec<Vec<Vec<String>>> {
+    let cell = |cell: Node| {
+        let body = xml::child(cell, A, "txBody");
+        let paragraphs = body.into_iter().flat_map(xml::elements);
+        paragraphs
+            .filter(|p| xml::is(*p, A, "p"))
+            .map(|p| {
+                p.descendants()
+                    .filter(|n| xml::is(*n, A, "t") || xml::is(*n, A, "br"))
+                    .map(|n| match n.tag_name().name() {
+                        "br" => "\n".to_string(),
+                        _ => xml::character_data(n),
+                    })
+                    .collect()
+            })
+            .collect()
+    };
+    xml::elements(table)
+        .filter(|row| xml::is(*row, A, "tr"))
+        .map(|row| {
+            xml::elements(row)
+                .filter(|c| xml::is(*c, A, "tc"))
+                .map(cell)
+                .collect()
+        })
+        .collect()
+}
