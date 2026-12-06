@@ -136,7 +136,7 @@ fn moving_and_resizing_set_the_offset_and_the_size_and_keep_the_rest() {
         {"type": "move_shape", "shape": "slide:257/shape:3", "x": 11, "y": -22},
         {"type": "resize_shape", "shape": "slide:257/shape:5", "width": 33, "height": 0},
         {"type": "move_shape", "shape": "slide:257/shape:8", "x": 5, "y": 6},
-        {"type": "resize_shape", "shape": "slide:257/shape:9", "width": 7, "height": 8},
+        {"type": "move_shape", "shape": "slide:257/shape:9", "x": 7, "y": 8},
     ])));
     let deck = s.deck();
     let frame = |shape: &str| {
@@ -151,8 +151,7 @@ fn moving_and_resizing_set_the_offset_and_the_size_and_keep_the_rest() {
     // A shape in a group, and a table's frame.
     assert!(slide.contains(r#"<a:off x="5" y="6"/><a:ext cx="900000" cy="1000000"/>"#));
     assert!(
-        slide
-            .contains(r#"<p:xfrm><a:off x="1000000" y="5600000"/><a:ext cx="7" cy="8"/></p:xfrm>"#)
+        slide.contains(r#"<p:xfrm><a:off x="7" y="8"/><a:ext cx="4000000" cy="740000"/></p:xfrm>"#)
     );
 }
 
@@ -404,14 +403,16 @@ fn read_only_text_and_frames_that_cannot_be_kept_are_refused() {
 #[test]
 fn a_frame_that_states_half_of_itself_cannot_be_set() {
     let mut s = Session::fixture("prefixes.pptx");
-    // It reads with the layout's frame, which a move could not write.
-    assert!(
-        s.deck()
-            .shape(&id("slide:256/shape:4"))
-            .unwrap()
-            .frame
-            .unwrap()
-            .inherited
+    // PowerPoint reads the missing size as zero, and nothing from the layout.
+    let frame = s
+        .deck()
+        .shape(&id("slide:256/shape:4"))
+        .unwrap()
+        .frame
+        .unwrap();
+    assert_eq!(
+        (frame.x, frame.y, frame.width, frame.height, frame.inherited),
+        (5, 5, 0, 0, false)
     );
     for command in [
         json!({"type": "move_shape", "shape": "slide:256/shape:4", "x": 1, "y": 1}),
@@ -419,9 +420,20 @@ fn a_frame_that_states_half_of_itself_cannot_be_set() {
     ] {
         assert_eq!(
             s.refusal(&commands(json!([command]))),
-            json!({"command": 0, "code": "refused", "node": "slide:256/shape:4", "reason": "the frame states an offset or a size, but not both"})
+            json!({"command": 0, "code": "refused", "node": "slide:256/shape:4", "reason": "the frame does not state both an offset and a size"})
         );
     }
+}
+
+#[test]
+fn a_table_can_be_moved_and_not_resized() {
+    let mut s = Session::fixture("basic.pptx");
+    let resize =
+        json!([{"type": "resize_shape", "shape": "slide:257/shape:9", "width": 7, "height": 8}]);
+    assert_eq!(
+        s.refusal(&commands(resize)),
+        json!({"command": 0, "code": "refused", "node": "slide:257/shape:9", "reason": "a table's size comes from its columns and rows, which the engine does not edit yet"})
+    );
 }
 
 #[test]
@@ -457,25 +469,25 @@ fn a_slide_another_slide_links_to_cannot_be_deleted_first() {
 }
 
 #[test]
-fn slide_commands_are_refused_in_a_deck_with_sections() {
+fn a_deck_with_sections_takes_new_slides_and_deletions_and_refuses_a_reorder() {
     let mut s = Session::fixture("sections.pptx");
-    for command in [
-        json!({"type": "add_slide", "layout": "layout:1"}),
-        json!({"type": "delete_slide", "slide": "slide:257"}),
-        json!({"type": "move_slide", "slide": "slide:257"}),
-    ] {
-        let refusal = s.refusal(&commands(json!([command])));
-        assert_eq!(refusal["code"], "refused");
-        assert!(
-            refusal["reason"].as_str().unwrap().contains("sections"),
-            "{refusal}"
-        );
-    }
-    // Text and frames are still editable there.
-    s.apply(&commands(
-        json!([{"type": "move_shape", "shape": "slide:256/shape:1", "x": 1, "y": 1}]),
+    let refusal = s.refusal(&commands(
+        json!([{"type": "move_slide", "slide": "slide:257"}]),
     ));
-    s.export();
+    assert_eq!(refusal["code"], "refused");
+    assert!(
+        refusal["reason"].as_str().unwrap().contains("sections"),
+        "{refusal}"
+    );
+    s.apply(&commands(json!([
+        {"type": "add_slide", "layout": "layout:1", "after": "slide:256"},
+        {"type": "delete_slide", "slide": "slide:257"},
+        {"type": "move_shape", "shape": "slide:256/shape:1", "x": 1, "y": 1},
+    ])));
+    // The section list is left as it was, for PowerPoint to place the slides.
+    let presentation = part_text(&s.export(), "ppt/presentation.xml");
+    assert!(presentation.contains(r#"<p14:sldIdLst><p14:sldId id="257"/></p14:sldIdLst>"#));
+    assert!(presentation.contains(r#"<p:sldIdLst><p:sldId id="256" r:id="rId2"/><p:sldId id="258" r:id="rId4"/></p:sldIdLst>"#), "{presentation}");
 
     // Without the sections, the custom show still holds its slide.
     let presentation = part_text(&fixture("sections.pptx"), "ppt/presentation.xml");

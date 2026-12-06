@@ -709,9 +709,14 @@ fn read_xfrm(xfrm: Node) -> Xfrm {
                 ext: ext_range,
             },
         },
-        _ => Xfrm {
-            own: None,
-            site: XfrmSite::Locked("the frame states an offset or a size, but not both"),
+        // PowerPoint reads the missing half as zero, and takes nothing from
+        // the layout once the shape has a frame element at all.
+        (off, ext) => Xfrm {
+            own: Some((
+                off.map_or([0, 0], |(value, _)| value),
+                ext.map_or([0, 0], |(value, _)| value),
+            )),
+            site: XfrmSite::Locked("the frame does not state both an offset and a size"),
         },
     }
 }

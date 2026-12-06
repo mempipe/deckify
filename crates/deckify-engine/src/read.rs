@@ -10,8 +10,12 @@ use crate::import::{
 };
 use crate::state::{self, Basis, Item, Position, State};
 
+/// PowerPoint puts a new slide in the section of the slide before it, and
+/// takes a deleted one out. A slide moved across a section boundary changes
+/// which slides its sections hold, so a move waits for the engine to rewrite
+/// the section list.
 const SECTIONS: &str =
-    "the deck groups its slides into sections, which the engine does not rewrite yet";
+    "the deck groups its slides into sections, and the engine does not rewrite them yet";
 
 /// The deck every replica holding these facts shows.
 pub fn read(base: &Base, state: &State) -> Result<Deck, Corrupt> {
@@ -123,7 +127,7 @@ pub fn read(base: &Base, state: &State) -> Result<Deck, Corrupt> {
             })
             .collect(),
         held,
-        slide_list_locked: base.sections.then_some(SECTIONS),
+        slide_order_locked: base.sections.then_some(SECTIONS),
     })
 }
 

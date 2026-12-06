@@ -68,10 +68,10 @@ pub struct Deck {
     /// Deleted slides that are still shown because a shown slide links to them.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub held: Vec<Held>,
-    /// Why slides cannot be added, deleted or reordered in this deck, if
-    /// they cannot.
+    /// Why slides cannot be reordered in this deck, if they cannot. Slides
+    /// can still be added and deleted.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub slide_list_locked: Option<&'static str>,
+    pub slide_order_locked: Option<&'static str>,
 }
 
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]

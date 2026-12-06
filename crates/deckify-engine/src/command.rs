@@ -209,7 +209,13 @@ fn one(base: &Base, state: &State, deck: &Deck, command: &Command, minted: usize
             width,
             height,
         } => {
-            framed(deck, shape)?;
+            let framed = framed(deck, shape)?;
+            if framed.kind == ShapeKind::Table {
+                // PowerPoint sizes a table from its grid and ignores the
+                // size its frame states.
+                let reason = "a table's size comes from its columns and rows, which the engine does not edit yet";
+                return Err(refused(shape, reason));
+            }
             if *width < 0 || *height < 0 {
                 return Err(refused(shape, "a size cannot be negative"));
             }
@@ -231,7 +237,6 @@ fn one(base: &Base, state: &State, deck: &Deck, command: &Command, minted: usize
                     },
                 });
             };
-            unlocked(deck, layout)?;
             let slide = NodeId::slide(&format!("{}.{}.{minted}", state.client, state.clock));
             let position = place(deck, after.as_ref(), None, state.client)?;
             let writes = vec![
@@ -248,7 +253,6 @@ fn one(base: &Base, state: &State, deck: &Deck, command: &Command, minted: usize
         }
         Command::DeleteSlide { slide: id } => {
             let slide = shown(deck, id)?;
-            unlocked(deck, id)?;
             if slide.source.is_some_and(|i| base.slides[i].in_custom_show) {
                 let reason =
                     "a custom show names it, and the engine does not rewrite custom shows yet";
@@ -314,7 +318,7 @@ fn shown<'a>(deck: &'a Deck, id: &NodeId) -> Result<&'a Slide, EditError> {
 }
 
 fn unlocked(deck: &Deck, node: &NodeId) -> Result<(), EditError> {
-    match deck.slide_list_locked {
+    match deck.slide_order_locked {
         Some(reason) => Err(refused(node, reason)),
         None => Ok(()),
     }

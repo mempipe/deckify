@@ -555,6 +555,7 @@ fn prefixes() -> Vec<u8> {
         r#"<sp><nvSpPr><cNvPr id="4" name="Declares"/><cNvSpPr/><nvPr/></nvSpPr><spPr/><txBody><d:bodyPr/><d:p><d:r xmlns:x="urn:example:unknown"><d:rPr x:mark="1"/><d:t>Local namespace</d:t></d:r></d:p></txBody></sp>"#,
         "\n      ",
         // A frame the engine cannot set: it states an offset and no size.
+        // PowerPoint reads the size as zero.
         r#"<sp><nvSpPr><cNvPr id="5" name="Half a frame"/><cNvSpPr/><nvPr><ph idx="1"/></nvPr></nvSpPr><spPr><d:xfrm><d:off x="5" y="5"/></d:xfrm></spPr></sp>"#,
         "\n    </spTree>\n  </cSld>\n</sld>"
     );

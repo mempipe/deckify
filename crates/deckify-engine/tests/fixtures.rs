@@ -66,10 +66,8 @@ fn every_deck_takes_each_kind_of_edit_it_allows() {
             for shape in shapes {
                 let editable = shape.support == deckify_engine::Support::Editable;
                 if let Some(frame) = shape.frame.filter(|_| editable) {
-                    edits.push(json!([
-                        {"type": "move_shape", "shape": shape.id, "x": frame.x + 100, "y": frame.y + 100},
-                        {"type": "resize_shape", "shape": shape.id, "width": frame.width + 100, "height": frame.height + 100},
-                    ]));
+                    edits.push(json!([{"type": "move_shape", "shape": shape.id, "x": frame.x + 100, "y": frame.y + 100}]));
+                    edits.push(json!([{"type": "resize_shape", "shape": shape.id, "width": frame.width + 100, "height": frame.height + 100}]));
                 }
                 let Some(body) = shape
                     .text
@@ -94,15 +92,11 @@ fn every_deck_takes_each_kind_of_edit_it_allows() {
                     );
                 }
             }
-            if deck.slide_list_locked.is_none() {
-                edits.push(json!([{"type": "move_slide", "slide": slide.id, "after": deck.slides.last().unwrap().id}]));
-                edits.push(json!([{"type": "delete_slide", "slide": slide.id}]));
-            }
+            edits.push(json!([{"type": "move_slide", "slide": slide.id, "after": deck.slides.last().unwrap().id}]));
+            edits.push(json!([{"type": "delete_slide", "slide": slide.id}]));
         }
-        if deck.slide_list_locked.is_none() {
-            for layout in &deck.layouts {
-                edits.push(json!([{"type": "add_slide", "layout": layout.id}]));
-            }
+        for layout in &deck.layouts {
+            edits.push(json!([{"type": "add_slide", "layout": layout.id}]));
         }
         assert!(!edits.is_empty(), "{name} allows no edit");
         let mut applied = 0;
@@ -110,7 +104,9 @@ fn every_deck_takes_each_kind_of_edit_it_allows() {
             let mut session = Session::open(&bytes);
             match session.try_apply(&commands(edit.clone())) {
                 Ok(_) => applied += 1,
-                // A slide another links to, or already last.
+                // A slide another links to, a custom show names, or that is
+                // already last, a reorder among sections, a table's size, or a
+                // frame the engine cannot set.
                 Err(deckify_engine::PrepareError::Refused(_)) => continue,
                 Err(other) => panic!("{name}: {edit}: {other}"),
             }

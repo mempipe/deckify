@@ -168,11 +168,11 @@ fn the_same_bytes_give_the_same_ids() {
 }
 
 #[test]
-fn a_deck_with_sections_says_its_slide_list_is_locked() {
+fn a_deck_with_sections_says_its_slide_order_is_locked() {
     let deck = Session::fixture("sections.pptx").deck();
-    assert!(deck.slide_list_locked.unwrap().contains("sections"));
+    assert!(deck.slide_order_locked.unwrap().contains("sections"));
     assert_eq!(
-        Session::fixture("basic.pptx").deck().slide_list_locked,
+        Session::fixture("basic.pptx").deck().slide_order_locked,
         None
     );
 }
