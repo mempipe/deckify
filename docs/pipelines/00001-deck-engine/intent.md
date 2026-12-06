@@ -35,13 +35,18 @@ The outcome is true when:
   - typing and deleting text, and splitting and joining paragraphs, in a shape or a placeholder;
   - moving and resizing a shape;
   - adding, deleting and reordering slides.
+
+  The operator accepted these limits for this pipeline on 2026-12-06. The spec's D6 and its Deferred section say what each waits for.
+  - A table is moved and not resized. A frame that states only an offset or only a size is neither moved nor resized.
+  - Slides are not reordered in a deck that has sections.
+  - A slide is not deleted while a shown slide links to it, or while a custom show names it.
 - **Every edit goes through a deck replica,** including when one person edits alone. The replica keeps the editing state in Yrs.
 - **Replicas converge.** Two replicas started from one PPTX can each edit, exchange updates in either order, and show the same deck. The spec lists the cases where two edits meet, and each is checked. They include at least:
   - two people typing in the same shape;
   - one person moving a shape while another edits its text;
   - two people reordering the same slides;
   - one person deleting a slide that another is editing.
-- **A person's undo takes back their own change** and leaves everyone else's.
+- **A person's undo takes back their own change** and leaves everyone else's. Undo is Yrs's own for now. The operator accepted on 2026-12-06 the three cases where that differs, which the spec's D7 lists under "Taken for now".
 - **State syncs.** A replica sends its state, and the updates another replica lacks given that replica's state vector. A replica that joins from a saved state, or applies the updates it lacked, shows the same deck as the others.
 - **The edited deck exports as a PPTX** that passes package validation and that PowerPoint opens without offering to repair it, in the tested cases.
 - **The checks run in one command:** the tests, the formatting check and the lint.

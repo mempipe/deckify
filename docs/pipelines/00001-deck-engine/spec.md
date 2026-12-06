@@ -13,12 +13,11 @@ These are not the builder's to change.
 - 2026-12-06, names: every crate is named `deckify-*`, not `deck-*`.
 - 2026-12-06, slide edits left out: for this pipeline the operator accepted that slides cannot be reordered in a deck with sections, and that a slide cannot be deleted while a shown slide links to it or a custom show names it. The Deferred section says what each waits for.
 - 2026-12-06, undo: undo is Yrs's own for now. The operator accepted the three cases under "Taken for now" in D7 on that basis.
+- 2026-12-06, decisions: the operator approved D1 to D11.
 
 ## The repository
 
 ### D1 — Three crates
-
-Proposed: awaiting operator approval.
 
 | Crate | Holds | Depends on |
 | --- | --- | --- |
@@ -32,8 +31,6 @@ The command line is its own crate because the intent sends every edit through a 
 
 ### D2 — The package layer is copied from docxify, not shared
 
-Proposed: awaiting operator approval.
-
 `deckify-engine` starts from a copy of three docxify files at commit `a20ea2785086736a422d7d5ed9ea765fef147a14`: `package.rs`, the namespace-neutral helpers of `xml.rs`, and `validate.rs`. The Word-specific parts are replaced: the relationship constants, the main content types, and the check that a package is a Word document. Export's loop over the ZIP entries follows docxify's `export.rs`. Both repositories are Mempipe's and carry the same license.
 
 A shared crate was the other choice. It is not taken now, for these reasons:
@@ -45,8 +42,6 @@ A shared crate was the other choice. It is not taken now, for these reasons:
 What would overturn this: a DrawingML layer that both engines need. docxify shows text boxes, shapes, charts and SmartArt as empty boxes today. When one of the two projects models DrawingML shapes for the other's benefit, that layer and the package layer below it should move to one crate.
 
 ### D3 — The tooling is docxify's
-
-Proposed: awaiting operator approval.
 
 - proto installs moon. `rust-toolchain.toml` pins Rust 1.100.0 with Clippy and rustfmt, as docxify does.
 - moon runs three tasks in every crate: `format`, `lint` and `test`. `moon check --all` is the one command the intent asks for.
@@ -60,8 +55,6 @@ No task checks the WebAssembly build. This pipeline ships no bindings. The check
 ## The engine
 
 ### D4 — Keep what the file holds
-
-Proposed: awaiting operator approval.
 
 - **The original package stays in memory, and the model points into it.** That is the compressed ZIP and the decoded text of each part the engine parses: the presentation, the slides, the layouts, the masters, and their relationships.
 - **The base is immutable.** Opening a PPTX gives a base. Every deck a person sees is read from the base and the shared state in D7. Nothing edits the base.
@@ -82,8 +75,6 @@ Proposed: awaiting operator approval.
 
 ### D5 — A node ID names what a node is
 
-Proposed: awaiting operator approval.
-
 IDs are short paths, not numbers handed out in import order:
 
 | Node | ID | Where the name comes from |
@@ -103,8 +94,6 @@ IDs are short paths, not numbers handed out in import order:
 docxify numbers nodes in import order. Paths are chosen here because a deck's containers have natural names, and a number would hide them from an agent.
 
 ### D6 — An edit is a command that applies whole or is refused
-
-Proposed: awaiting operator approval.
 
 A command is JSON with a `type`. A batch of commands applies whole or not at all. Each command in a batch names nodes in the view the one before it left, so a batch can add a slide and then fill it, under the name D5 gives a created slide. A refusal names the command, the node and the reason, and leaves the shared state and the undo history untouched.
 
@@ -156,7 +145,7 @@ The last row is why a reorder is refused: a slide nobody moved changed section. 
 
 Binding: any later pipeline that adds a command or a shared fact.
 
-Proposed: awaiting operator approval. The requirement in it is the operator's, from docxify 00002 D1: "Shared state may contain conflicting choices. Every client must interpret them consistently into usable output, without automatic repair writes."
+The requirement in it is the operator's, from docxify 00002 D1: "Shared state may contain conflicting choices. Every client must interpret them consistently into usable output, without automatic repair writes."
 
 A later pipeline is in violation if a reader writes to the shared state, if a command's write leaves its meaning to be worked out from neighbouring content, or if two replicas holding the same facts can read different decks.
 
@@ -228,8 +217,6 @@ Taken for now. All three are what Yrs's undo does, and the other choice means un
 
 ### D8 — The core prepares, and the replica commits
 
-Proposed: awaiting operator approval.
-
 - **The core has one editing model and no CRDT.** `deckify_engine::State` is a plain snapshot of the facts in D7. `read` turns a base and a state into a deck. `prepare` checks a batch of commands against a private copy of the state and returns the writes they need. `export` turns a base and a state into a PPTX.
 - **The replica is an adapter.** `deckify_engine_yrs::Replica` keeps the facts in Yrs, takes a snapshot, asks the core to prepare, and commits the writes in one Yrs transaction. It then reads the snapshot again from Yrs, so the view comes from the stored facts and never from the prediction.
 - **There is no headless editor.** The intent sends every edit through a replica. The core's tests drive `prepare` and `read` directly.
@@ -241,8 +228,6 @@ Proposed: awaiting operator approval.
 - **Every command rebuilds the view.** The cost is proportional to the deck, not to the edit. Nothing draws from the view yet, so nothing needs the incremental redraw docxify has. That waits for the editor.
 
 ### D9 — The command line and its schema
-
-Proposed: awaiting operator approval.
 
 | Command | Prints | Exit |
 | --- | --- | --- |
@@ -265,16 +250,12 @@ The command line does not keep a session between runs. Each `apply` starts from 
 
 ### D10 — Fixtures
 
-Proposed: awaiting operator approval.
-
 - **Generated decks** are written by `cargo run -p deckify-engine --example make_fixtures` into `fixtures/generated/`. Each is hand-written OOXML with fixed ZIP timestamps, so the output is reproducible. A test fails when a checked-in fixture differs from what the generator writes.
 - **Real-world decks** live in `fixtures/real-world/`, with a [README](../../../fixtures/real-world/README.md) naming each file's producer, source and license. Four were written by PowerPoint and come from Open-Xml-PowerTools under the MIT license. One is written by python-pptx from a script in that directory.
 - **A test runs every fixture** through open, inspect and export with no edit. It then makes each edit the deck allows, one at a time: every shape moved and resized, every paragraph typed in, split, emptied and joined, every slide moved and deleted, and a slide added from every layout. An edit the engine refuses is skipped. Each export is validated and opened again, and must show the same slides and text as the engine read before it exported.
 - **The generated fixtures are hand-written to the format's definition.** PowerPoint opens each of them (D11).
 
 ### D11 — PowerPoint is asked directly
-
-Proposed: awaiting operator approval.
 
 `scripts/powerpoint_check.py` settles what PowerPoint accepts and how it reads a deck. It needs macOS with PowerPoint installed, so it is not part of `moon check --all`.
 
@@ -306,7 +287,7 @@ Each of these waits for the condition named.
 
 ### Part of the intent's outcome
 
-The intent says that adding, deleting and reordering slides are built, and that a person's undo takes back their own change and leaves everyone else's. The build falls short of that in the cases below. Deferring part of the outcome is the operator's decision. The operator accepted each case for this pipeline on 2026-12-06.
+The intent says that adding, deleting and reordering slides are built, and that a person's undo takes back their own change and leaves everyone else's. The build falls short of that in the cases below. Deferring part of the outcome is the operator's decision. The operator accepted each case for this pipeline on 2026-12-06, and the intent's outcome now carries them.
 
 - **Reordering slides in a deck with sections** is refused (D6), for every slide of such a deck. It waits for the engine to rewrite the section list. The target is known: a moved slide joins the section of the slide before it, as PowerPoint does for an added one.
 - **Deleting a slide that a shown slide links to** is refused (D6). No command removes a link, so such a slide can go only after every slide that links to it. It waits for a rule on what a link to a deleted slide becomes.
