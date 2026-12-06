@@ -1,0 +1,17 @@
+[package]
+name = "deck-engine-yrs"
+description = "The deck replica: deck-engine's shared editing state in Yrs, with sync and undo"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+deck-engine = { path = "../deck-engine" }
+sha2 = "0.10"
+thiserror = { workspace = true }
+# Exact pin: the update encoding is what docxify measured, and a replica's
+# seed must be the same on every machine. A bump is a reason to measure again.
+yrs = "=0.28.1"
+
+[dev-dependencies]
+serde_json = { workspace = true }
