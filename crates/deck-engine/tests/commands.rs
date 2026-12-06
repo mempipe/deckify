@@ -402,6 +402,29 @@ fn read_only_text_and_frames_that_cannot_be_kept_are_refused() {
 }
 
 #[test]
+fn a_frame_that_states_half_of_itself_cannot_be_set() {
+    let mut s = Session::fixture("prefixes.pptx");
+    // It reads with the layout's frame, which a move could not write.
+    assert!(
+        s.deck()
+            .shape(&id("slide:256/shape:4"))
+            .unwrap()
+            .frame
+            .unwrap()
+            .inherited
+    );
+    for command in [
+        json!({"type": "move_shape", "shape": "slide:256/shape:4", "x": 1, "y": 1}),
+        json!({"type": "resize_shape", "shape": "slide:256/shape:4", "width": 1, "height": 1}),
+    ] {
+        assert_eq!(
+            s.refusal(&commands(json!([command]))),
+            json!({"command": 0, "code": "refused", "node": "slide:256/shape:4", "reason": "the frame states an offset or a size, but not both"})
+        );
+    }
+}
+
+#[test]
 fn a_refused_command_refuses_its_whole_batch() {
     let mut s = Session::fixture("basic.pptx");
     let refusal = s.refusal(&commands(json!([

@@ -57,6 +57,21 @@ fn an_edit_rewrites_only_the_part_it_reaches() {
 }
 
 #[test]
+fn an_edited_text_body_keeps_the_runs_and_paragraphs_the_edit_did_not_reach() {
+    let mut s = Session::fixture("basic.pptx");
+    s.apply(&commands(json!([
+        {"type": "insert_text", "at": {"paragraph": "slide:257/shape:3/p:0", "offset": 3}, "text": "!"},
+    ])));
+    let slide = part_text(&s.export(), "ppt/slides/slide2.xml");
+    // The run beside the edited one is copied, with what its text states.
+    let edited = r#"<a:t>Box! &amp; more</a:t></a:r><a:r><a:rPr lang="en-US"/><a:t xml:space="preserve"> kept </a:t></a:r></a:p>"#;
+    assert!(slide.contains(edited), "{slide}");
+    // The paragraph after it is copied, empty run and comment included.
+    let untouched = r#"<a:p><a:r><a:rPr lang="en-US"/><a:t/></a:r><!-- kept --><a:r><a:t>Kept</a:t></a:r></a:p></p:txBody>"#;
+    assert!(slide.contains(untouched), "{slide}");
+}
+
+#[test]
 fn reordering_rewrites_only_the_presentation_part() {
     let mut s = Session::fixture("basic.pptx");
     s.apply(&commands(

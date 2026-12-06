@@ -639,3 +639,59 @@ fn created_slide(
         DECLARATION, A, R, P, shapes
     ))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_element_is_renamed_with_its_prefix_attributes_and_children_kept() {
+        assert_eq!(
+            renamed(r#"<a:endParaRPr lang="en-US"/>"#, "rPr"),
+            r#"<a:rPr lang="en-US"/>"#
+        );
+        assert_eq!(
+            renamed(
+                r#"<d:endParaRPr b="1"><d:latin typeface="</x"/></d:endParaRPr>"#,
+                "rPr"
+            ),
+            r#"<d:rPr b="1"><d:latin typeface="</x"/></d:rPr>"#
+        );
+        assert_eq!(renamed("<endParaRPr></endParaRPr >", "rPr"), "<rPr></rPr>");
+    }
+
+    #[test]
+    fn a_target_is_relative_to_the_part_that_names_it() {
+        let target = |from, to| relative(from, to);
+        assert_eq!(
+            target("ppt/presentation.xml", "ppt/slides/slide1.xml"),
+            "slides/slide1.xml"
+        );
+        assert_eq!(
+            target("ppt/slides/slide1.xml", "ppt/slideLayouts/slideLayout2.xml"),
+            "../slideLayouts/slideLayout2.xml"
+        );
+        assert_eq!(
+            target("presentation.xml", "slides/slide1.xml"),
+            "slides/slide1.xml"
+        );
+        assert_eq!(target("a/b/c.xml", "d/e.xml"), "../../d/e.xml");
+        assert_eq!(target("a/b.xml", "a/c.xml"), "c.xml");
+    }
+
+    #[test]
+    fn a_first_child_opens_an_element_closed_in_place() {
+        let text = r#"<x><p:spPr bwMode=">"/></x>"#;
+        let splice = first_child(text, &(3..23), "<n/>".to_string());
+        assert_eq!(
+            spliced(text, vec![splice]),
+            r#"<x><p:spPr bwMode=">"><n/></p:spPr></x>"#
+        );
+        let text = "<x><spPr><old/></spPr></x>";
+        let splice = first_child(text, &(3..22), "<n/>".to_string());
+        assert_eq!(
+            spliced(text, vec![splice]),
+            "<x><spPr><n/><old/></spPr></x>"
+        );
+    }
+}

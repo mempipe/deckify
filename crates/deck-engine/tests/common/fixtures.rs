@@ -461,7 +461,13 @@ fn basic() -> Vec<u8> {
             // A text box with its own frame, and a rotation the engine keeps.
             format!(
                 r#"<p:sp><p:nvSpPr><p:cNvPr id="4" name="TextBox 3"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm rot="600000"><a:off x="1000000" y="5000000"/><a:ext cx="3000000" cy="400000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr><p:txBody><a:bodyPr wrap="none"/><a:lstStyle/>{}</p:txBody></p:sp>"#,
-                para("Box &amp; more")
+                // Markup that writing the text anew would not give back: an
+                // attribute on the text, an empty run and a comment.
+                concat!(
+                    r#"<a:p><a:r><a:rPr lang="en-US"/><a:t>Box &amp; more</a:t></a:r>"#,
+                    r#"<a:r><a:rPr lang="en-US"/><a:t xml:space="preserve"> kept </a:t></a:r></a:p>"#,
+                    r#"<a:p><a:r><a:rPr lang="en-US"/><a:t/></a:r><!-- kept --><a:r><a:t>Kept</a:t></a:r></a:p>"#
+                )
             ),
             // A rectangle with no text body.
             r#"<p:sp><p:nvSpPr><p:cNvPr id="5" name="Rectangle 4"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="5000000" y="5000000"/><a:ext cx="1000000" cy="500000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr><p:style><a:lnRef idx="1"><a:schemeClr val="accent1"/></a:lnRef><a:fillRef idx="1"><a:schemeClr val="accent1"/></a:fillRef><a:effectRef idx="0"><a:schemeClr val="accent1"/></a:effectRef><a:fontRef idx="minor"><a:schemeClr val="lt1"/></a:fontRef></p:style></p:sp>"#.to_string(),
@@ -547,6 +553,9 @@ fn prefixes() -> Vec<u8> {
         r#"<sp><nvSpPr><cNvPr id="3" name="Bare"/><cNvSpPr/><nvPr/></nvSpPr><spPr/></sp>"#,
         "\n      ",
         r#"<sp><nvSpPr><cNvPr id="4" name="Declares"/><cNvSpPr/><nvPr/></nvSpPr><spPr/><txBody><d:bodyPr/><d:p><d:r xmlns:x="urn:example:unknown"><d:rPr x:mark="1"/><d:t>Local namespace</d:t></d:r></d:p></txBody></sp>"#,
+        "\n      ",
+        // A frame the engine cannot set: it states an offset and no size.
+        r#"<sp><nvSpPr><cNvPr id="5" name="Half a frame"/><cNvSpPr/><nvPr><ph idx="1"/></nvPr></nvSpPr><spPr><d:xfrm><d:off x="5" y="5"/></d:xfrm></spPr></sp>"#,
         "\n    </spTree>\n  </cSld>\n</sld>"
     );
     let spec = SlideSpec {
