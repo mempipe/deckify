@@ -90,6 +90,16 @@ def apply(source, commands, out):
     return done.returncode == 0
 
 
+def apply_accepted(source, commands, out, name):
+    """Writes the deck with the commands the engine accepts, and says which
+    it left out. False when it accepts none, and nothing is written."""
+    if apply(source, commands, out):
+        return True
+    kept = [command for command in commands if apply(source, [command], out)]
+    print(f"  {name}: {len(commands) - len(kept)} of {len(commands)} commands were refused and left out")
+    return bool(kept) and apply(source, kept, out)
+
+
 def shapes(deck):
     def walk(items):
         for shape in items:
@@ -126,8 +136,10 @@ def frame_edits(deck):
         frame = shape.get("frame")
         if shape["support"] != "editable" or not frame:
             continue
-        commands.append({"type": "move_shape", "shape": shape["id"], "x": frame["x"] + 100000, "y": frame["y"] + 50000})
-        commands.append({"type": "resize_shape", "shape": shape["id"], "width": frame["width"] + 50000, "height": frame["height"] + 25000})
+        if "move_locked" not in frame:
+            commands.append({"type": "move_shape", "shape": shape["id"], "x": frame["x"] + 100000, "y": frame["y"] + 50000})
+        if "resize_locked" not in frame:
+            commands.append({"type": "resize_shape", "shape": shape["id"], "width": frame["width"] + 50000, "height": frame["height"] + 25000})
     return commands
 
 
@@ -149,14 +161,8 @@ def variants(source, work):
     plans["all"] = plans["text"] + plans["frames"] + plans["slides"]
     for name, commands in plans.items():
         out = work / f"{source.stem}.{name}.pptx"
-        if not commands:
+        if not commands or not apply_accepted(source, commands, out, name):
             continue
-        if not apply(source, commands, out):
-            # A frame the engine cannot set refuses its batch. Leave it out.
-            kept = [c for c in commands if apply(source, [c], out)]
-            if not kept or not apply(source, kept, out):
-                print(f"  {name}: every command was refused")
-                continue
         yield name, out
         if name != "slides":
             continue
@@ -165,8 +171,8 @@ def variants(source, work):
         ids = [slide["id"] for slide in second["slides"]]
         again = work / f"{source.stem}.slides-then-edits.pptx"
         commands = text_edits(second) + frame_edits(second)
-        deleted = [{"type": "delete_slide", "slide": ids[-1]}]
-        if apply(out, commands + deleted, again) or apply(out, commands, again):
+        commands.append({"type": "delete_slide", "slide": ids[-1]})
+        if apply_accepted(out, commands, again, "slides-then-edits"):
             yield "slides-then-edits", again
 
 
