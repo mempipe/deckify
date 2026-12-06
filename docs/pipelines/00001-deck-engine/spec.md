@@ -303,7 +303,7 @@ Each of these waits for the condition named.
 
 ### Part of the intent's outcome
 
-The intent says that adding, deleting and reordering slides are built, and that a person's undo takes back their own change and leaves everyone else's. The build falls short of that in the cases below. PowerPoint does each of the three slide edits. Deferring part of the outcome is the operator's decision, so each case stands as a proposal until the operator accepts it for this pipeline or asks for it to be built here.
+The intent says that adding, deleting and reordering slides are built, and that a person's undo takes back their own change and leaves everyone else's. The build falls short of that in the cases below. Deferring part of the outcome is the operator's decision, so each case stands as a proposal until the operator accepts it for this pipeline or asks for it to be built here.
 
 - **Reordering slides in a deck with sections** is refused (D6), for every slide of such a deck. It waits for the engine to rewrite the section list. The target is known: a moved slide joins the section of the slide before it, as PowerPoint does for an added one.
 - **Deleting a slide that a shown slide links to** is refused (D6). No command removes a link, so such a slide can go only after every slide that links to it. It waits for a rule on what a link to a deleted slide becomes.
