@@ -14,7 +14,14 @@ Mempipe holds PowerPoint decks, and nothing Mempipe owns can open one, change it
 
 docxify does this for DOCX. Its engine opens a DOCX into a document that can be walked, keeps what it does not understand, and applies edits as commands that apply whole or are refused. Its replica keeps the editing state in Yrs, so several people edit one document and reach the same result. Mempipe derives a DOCX's docmap from that engine and shows a DOCX's original through its editor.
 
-On 2026-12-06 the operator decided to build the same for PPTX: "we want to build a pptx engine to it’s gonna call deckify. that’s the project name for this." The operator set its shape: "using same philosophy, agent first and friendly, engine to parse it into an IR, editing using yrs using deck replica as first class, sync state". Asked what this first pipeline should let a person or agent edit, the operator chose text, shapes and slide order.
+On 2026-12-06 the operator decided to build the same for PPTX, as a project named deckify. It follows docxify's philosophy:
+
+- It is built for agents first.
+- Its engine parses a deck into an intermediate representation.
+- Editing goes through a deck replica, which keeps its state in Yrs and is a first-class part of the design.
+- Replicas sync their state.
+
+For this first pipeline the operator chose three kinds of edit: text, shapes and slide order.
 
 ## Proposed outcome
 
