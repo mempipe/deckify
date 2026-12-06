@@ -253,7 +253,7 @@ The command line does not keep a session between runs. Each `apply` starts from 
 ### D10 — Fixtures
 
 - **Generated decks** are written by `cargo run -p deckify-engine --example make_fixtures` into `fixtures/generated/`. Each is hand-written OOXML with fixed ZIP timestamps, so the output is reproducible. A test fails when a checked-in fixture differs from what the generator writes.
-- **Real-world decks** live in `fixtures/real-world/`, with a [README](../../../fixtures/real-world/README.md) naming each file's producer, source and license. Four were written by PowerPoint and come from Open-Xml-PowerTools under the MIT license. One is written by python-pptx from a script in that directory. Sixteen public-domain decks from Zenodo were added after the pipeline's build.
+- **Real-world decks** live in `fixtures/real-world/`, with a [README](../../../fixtures/real-world/README.md) naming each file's producer, source and license. Four were written by PowerPoint and come from Open-Xml-PowerTools under the MIT license. One is written by python-pptx from a script in that directory. Fourteen public-domain decks from Zenodo were added after the pipeline's build.
 - **A test runs every fixture** through open, inspect and export with no edit. It then makes each edit the deck allows, one at a time: every shape moved and resized, every paragraph typed in, split, emptied and joined, every slide moved and deleted, and a slide added from every layout. An edit the engine refuses is skipped. Each export is validated and opened again, and must show the same slides and text as the engine read before it exported.
 - **The generated fixtures are hand-written to the format's definition.** PowerPoint opens each of them (D11).
 
@@ -272,7 +272,7 @@ The command line does not keep a session between runs. Each `apply` starts from 
 - **The check can fail.** A copy of a good deck with one slide ID repeated did not open.
 - **PowerPoint is restarted after a deck it does not open,** by force when it has stopped answering. On one run PowerPoint stopped answering part way through, for a deck it opened on the next run. Why is not known.
 - **Result on 2026-12-06:** 63 decks, each opened with no prompt and read the same as the engine. That is every variant of every deck, apart from the three a deck cannot have: `empty.pptx` has no text and no frames, and the chart deck has no editable text. The engine refused no command the script sent.
-- **Result on the sixteen public-domain decks, 2026-12-06:** 96 decks, each opened with no prompt. 93 read the same as the engine. The three copies of `zenodo-5007775-ole-figures.pptx` that move or resize a shape read differently, which is [issue 4](https://github.com/mempipe/deckify/issues/4). Until it is fixed, a run over every fixture reports those three and ends as failed. No single run has covered all 159.
+- **Result on the fourteen public-domain decks, 2026-12-06:** 84 decks, each opened with no prompt. 81 read the same as the engine. The three copies of `zenodo-5007775-ole-figures.pptx` that move or resize a shape read differently, which is [issue 4](https://github.com/mempipe/deckify/issues/4). Until it is fixed, a run over every fixture reports those three and ends as failed. No single run has covered all 147.
 
 It changed three things, each recorded in D6: a frame element that states half of itself reads as zero where it is silent, a table's frame size is ignored, and decks with sections accept added and deleted slides.
 

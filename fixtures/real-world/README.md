@@ -35,19 +35,18 @@ Each `zenodo-*.pptx` is one file of a Zenodo record, byte for byte. Each link op
 | `zenodo-7364738-fills-and-3d.pptx` | [Zenodo 7364738](https://zenodo.org/records/7364738), DOI 10.3897/mbmg.6.85844.suppl1, `oo_773866.pptx`, by Baricevic, Ana and others | PowerPoint | One portrait page of 535 shapes: gradient and pattern fills, 3-D, groups, connectors, arrowheads and braces. | `290aaf2206e836212057a1b75e2b0504` |
 | `zenodo-11399967-cropped-pictures.pptx` | [Zenodo 11399967](https://zenodo.org/records/11399967), DOI 10.3897/mbmg.8.121817.suppl1, `oo_1058116.pptx`, by Stoeck, Thorsten and others | PowerPoint | Seven slides that each hold a cropped EMF picture. | `2cefb4068474bb6f9c58ffdf83ed017f` |
 | `zenodo-15563088-lesson-with-math.pptx` | [Zenodo 15563088](https://zenodo.org/records/15563088), `Parallelschaltung und Serienschaltung.pptx`, by Nico Kügel | PowerPoint | A 22-slide lesson in German: equations, numbered lists, speaker notes and animations. | `7e67ab12a5316599a2ef6c92bff107f5` |
-| `zenodo-18750010-google-slides-pictures.pptx` | [Zenodo 18750010](https://zenodo.org/records/18750010), `HDRLDrivers.pptx`, by Thomas, Brian and others | Google Slides | Eleven slides with cropped pictures, numbered lists, links, notes and two comments. | `a9986c808f419776503adf064ffaf52c` |
 | `zenodo-19727840-ink.pptx` | [Zenodo 19727840](https://zenodo.org/records/19727840), `OER Regeln und Steuern.pptx`, by Bartl, Bernhard | PowerPoint | A lesson in German with 77 ink strokes, callouts, groups and animations. | `8e41c9e4fa3c6d426f01f9ebd3eb230c` |
 | `zenodo-21982463-smartart.pptx` | [Zenodo 21982463](https://zenodo.org/records/21982463), `2025-q3_fsdo-activity-summary-briefing_riverbend.pptx`, by Malik, Rishabh | PowerPoint | Five slides, four of them with SmartArt, over SVG pictures and slide backgrounds. | `4656bccde787e54e7bc819129be68113` |
 | `zenodo-23193177-svg-guide.pptx` | [Zenodo 23193177](https://zenodo.org/records/23193177), `Open_Access_Guide.pptx`, by Santos, Joaquim | PowerPoint, on a deck PptxGenJS made | Two A4 pages on one layout: SVG pictures, custom geometry, backgrounds, dashed lines and links. | `e8de73509892ce2e45d6ca4ce90edc68` |
-| `zenodo-24309544-columns-and-svg.pptx` | [Zenodo 24309544](https://zenodo.org/records/24309544), `DataverseNO_slide_deck_English.pptx`, by Walton, Emma Louise and others | PowerPoint | Eight slides: SVG icons, custom geometry, 3-D, text in columns, links and notes. | `c920dda4212257293d4590f56b02b6fe` |
 
-How they were chosen: Zenodo's records that declare CC0 1.0 and hold a PPTX were listed through its API on 2026-12-06, leaving out records with more than two decks. The 79 decks of at most 1.5 MB were fetched and their slides searched for the drawing features they use. These 16 cover the most features for their size.
+How they were chosen: Zenodo's records that declare CC0 1.0 and hold a PPTX were listed through its API on 2026-12-06, leaving out records with more than two decks. The 79 decks of at most 1.5 MB were fetched and their slides searched for the drawing features they use. Sixteen covered the most features for their size, and 14 of them are here.
 
 What the license covers, and what was checked:
 
 - The license is the one each record declares. Nothing inside a deck was cleared on its own, and a deck can hold a logo or a picture that its author did not own.
 - Each deck's authorship, text and largest pictures were looked at. One deck, a clinical talk, held a photograph of a procedure and was left out.
-- The two comments in `zenodo-18750010-google-slides-pictures.pptx` are review notes. The file names the two people who wrote them, and one note holds a work email address.
 - No deck with embedded fonts was taken.
+- Every XML part of each deck was searched for email addresses. Two of the sixteen were left out because they held work addresses of their authors outside the slides: one in a comment, one in a list of comment authors.
+- What is left: two decks show a contact address on a slide. Three hold their own author's name beside an account ID with no address in it, in a change history or a list of comment authors.
 
-What the set lacks: text in a script other than Latin and Greek, slide sections, custom shows, audio, and a deck last saved by anything but PowerPoint or Google Slides.
+What the set lacks: text in a script other than Latin and Greek, comments, text in columns, slide sections, custom shows, audio, and a deck last saved by anything but PowerPoint or Google Slides.
