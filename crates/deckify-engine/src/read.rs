@@ -260,6 +260,7 @@ fn shapes(
                 graphic: shape.graphic.clone(),
                 table: shape.table.as_ref().map(|rows| table(&id, rows)),
                 element: shape.element.clone(),
+                child_space: shape.child_space,
                 children: shapes(base, state, &id, &shape.children, layout, slide),
                 id,
             }
@@ -297,6 +298,7 @@ fn created_shapes(base: &Base, state: &State, slide: &NodeId, layout: &SourceLay
                 graphic: None,
                 table: None,
                 element: None,
+                child_space: None,
                 children: Vec::new(),
                 id,
             }

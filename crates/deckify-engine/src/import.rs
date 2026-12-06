@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use roxmltree::Node;
 
-use crate::deck::{ShapeKind, Size};
+use crate::deck::{Rect, ShapeKind, Size};
 use crate::error::OpenError;
 use crate::package::{Package, REL_SLIDE, REL_SLIDE_LAYOUT, REL_SLIDE_MASTER, REL_THEME};
 use crate::state::{Basis, Item};
@@ -115,6 +115,7 @@ pub(crate) struct SourceShape {
     /// A table's rows, each cell as the text of its paragraphs.
     pub table: Option<Vec<Vec<Vec<String>>>>,
     pub element: Option<String>,
+    pub child_space: Option<Rect>,
     pub children: Vec<SourceShape>,
 }
 
@@ -509,6 +510,7 @@ impl ShapeReader<'_> {
             graphic: None,
             table: None,
             element: None,
+            child_space: None,
             children: Vec::new(),
         };
         if kind == ShapeKind::Opaque {
@@ -578,7 +580,12 @@ impl ShapeReader<'_> {
                     .and_then(|rid| self.package.relationship(self.part, rid))
                     .and_then(|rel| rel.part.clone());
             }
-            ShapeKind::Group => shape.children = self.children(el),
+            ShapeKind::Group => {
+                shape.child_space = xml::child(el, P, "grpSpPr")
+                    .and_then(|properties| xml::child(properties, A, "xfrm"))
+                    .and_then(child_space);
+                shape.children = self.children(el);
+            }
             ShapeKind::Graphic => {
                 let data =
                     xml::child(el, A, "graphic").and_then(|g| xml::child(g, A, "graphicData"));
@@ -728,6 +735,21 @@ fn read_xfrm(xfrm: Node) -> Xfrm {
             site: XfrmSite::Locked("the frame does not state both an offset and a size"),
         },
     }
+}
+
+fn child_space(xfrm: Node) -> Option<Rect> {
+    let value = |name: &str, attribute: &str| -> Option<i64> {
+        xml::child(xfrm, A, name)?
+            .attribute(attribute)?
+            .parse()
+            .ok()
+    };
+    Some(Rect {
+        x: value("chOff", "x")?,
+        y: value("chOff", "y")?,
+        width: value("chExt", "cx")?,
+        height: value("chExt", "cy")?,
+    })
 }
 
 fn read_table(table: Node) -> Vec<Vec<Vec<String>>> {

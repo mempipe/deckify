@@ -13,6 +13,7 @@ mod export;
 mod import;
 mod package;
 mod read;
+mod render;
 pub mod state;
 mod validate;
 mod xml;
@@ -23,5 +24,6 @@ pub use error::{Corrupt, EditError, ExportError, OpenError, PrepareError, Refusa
 pub use export::export;
 pub use import::Base;
 pub use read::read;
+pub use render::render;
 pub use state::{State, Write};
 pub use validate::{Issue, ValidationReport, validate_package};
