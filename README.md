@@ -6,7 +6,47 @@ It follows the approach of [docxify](https://github.com/mempipe/docxify), Mempip
 
 ## Status
 
-There is no code yet. The first pipeline, [00001](docs/pipelines/00001-deck-engine/intent.md), states what the engine and its replica must do. Its intent awaits approval.
+The first pipeline, [00001](docs/pipelines/00001-deck-engine/intent.md), is being built. Its [spec](docs/pipelines/00001-deck-engine/spec.md) records the decisions, and its [plan](docs/pipelines/00001-deck-engine/plan.md) says what is verified.
+
+- `crates/deck-engine` opens a PPTX, reads the deck, prepares commands and exports.
+- `crates/deck-engine-yrs` is the replica: the shared editing state in Yrs, with sync and undo.
+- `crates/deckify` is the command line.
+
+No export has been opened in PowerPoint yet. Nothing is published to a registry.
+
+## Using it
+
+The command line reads and writes JSON:
+
+```bash
+cargo run -p deckify -- inspect deck.pptx
+cargo run -p deckify -- apply deck.pptx commands.json --out edited.pptx
+cargo run -p deckify -- validate edited.pptx
+cargo run -p deckify -- schema
+```
+
+`inspect` names every node and says whether it can be edited. `commands.json` is an array of commands that name nodes by those IDs:
+
+```json
+[
+  {"type": "insert_text", "at": {"paragraph": "slide:256/shape:1/p:0", "offset": 0}, "text": "Draft: "},
+  {"type": "move_shape", "shape": "slide:256/shape:2", "x": 914400, "y": 1828800},
+  {"type": "add_slide", "layout": "layout:2", "after": "slide:256"}
+]
+```
+
+A batch applies whole or is refused. A refusal says which command was refused and why, and writes nothing. `schema` prints the JSON Schema of the commands, the inspection and the results.
+
+## Developing
+
+[proto](https://moonrepo.dev/proto) installs the tools, and [moon](https://moonrepo.dev/moon) runs the checks:
+
+```bash
+proto use
+moon check --all
+```
+
+That runs the formatting check, the lint and the tests in every crate.
 
 ## How work is organised
 
