@@ -426,7 +426,8 @@ impl Replica {
     /// Applies a batch of commands as one change. Each command names nodes of
     /// the deck the one before it left. A refused batch changes neither the
     /// shared facts nor the undo history, and sends nothing. Returns what
-    /// each command made: a new slide, or the paragraph a split started.
+    /// each command made, named as the batch left it: a new slide, or the
+    /// paragraph a split started.
     pub fn apply(&mut self, commands: &[Command]) -> Result<Vec<Option<NodeId>>, ReplicaError> {
         self.state()?;
         let state = self.state.as_ref().expect("just read");

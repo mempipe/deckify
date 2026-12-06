@@ -83,6 +83,43 @@ fn a_split_starts_a_paragraph_with_the_same_properties() {
 }
 
 #[test]
+fn what_a_batch_made_is_named_as_the_batch_left_it() {
+    let mut s = Session::fixture("basic.pptx");
+    let split = |paragraph: usize, offset: usize| json!({"type": "split_paragraph", "at": {"paragraph": format!("{BODY}/p:{paragraph}"), "offset": offset}});
+    // "Second point" becomes "Se", "cond", " point", and then "Se" and
+    // "cond" are joined again.
+    let made = s.apply(&commands(json!([
+        split(1, 6),
+        split(1, 2),
+        {"type": "add_slide", "layout": "layout:2"},
+        split(0, 4),
+        {"type": "add_slide", "layout": "layout:2"},
+        {"type": "join_paragraphs", "paragraph": format!("{BODY}/p:2")},
+    ])));
+    assert_eq!(
+        text(&s.deck(), BODY),
+        ["Bold", " plain\n\u{FFFC}", "Second", " point", ""]
+    );
+    let made: Vec<_> = made
+        .iter()
+        .map(|id| id.as_ref().map(|id| id.as_str()))
+        .collect();
+    assert_eq!(
+        made,
+        [
+            Some("slide:257/shape:2/p:3"),
+            // The join took back the paragraph this split started.
+            None,
+            // A new slide's count is of the slides the batch added.
+            Some("slide:1.0.0"),
+            Some("slide:257/shape:2/p:1"),
+            Some("slide:1.0.1"),
+            None,
+        ]
+    );
+}
+
+#[test]
 fn a_join_keeps_the_first_paragraphs_properties() {
     let mut s = Session::fixture("basic.pptx");
     s.apply(&commands(

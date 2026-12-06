@@ -71,7 +71,9 @@ pub struct Prepared {
     pub writes: Vec<Write>,
     /// The deck once the writes are committed.
     pub deck: Deck,
-    /// What each command made: a new slide, or the paragraph a split started.
+    /// What each command made, named as the batch left it: a new slide, or
+    /// the paragraph a split started. None for a command that made nothing,
+    /// and for a paragraph that a later command joined to the one before it.
     pub made: Vec<Option<NodeId>>,
 }
 
@@ -81,13 +83,25 @@ pub fn prepare(base: &Base, state: &State, commands: &[Command]) -> Result<Prepa
     let mut next = state.clone();
     let mut writes = Vec::new();
     let mut made = Vec::new();
+    let mut minted = 0;
     let mut deck = read(base, &next)?;
     for (index, command) in commands.iter().enumerate() {
-        let minted = made.iter().flatten().count();
         let (new, node) = one(base, &next, &deck, command, minted).map_err(|error| Refusal {
             command: index,
             error,
         })?;
+        match command {
+            Command::AddSlide { .. } => minted += 1,
+            Command::SplitParagraph { .. } => {
+                let started = node.as_ref().expect("a split starts a paragraph");
+                renumber(&mut made, started, 1);
+            }
+            Command::JoinParagraphs { paragraph } => {
+                let (shape, place) = paragraph.paragraph().expect("a paragraph");
+                renumber(&mut made, &NodeId::from(shape).child("p", place + 1), -1);
+            }
+            _ => {}
+        }
         made.push(node);
         if new.is_empty() {
             continue;
@@ -104,6 +118,26 @@ pub fn prepare(base: &Base, state: &State, commands: &[Command]) -> Result<Prepa
         deck,
         made,
     })
+}
+
+/// Renames the paragraphs earlier commands made in one text body, after a
+/// paragraph was started at `at` (`by` is 1) or the one at `at` was joined to
+/// the one before it (`by` is -1).
+fn renumber(made: &mut [Option<NodeId>], at: &NodeId, by: isize) {
+    let (shape, at) = at.paragraph().expect("a paragraph");
+    for id in made.iter_mut() {
+        let Some((_, place)) = (id.as_ref())
+            .and_then(NodeId::paragraph)
+            .filter(|(of, _)| *of == shape)
+        else {
+            continue;
+        };
+        if place == at && by < 0 {
+            *id = None;
+        } else if place >= at {
+            *id = Some(NodeId::from(shape).child("p", place.saturating_add_signed(by)));
+        }
+    }
 }
 
 type Outcome = Result<(Vec<Write>, Option<NodeId>), EditError>;

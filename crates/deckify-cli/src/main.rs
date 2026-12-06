@@ -28,7 +28,8 @@ struct Applied {
     applied: usize,
     /// What each command made, as IDs in the written deck: a new slide, or
     /// the paragraph a split started. Null for a command that made nothing,
-    /// or whose slide a later command deleted.
+    /// for a slide a later command deleted, and for a paragraph a later
+    /// command joined to the one before it.
     made: Vec<Option<NodeId>>,
 }
 
@@ -36,7 +37,10 @@ struct Applied {
 #[derive(JsonSchema)]
 #[allow(dead_code)]
 struct Schema {
-    /// What `apply` reads: a JSON array of commands.
+    /// What `apply` reads: a JSON array of commands. Each names nodes as the
+    /// commands before it left them. Until the deck is written, the slides
+    /// the batch added are `slide:1.0.0`, `slide:1.0.1` and so on, in the
+    /// order it added them.
     commands: Vec<Command>,
     /// What `inspect` prints.
     inspection: Deck,

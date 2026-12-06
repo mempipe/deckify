@@ -26,6 +26,12 @@ impl NodeId {
     pub(crate) fn child(&self, kind: &str, n: usize) -> NodeId {
         NodeId(format!("{}/{kind}:{n}", self.0))
     }
+
+    /// A paragraph's text body and its place there.
+    pub(crate) fn paragraph(&self) -> Option<(&str, usize)> {
+        let (shape, place) = self.0.rsplit_once("/p:")?;
+        Some((shape, place.parse().ok()?))
+    }
 }
 
 impl fmt::Display for NodeId {

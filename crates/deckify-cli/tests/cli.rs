@@ -96,6 +96,51 @@ fn apply_writes_the_edited_deck_and_names_what_was_made_in_it() {
 }
 
 #[test]
+fn a_batch_fills_the_slide_it_adds_and_names_paragraphs_as_they_end_up() {
+    let out = scratch("batch.pptx");
+    let split = |offset: usize| json!({"type": "split_paragraph", "at": {"paragraph": "slide:258/shape:1/p:0", "offset": offset}});
+    let batch = json!([
+        split(5),
+        {"type": "add_slide", "layout": "layout:2", "after": "slide:258"},
+        {"type": "insert_text", "at": {"paragraph": "slide:1.0.0/shape:1/p:0", "offset": 0}, "text": "Added"},
+        split(2),
+    ]);
+    let args = [
+        "apply",
+        &fixture("basic.pptx"),
+        "-",
+        "--out",
+        out.to_str().unwrap(),
+    ];
+    let output = deckify(&args, Some(&batch.to_string()));
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        json_of(&output.stdout)["made"],
+        json!([
+            "slide:258/shape:1/p:2",
+            "slide:259",
+            null,
+            "slide:258/shape:1/p:1"
+        ])
+    );
+
+    let inspected = json_of(&deckify(&["inspect", out.to_str().unwrap()], None).stdout);
+    let paragraph = |slide: usize, n: usize| {
+        inspected["slides"][slide]["shapes"][0]["text"]["paragraphs"][n]["text"].clone()
+    };
+    assert_eq!(inspected["slides"][3]["id"], "slide:259");
+    assert_eq!(paragraph(3, 0), "Added");
+    assert_eq!(
+        [paragraph(2, 0), paragraph(2, 1), paragraph(2, 2)],
+        ["Th", "ird", " slide"]
+    );
+}
+
+#[test]
 fn apply_reads_commands_from_standard_input() {
     let out = scratch("stdin.pptx");
     let batch = json!([{"type": "delete_slide", "slide": "slide:258"}]).to_string();
