@@ -11,6 +11,8 @@ These are not the builder's to change.
 - 2026-12-06, first edits: text in shapes and placeholders, moving and resizing shapes, and adding, deleting and reordering slides.
 - 2026-12-06, approval: the operator approved the intent and asked for the build to start.
 - 2026-12-06, names: every crate is named `deckify-*`, not `deck-*`.
+- 2026-12-06, slide edits left out: for this pipeline the operator accepted that slides cannot be reordered in a deck with sections, and that a slide cannot be deleted while a shown slide links to it or a custom show names it. The Deferred section says what each waits for.
+- 2026-12-06, undo: undo is Yrs's own for now. The operator accepted the three cases under "Taken for now" in D7 on that basis.
 
 ## The repository
 
@@ -216,7 +218,7 @@ What the tests cover:
 
 This says nothing of longer decks or longer histories.
 
-Taken for now, and the operator can move each. All three are what Yrs's undo does, and the other choice means undo cannot be Yrs's own.
+Taken for now. All three are what Yrs's undo does, and the other choice means undo cannot be Yrs's own. The operator accepted them on 2026-12-06, because undo is to stay Yrs's own for now.
 
 - **Text that two people both deleted comes back when one of them undoes.** docxify 00002 D1 takes the same. A slide is different, because each removal of a slide is its own fact (row 13).
 - **When two people set the same value and the one whose value holds undoes, the value returns to what it was before either,** not to the other person's. This applies to a shape's offset, a shape's size and a slide's position.
@@ -304,7 +306,7 @@ Each of these waits for the condition named.
 
 ### Part of the intent's outcome
 
-The intent says that adding, deleting and reordering slides are built, and that a person's undo takes back their own change and leaves everyone else's. The build falls short of that in the cases below. Deferring part of the outcome is the operator's decision, so each case stands as a proposal until the operator accepts it for this pipeline or asks for it to be built here.
+The intent says that adding, deleting and reordering slides are built, and that a person's undo takes back their own change and leaves everyone else's. The build falls short of that in the cases below. Deferring part of the outcome is the operator's decision. The operator accepted each case for this pipeline on 2026-12-06.
 
 - **Reordering slides in a deck with sections** is refused (D6), for every slide of such a deck. It waits for the engine to rewrite the section list. The target is known: a moved slide joins the section of the slide before it, as PowerPoint does for an added one.
 - **Deleting a slide that a shown slide links to** is refused (D6). No command removes a link, so such a slide can go only after every slide that links to it. It waits for a rule on what a link to a deleted slide becomes.
