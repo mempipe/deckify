@@ -28,8 +28,10 @@ The goal is the outcome in the [intent](intent.md). The decisions are in the [sp
 | A person's undo takes back their own change | Rows 12, 13, 14, 16 and 17, and the undo runs of `tests/pairs.rs` |
 | State syncs | `tests/sync.rs`, and the joiners in every contract row |
 | The edited deck exports as a PPTX that passes package validation | Every export in the tests above is validated and opened again. `tests/fixtures.rs`: `every_deck_takes_each_kind_of_edit_it_allows` |
-| PowerPoint opens the edited deck without offering to repair it | `python3 scripts/powerpoint_check.py`, run by hand on 2026-12-06: 59 decks opened with no prompt and read the same as the engine. The spec's D11 says what it covers |
+| PowerPoint opens the edited deck without offering to repair it | `python3 scripts/powerpoint_check.py`, run by hand on 2026-12-06: 63 decks opened with no prompt and read the same as the engine. The spec's D11 says what it covers |
 | The checks run in one command | `moon check --all` |
+
+Not met in full: the spec's Deferred section lists the slide edits and the undo cases where the build falls short of the intent's outcome. Each waits for the operator's ruling.
 
 Checked once by hand, and not part of the checks:
 

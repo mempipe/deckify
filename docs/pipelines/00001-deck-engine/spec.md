@@ -278,13 +278,14 @@ Proposed: awaiting operator approval.
 
 - **What it does.** For every deck under `fixtures/`, it writes the original and up to five edited copies with the `deckify` command line, and opens each in PowerPoint through AppleScript.
   - `text`: in every editable text body, a join, a deletion, typed text with an accent, an emoji and `<&>`, and a split.
-  - `frames`: every shape moved and resized, where the engine allows it.
+  - `frames`: every shape moved and resized, where the inspection says a command can (D6).
   - `slides`: a slide added from each of the first six layouts, and the last slide moved first.
   - `slides-then-edits`: the `slides` deck opened again, with the text and frames of its slides edited, added slides included, and its last slide deleted.
   - `all`: the first three in one batch.
+- **A refused command is reported.** When the engine refuses a batch, the script leaves out the commands it refuses and prints how many. A variant is skipped only when nothing is left.
 - **What fails a deck.** PowerPoint does not open it within the time limit, which is what a prompt to repair or an error looks like to the script. Or PowerPoint reads a slide count, a top-level shape's frame or a shape's text that differs from `deckify inspect` of the same file.
 - **The check can fail.** A copy of a good deck with one slide ID repeated did not open.
-- **Result on 2026-12-06:** 59 decks, each opened with no prompt and read the same as the engine.
+- **Result on 2026-12-06:** 63 decks, each opened with no prompt and read the same as the engine. That is every variant of every deck, apart from the three a deck cannot have: `empty.pptx` has no text and no frames, and the chart deck has no editable text. The engine refused no command the script sent.
 
 It changed three things, each recorded in D6: a frame element that states half of itself reads as zero where it is silent, a table's frame size is ignored, and decks with sections accept added and deleted slides.
 
@@ -300,7 +301,17 @@ PowerPoint is sandboxed and asks for access to each file outside its own contain
 
 Each of these waits for the condition named.
 
-- **Rewriting sections and custom shows.** Reordering slides is refused in a deck with sections, and deleting a slide a custom show names is refused (D6). Both wait for the engine to rewrite those lists in the presentation part. For sections the target is known: a moved slide joins the section of the slide before it, as PowerPoint does for an added one.
+### Part of the intent's outcome
+
+The intent says that adding, deleting and reordering slides are built, and that a person's undo takes back their own change and leaves everyone else's. The build falls short of that in the cases below. PowerPoint does each of the three slide edits. Deferring part of the outcome is the operator's decision, so each case stands as a proposal until the operator accepts it for this pipeline or asks for it to be built here.
+
+- **Reordering slides in a deck with sections** is refused (D6), for every slide of such a deck. It waits for the engine to rewrite the section list. The target is known: a moved slide joins the section of the slide before it, as PowerPoint does for an added one.
+- **Deleting a slide that a shown slide links to** is refused (D6). No command removes a link, so such a slide can go only after every slide that links to it. It waits for a rule on what a link to a deleted slide becomes.
+- **Deleting a slide that a custom show names** is refused (D6). It waits for the engine to rewrite the custom show list.
+- **Undo differs from the intent in three cases,** listed under "Taken for now" in D7. Each is what Yrs's undo does. The other choice is an undo that is not Yrs's own.
+
+### Outside the intent
+
 - **Text in tables.** It is walked and read-only. It waits for the pipeline that edits tables.
 - **Formatting commands.** A character's basis never changes in this pipeline. Bold and the like need ranges over the sequence, as docxify 00002 D3 has them, and D7 binds how they must be read.
 - **Carets that follow content.** A replica gives no relative positions. They wait for the editor.
