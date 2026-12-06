@@ -320,4 +320,4 @@ The intent says that adding, deleting and reordering slides are built, and that 
 - **Carets that follow content.** A replica gives no relative positions. They wait for the editor.
 - **Rules for storing a shared session.** Nothing in this repository stores one.
 - **Continuous integration.** Nothing runs the checks on a pull request. It waits for the operator to ask for it.
-- **A smaller inspection.** Layouts and masters are read-only, and they were about 90% of the inspection of the two decks measured. The operator left the inspection as it is on 2026-12-06. It waits for the operator's review, in [issue 2](https://github.com/mempipe/deckify/issues/2), which has the measurements.
+- **A smaller inspection.** Layouts and masters are read-only, and they were 83% and 82% of the inspection of the two decks measured. The operator left the inspection as it is on 2026-12-06. It waits for the operator's review, in [issue 2](https://github.com/mempipe/deckify/issues/2), which has the measurements.
