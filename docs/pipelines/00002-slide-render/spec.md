@@ -7,12 +7,11 @@ These are not the builder's to change.
 - 2026-12-07, first step: draw a wireframe of each slide from what the engine already reads, through the command line, so it can be compared with PowerPoint and the gap found.
 - 2026-12-07, text: the browser lays out the text. The engine does not measure fonts or break lines.
 - 2026-12-07, approval: the operator asked for the build to start, which approved the intent.
+- 2026-12-07, decisions: the operator approved D1 to D4.
 
 ## The drawing
 
 ### D1 — The engine draws the deck it reads, as SVG
-
-Proposed: awaiting operator approval.
 
 `deckify_engine::render(base, deck)` returns one SVG for each slide the deck shows, in order. `Replica::render` draws the replica's deck, and `deckify render <deck> --out <directory>` writes `slide-1.svg`, `slide-2.svg` and so on. It prints each slide's ID beside its file.
 
@@ -23,8 +22,6 @@ Proposed: awaiting operator approval.
 - **Every shape is a `g` with `data-shape` set to its node ID,** so a test or a page can find what a node drew.
 
 ### D2 — What the wireframe draws
-
-Proposed: awaiting operator approval.
 
 | What | Drawn as |
 | --- | --- |
@@ -43,8 +40,6 @@ Proposed: awaiting operator approval.
 
 ### D3 — The inspection reports a group's child space
 
-Proposed: awaiting operator approval.
-
 A group's shapes are placed in the group's child space, which the inspection already said, without giving the space. A group now has `child_space`, the rectangle from its `a:chOff` and `a:chExt`. The group's frame shows that rectangle on the slide. A shape's place on the slide is the group's offset plus its offset from the child space's corner, scaled by the frame's size over the child space's size. Nested groups apply in turn.
 
 - The field is added to `deckify-engine.inspect/1`. Nothing that read the inspection before changes.
@@ -54,8 +49,6 @@ A group's shapes are placed in the group's child space, which the inspection alr
 ## Comparing with PowerPoint
 
 ### D4 — PowerPoint's images come from a PDF it saves
-
-Proposed: awaiting operator approval.
 
 `scripts/render_compare.py` writes, for each deck, the engine's SVGs and PowerPoint's image of each slide, and an `index.html` that shows them side by side. It needs macOS, PowerPoint and `pdftoppm` from Poppler. It is run by hand, like `scripts/powerpoint_check.py`, and is not part of `moon check --all`.
 
