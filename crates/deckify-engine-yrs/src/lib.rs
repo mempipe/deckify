@@ -416,6 +416,12 @@ impl Replica {
         Ok(read(&self.base, self.state.as_ref().expect("just read"))?)
     }
 
+    /// Each slide the deck shows, drawn as an SVG wireframe.
+    pub fn render(&mut self) -> Result<Vec<String>, ReplicaError> {
+        let deck = self.deck()?;
+        Ok(deckify_engine::render(&self.base, &deck))
+    }
+
     /// The deck as a PPTX.
     pub fn export(&mut self) -> Result<Vec<u8>, ReplicaError> {
         self.state()?;

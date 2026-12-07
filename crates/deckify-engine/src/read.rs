@@ -66,6 +66,7 @@ pub fn read(base: &Base, state: &State) -> Result<Deck, Corrupt> {
             layout: slide.layout.map(layout_id),
             position: position.unwrap_or_else(|| Position::source(i)),
             source: Some(i),
+            layout_index: slide.layout,
             id,
         });
     }
@@ -87,6 +88,7 @@ pub fn read(base: &Base, state: &State) -> Result<Deck, Corrupt> {
             layout: Some(layout_id(index)),
             position: (state.positions.get(id.as_str()).cloned()).unwrap_or_else(Position::last),
             source: None,
+            layout_index: Some(index),
             id,
         });
     }
@@ -141,6 +143,19 @@ fn inherited_frame(
     layout: &SourceLayout,
     placeholder: &SourcePlaceholder,
 ) -> Option<([i64; 2], [i64; 2])> {
+    let [on_layout, on_master] = placeholder_sources(base, layout, placeholder);
+    on_layout
+        .and_then(|s| s.xfrm.own)
+        .or_else(|| on_master?.xfrm.own)
+}
+
+/// The layout's placeholder that a placeholder takes from, and the master's
+/// placeholder that one takes from.
+pub(crate) fn placeholder_sources<'a>(
+    base: &'a Base,
+    layout: &'a SourceLayout,
+    placeholder: &SourcePlaceholder,
+) -> [Option<&'a SourceShape>; 2] {
     let on_layout = (layout.shapes.iter())
         .filter(|s| s.placeholder.is_some())
         .find(|s| {
@@ -154,9 +169,6 @@ fn inherited_frame(
                 .iter()
                 .find(|s| (s.placeholder.as_ref()).is_some_and(|p| p.kind == placeholder.kind))
         });
-    if let Some(own) = on_layout.and_then(|s| s.xfrm.own) {
-        return Some(own);
-    }
     // A master has one placeholder of each kind, and the kinds a layout can
     // hold fall back to the master's title or body.
     let kind = on_layout
@@ -167,10 +179,11 @@ fn inherited_frame(
         "dt" | "ftr" | "sldNum" => kind,
         _ => "body",
     };
-    let master = &base.masters[layout.master?];
-    (master.shapes.iter())
-        .find(|s| s.placeholder.as_ref().is_some_and(|p| p.kind == on_master))
-        .and_then(|s| s.xfrm.own)
+    let on_master = layout.master.and_then(|m| {
+        (base.masters[m].shapes.iter())
+            .find(|s| s.placeholder.as_ref().is_some_and(|p| p.kind == on_master))
+    });
+    [on_layout, on_master]
 }
 
 /// The frame facts for a shape over what the source gives it. `locked` says
@@ -260,6 +273,7 @@ fn shapes(
                 graphic: shape.graphic.clone(),
                 table: shape.table.as_ref().map(|rows| table(&id, rows)),
                 element: shape.element.clone(),
+                child_space: shape.child_space,
                 children: shapes(base, state, &id, &shape.children, layout, slide),
                 id,
             }
@@ -297,6 +311,7 @@ fn created_shapes(base: &Base, state: &State, slide: &NodeId, layout: &SourceLay
                 graphic: None,
                 table: None,
                 element: None,
+                child_space: None,
                 children: Vec::new(),
                 id,
             }
@@ -320,6 +335,11 @@ fn text_body(shape: &NodeId, items: &[Item], body: Option<&Body>) -> TextBody {
             let mut inlines: Vec<Inline> = Vec::new();
             let mut run: Option<Basis> = None;
             for (at, item) in items[span.start..span.start + span.len].iter().enumerate() {
+                let basis = match item {
+                    Item::Char(_, basis) => *basis,
+                    Item::Leaf(n) => Basis::Leaf(*n),
+                    Item::Mark(_) => unreachable!("a paragraph holds no mark"),
+                };
                 let mut inline = |kind, support, shown: String| {
                     inlines.push(Inline {
                         id: id.child("r", inlines.len()),
@@ -327,6 +347,7 @@ fn text_body(shape: &NodeId, items: &[Item], body: Option<&Body>) -> TextBody {
                         support,
                         start: at,
                         text: shown,
+                        basis,
                     })
                 };
                 match item {

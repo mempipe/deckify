@@ -255,6 +255,38 @@ fn what_cannot_be_read_fails_with_a_code() {
 }
 
 #[test]
+fn render_draws_each_slide_to_its_own_file() {
+    let out = scratch("render");
+    let _ = std::fs::remove_dir_all(&out);
+    let output = deckify(
+        &[
+            "render",
+            &fixture("basic.pptx"),
+            "--out",
+            out.to_str().unwrap(),
+        ],
+        None,
+    );
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let rendered = json_of(&output.stdout);
+    assert_eq!(
+        rendered,
+        json!({"slides": [
+            {"id": "slide:256", "file": "slide-1.svg"},
+            {"id": "slide:257", "file": "slide-2.svg"},
+            {"id": "slide:258", "file": "slide-3.svg"},
+        ]})
+    );
+    let page = std::fs::read_to_string(out.join("slide-2.svg")).unwrap();
+    assert!(page.starts_with("<svg ") && page.contains("Second slide"));
+    std::fs::remove_dir_all(&out).unwrap();
+}
+
+#[test]
 fn the_schema_covers_every_command_and_the_inspection() {
     let output = deckify(&["schema"], None);
     assert!(output.status.success());
@@ -290,7 +322,14 @@ fn the_schema_covers_every_command_and_the_inspection() {
         );
     }
     let properties = &schema["properties"];
-    for name in ["commands", "inspection", "applied", "validation", "refusal"] {
+    for name in [
+        "commands",
+        "inspection",
+        "applied",
+        "validation",
+        "rendered",
+        "refusal",
+    ] {
         assert!(
             properties.get(name).is_some(),
             "{name} is not in the schema"
@@ -300,6 +339,7 @@ fn the_schema_covers_every_command_and_the_inspection() {
     // engine keeps to itself.
     let shape = &schema["$defs"]["Shape"]["properties"];
     assert!(shape.get("frame").is_some() && shape.get("support").is_some());
+    assert!(shape.get("child_space").is_some());
     let frame = &schema["$defs"]["Frame"]["properties"];
     assert!(frame.get("move_locked").is_some() && frame.get("resize_locked").is_some());
     assert!(

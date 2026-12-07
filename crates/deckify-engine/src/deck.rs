@@ -87,6 +87,16 @@ pub struct Size {
     pub height: i64,
 }
 
+/// A rectangle in EMU.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct Rect {
+    pub x: i64,
+    pub y: i64,
+    pub width: i64,
+    pub height: i64,
+}
+
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Held {
@@ -112,6 +122,10 @@ pub struct Slide {
     #[serde(skip)]
     #[cfg_attr(feature = "schema", schemars(skip))]
     pub(crate) source: Option<usize>,
+    /// The index of the slide's layout among the base's layouts.
+    #[serde(skip)]
+    #[cfg_attr(feature = "schema", schemars(skip))]
+    pub(crate) layout_index: Option<usize>,
 }
 
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -197,6 +211,10 @@ pub struct Shape {
     /// The element's name, for markup the engine does not model.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub element: Option<String>,
+    /// The rectangle of a group's child space that the group's frame
+    /// shows on the slide.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub child_space: Option<Rect>,
     /// A group's shapes.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub children: Vec<Shape>,
@@ -277,6 +295,10 @@ pub struct Inline {
     /// markup.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub text: String,
+    /// Whose properties the inline takes.
+    #[serde(skip)]
+    #[cfg_attr(feature = "schema", schemars(skip))]
+    pub(crate) basis: crate::state::Basis,
 }
 
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]

@@ -3,6 +3,7 @@
 //!     deckify inspect <deck>
 //!     deckify apply <deck> <commands> --out <deck>
 //!     deckify validate <deck>
+//!     deckify render <deck> --out <directory>
 //!     deckify schema
 //!
 //! Results are JSON on standard output. A failure is JSON on standard error,
@@ -16,7 +17,7 @@ use schemars::JsonSchema;
 use serde::Serialize;
 use serde_json::{Value, json};
 
-const USAGE: &str = "usage: deckify inspect <deck> | apply <deck> <commands> --out <deck> | validate <deck> | schema";
+const USAGE: &str = "usage: deckify inspect <deck> | apply <deck> <commands> --out <deck> | validate <deck> | render <deck> --out <directory> | schema";
 
 /// The one replica a run edits through.
 const CLIENT: u64 = 1;
@@ -33,6 +34,20 @@ struct Applied {
     made: Vec<Option<NodeId>>,
 }
 
+/// What `render` prints.
+#[derive(Serialize, JsonSchema)]
+struct Rendered {
+    /// Each slide the deck shows, in order, with the SVG file it was drawn
+    /// to.
+    slides: Vec<RenderedSlide>,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct RenderedSlide {
+    id: NodeId,
+    file: String,
+}
+
 /// Everything the command line reads and writes.
 #[derive(JsonSchema)]
 #[allow(dead_code)]
@@ -47,6 +62,7 @@ struct Schema {
     applied: Applied,
     /// What `validate` prints.
     validation: ValidationReport,
+    rendered: Rendered,
     /// The `error` of a refused `apply`, which also carries a `message`.
     refusal: Refusal,
 }
@@ -149,6 +165,23 @@ fn run(args: &[String]) -> Result<(), Failure> {
                     format!("{deck} is not a valid package"),
                 )),
             }
+        }
+        ["render", deck, "--out", out] | ["render", "--out", out, deck] => {
+            let mut replica = Replica::open(CLIENT, &read(deck)?)?;
+            let slides = replica.deck()?.slides;
+            let pages = replica.render()?;
+            let dir = std::path::Path::new(out);
+            std::fs::create_dir_all(dir).map_err(|e| failure("io", format!("{out}: {e}")))?;
+            let mut rendered = Rendered { slides: Vec::new() };
+            for (n, (slide, page)) in slides.into_iter().zip(pages).enumerate() {
+                let file = format!("slide-{}.svg", n + 1);
+                let path = dir.join(&file);
+                std::fs::write(&path, page)
+                    .map_err(|e| failure("io", format!("{}: {e}", path.display())))?;
+                rendered.slides.push(RenderedSlide { id: slide.id, file });
+            }
+            print(&rendered);
+            Ok(())
         }
         ["schema"] => {
             print(&schemars::schema_for!(Schema));

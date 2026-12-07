@@ -44,6 +44,18 @@ fn every_deck_opens_validates_and_exports_unchanged() {
     }
 }
 
+#[test]
+fn every_deck_draws_each_slide_as_svg() {
+    for (name, bytes) in every_deck() {
+        let session = Session::open(&bytes);
+        let pages = deckify_engine::render(&session.base, &session.deck());
+        assert_eq!(pages.len(), session.deck().slides.len(), "{name}");
+        for page in pages {
+            roxmltree::Document::parse(&page).unwrap_or_else(|e| panic!("{name}: {e}"));
+        }
+    }
+}
+
 /// One edit of each kind the deck allows, each exported, validated and
 /// opened again.
 #[test]

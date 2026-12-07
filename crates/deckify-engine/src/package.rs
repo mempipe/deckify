@@ -291,6 +291,11 @@ impl Package {
         Ok(bytes)
     }
 
+    pub(crate) fn read_bytes(&self, part: &str) -> Result<Vec<u8>, OpenError> {
+        let mut archive = self.archive()?;
+        self.read_bytes_in(&mut archive, part)
+    }
+
     pub fn read_text(&self, part: &str) -> Result<xml::XmlText, OpenError> {
         let mut archive = self.archive()?;
         self.read_text_in(&mut archive, part)
