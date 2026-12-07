@@ -415,8 +415,9 @@ fn a_slide_or_its_layout_can_rename_the_theme_colours() {
 
 #[test]
 fn numbers_count_on_while_scheme_and_start_stay_the_same() {
-    // A rendered PDF of A to O, without the empty paragraph, showed these
-    // numbers. P to R pin the drawing's own forms; R's scheme is not drawn.
+    // A rendered PDF of a probe list showed the numbers for A to J and L to
+    // O. K, after an empty paragraph, follows an earlier probe at level 0.
+    // P to R pin the drawing's own forms; R's scheme is not drawn.
     let numbered = |text: &str, scheme: &str, start: Option<u32>, level: u32| {
         let start = start.map_or(String::new(), |n| format!(r#" startAt="{n}""#));
         format!(
