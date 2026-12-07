@@ -11,6 +11,7 @@ use crate::deck::{Rect, ShapeKind, Size};
 use crate::error::OpenError;
 use crate::package::{Package, REL_SLIDE, REL_SLIDE_LAYOUT, REL_SLIDE_MASTER, REL_THEME};
 use crate::state::{Basis, Item};
+use crate::style::{self, Levels, ParagraphStyle, RunStyle, ThemeStyle};
 use crate::xml::{self, A, P, P14, R};
 
 /// PowerPoint accepts slide IDs from 256 up to, but not including, 2^31.
@@ -41,6 +42,9 @@ pub struct Base {
     /// The slide IDs the sections name. A slide that has gone can still be
     /// named.
     pub(crate) section_slides: Vec<u32>,
+    /// The presentation's default text style, which text outside a
+    /// placeholder takes.
+    pub(crate) default_style: Levels,
 }
 
 /// How a name in a namespace is written at some place in a part: the prefix
@@ -79,6 +83,8 @@ pub(crate) struct SourceSlide {
     /// The source slides this one links to.
     pub links: Vec<usize>,
     pub in_custom_show: bool,
+    /// The slide's own names for its theme's colours.
+    pub color_map: Option<HashMap<String, String>>,
 }
 
 pub(crate) struct SourceMaster {
@@ -86,6 +92,16 @@ pub(crate) struct SourceMaster {
     pub theme: Option<usize>,
     pub layouts: Vec<usize>,
     pub shapes: Vec<SourceShape>,
+    pub text_styles: TextStyles,
+    /// How the master names its theme's colours.
+    pub color_map: HashMap<String, String>,
+}
+
+/// A master's text styles, from `p:txStyles`.
+#[derive(Default)]
+pub(crate) struct TextStyles {
+    pub title: Levels,
+    pub body: Levels,
 }
 
 pub(crate) struct SourceLayout {
@@ -94,11 +110,14 @@ pub(crate) struct SourceLayout {
     pub kind: Option<String>,
     pub master: Option<usize>,
     pub shapes: Vec<SourceShape>,
+    /// The layout's own names for its theme's colours.
+    pub color_map: Option<HashMap<String, String>>,
 }
 
 pub(crate) struct SourceTheme {
     pub part: String,
     pub name: Option<String>,
+    pub style: ThemeStyle,
 }
 
 pub(crate) struct SourceShape {
@@ -154,6 +173,10 @@ pub(crate) struct Body {
     /// Why the text is read-only.
     pub lock: Option<&'static str>,
     pub a: Prefix,
+    /// The text body's own list style.
+    pub levels: Levels,
+    /// The font and colour the shape's theme style reference gives.
+    pub font: Option<RunStyle>,
 }
 
 pub(crate) enum BodySite {
@@ -167,12 +190,16 @@ pub(crate) struct SourceParagraph {
     pub range: Range<usize>,
     pub properties: Option<Range<usize>>,
     pub end: Option<Range<usize>>,
+    pub style: ParagraphStyle,
+    /// The run properties of text typed at the paragraph's end.
+    pub end_style: RunStyle,
 }
 
 pub(crate) struct Leaf {
     pub kind: LeafKind,
     pub range: Range<usize>,
     pub properties: Option<Range<usize>>,
+    pub style: RunStyle,
 }
 
 pub(crate) enum LeafKind {
@@ -213,6 +240,9 @@ impl Base {
                 .filter(|n| xml::is(*n, P14, "sldId"))
                 .filter_map(|n| n.attribute("id")?.parse().ok())
                 .collect(),
+            default_style: xml::child(root, P, "defaultTextStyle")
+                .map(Levels::read)
+                .unwrap_or_default(),
             presentation,
             package,
         };
@@ -266,6 +296,7 @@ impl Base {
                 None => None,
             };
             let shapes = shape_tree(&base.package, &part, true)?;
+            let color_map = color_map_override(xml::parse(&part.name, &part.text)?.root_element());
             base.slides.push(SourceSlide {
                 id,
                 in_custom_show: custom.contains(rid.as_str()),
@@ -275,6 +306,7 @@ impl Base {
                 layout,
                 shapes,
                 links: Vec::new(),
+                color_map,
             });
         }
 
@@ -309,14 +341,28 @@ impl Base {
             Some(theme) => Some(self.theme(&theme)?),
             None => None,
         };
+        let doc = xml::parse(part, &xml_part.text)?;
+        let root = doc.root_element();
+        let styles = xml::child(root, P, "txStyles");
+        let levels = |name: &str| {
+            (styles.and_then(|s| xml::child(s, P, name)))
+                .map(Levels::read)
+                .unwrap_or_default()
+        };
         let index = self.masters.len();
         self.masters.push(SourceMaster {
             part: part.to_string(),
             theme,
             layouts: Vec::new(),
             shapes: shape_tree(&self.package, &xml_part, false)?,
+            text_styles: TextStyles {
+                title: levels("titleStyle"),
+                body: levels("bodyStyle"),
+            },
+            color_map: (xml::child(root, P, "clrMap"))
+                .map(style::color_map)
+                .unwrap_or_default(),
         });
-        let doc = xml::parse(part, &xml_part.text)?;
         let list = xml::child(doc.root_element(), P, "sldLayoutIdLst");
         for entry in list.into_iter().flat_map(xml::elements) {
             let rel =
@@ -337,13 +383,14 @@ impl Base {
             return Ok(i);
         }
         let xml_part = read_part(&self.package, part)?;
-        let (name, kind) = {
+        let (name, kind, color_map) = {
             let doc = xml::parse(part, &xml_part.text)?;
             let root = doc.root_element();
             let name = xml::child(root, P, "cSld").and_then(|c| c.attribute("name"));
             (
                 name.map(str::to_string),
                 root.attribute("type").map(str::to_string),
+                color_map_override(root),
             )
         };
         let shapes = shape_tree(&self.package, &xml_part, false)?;
@@ -365,6 +412,7 @@ impl Base {
             kind,
             master,
             shapes,
+            color_map,
         });
         if let Some(master) = master {
             self.masters[master].layouts.push(index);
@@ -382,6 +430,7 @@ impl Base {
         self.themes.push(SourceTheme {
             part: part.to_string(),
             name,
+            style: style::theme(doc.root_element()),
         });
         Ok(self.themes.len() - 1)
     }
@@ -432,6 +481,12 @@ fn read_part(package: &Package, part: &str) -> Result<PartXml, OpenError> {
         text: text.text,
         bom: text.bom,
     })
+}
+
+fn color_map_override(root: Node) -> Option<HashMap<String, String>> {
+    let mapping =
+        xml::child(root, P, "clrMapOvr").and_then(|o| xml::child(o, A, "overrideClrMapping"))?;
+    Some(style::color_map(mapping))
 }
 
 fn slide_list(root: Node, text: &str) -> SlideList {
@@ -617,6 +672,8 @@ impl ShapeReader<'_> {
                 seed: Vec::new(),
                 lock: (!self.slide).then_some(NOT_A_SLIDE),
                 a: Prefix::at(sp, A, "a"),
+                levels: Levels::default(),
+                font: style::font_ref(sp),
             });
         };
 
@@ -634,13 +691,16 @@ impl ShapeReader<'_> {
                 seed.push(Item::Mark(Some(paragraphs.len() as u32)));
             }
             let (mut properties, mut end) = (None, None);
+            let (mut paragraph_style, mut end_style) = Default::default();
             for child in xml::elements(p) {
                 if xml::is(child, A, "pPr") {
                     properties = Some(child.range());
+                    paragraph_style = style::paragraph(child);
                     continue;
                 }
                 if xml::is(child, A, "endParaRPr") {
                     end = Some(child.range());
+                    end_style = style::run(child);
                     continue;
                 }
                 let n = leaves.len() as u32;
@@ -666,16 +726,20 @@ impl ShapeReader<'_> {
                 if !matches!(kind, LeafKind::Opaque(_)) {
                     declares |= declared_here(child);
                 }
+                let run_properties = xml::child(child, A, "rPr");
                 leaves.push(Leaf {
                     kind,
                     range: child.range(),
-                    properties: xml::child(child, A, "rPr").map(|r| r.range()),
+                    properties: run_properties.map(|r| r.range()),
+                    style: run_properties.map(style::run).unwrap_or_default(),
                 });
             }
             paragraphs.push(SourceParagraph {
                 range: p.range(),
                 properties,
                 end,
+                style: paragraph_style,
+                end_style,
             });
         }
 
@@ -700,6 +764,10 @@ impl ShapeReader<'_> {
             seed,
             lock,
             a: Prefix::at(body, A, "a"),
+            levels: (xml::child(body, A, "lstStyle"))
+                .map(Levels::read)
+                .unwrap_or_default(),
+            font: style::font_ref(sp),
         })
     }
 }

@@ -204,3 +204,211 @@ fn a_table_shows_its_cells_and_a_graphic_says_what_it_holds() {
         .collect();
     assert_eq!(shown, "chart");
 }
+
+/// The style of each span that shows `text`, as its CSS properties.
+fn styles_of(shape: Node, text: &str) -> Vec<std::collections::BTreeMap<String, String>> {
+    shape
+        .descendants()
+        .filter(|n| n.has_tag_name("span") && n.text() == Some(text))
+        .map(|n| css(n.attribute("style").unwrap_or_default()))
+        .collect()
+}
+
+fn css(style: &str) -> std::collections::BTreeMap<String, String> {
+    style
+        .split(';')
+        .filter_map(|d| d.split_once(':'))
+        .map(|(k, v)| (k.trim().to_string(), v.trim().to_string()))
+        .collect()
+}
+
+/// The style of a shape's paragraphs, in order.
+fn paragraph_styles(shape: Node) -> Vec<std::collections::BTreeMap<String, String>> {
+    shape
+        .descendants()
+        .filter(|n| n.has_tag_name("p"))
+        .map(|n| css(n.attribute("style").unwrap_or_default()))
+        .collect()
+}
+
+/// The bullet each paragraph of a shape shows.
+fn bullets(shape: Node) -> Vec<Option<String>> {
+    shape
+        .descendants()
+        .filter(|n| n.has_tag_name("p"))
+        .map(|p| {
+            p.descendants()
+                .find(|n| n.attribute("class") == Some("bullet"))
+                .map(shown_text)
+        })
+        .collect()
+}
+
+const MASTER_STYLES: &str = r#"<p:txStyles><p:titleStyle><a:lvl1pPr algn="ctr"><a:defRPr sz="4400"><a:solidFill><a:schemeClr val="tx2"/></a:solidFill><a:latin typeface="+mj-lt"/></a:defRPr></a:lvl1pPr></p:titleStyle><p:bodyStyle><a:lvl1pPr marL="228600" indent="-228600"><a:spcBef><a:spcPts val="1000"/></a:spcBef><a:buChar char="&#8226;"/><a:defRPr sz="2800"><a:solidFill><a:schemeClr val="tx1"/></a:solidFill></a:defRPr></a:lvl1pPr><a:lvl2pPr marL="685800" indent="-228600"><a:lnSpc><a:spcPct val="90000"/></a:lnSpc><a:buChar char="&#8211;"/><a:defRPr sz="2400"/></a:lvl2pPr></p:bodyStyle><p:otherStyle><a:lvl1pPr><a:defRPr sz="4000"/></a:lvl1pPr></p:otherStyle></p:txStyles>"#;
+
+fn styled() -> Vec<u8> {
+    let bytes = patched(
+        &fixture("basic.pptx"),
+        "ppt/slideMasters/slideMaster1.xml",
+        "<p:txStyles><p:titleStyle/><p:bodyStyle/><p:otherStyle/></p:txStyles>",
+        MASTER_STYLES,
+    );
+    patched(
+        &bytes,
+        "ppt/presentation.xml",
+        "</p:presentation>",
+        r#"<p:defaultTextStyle><a:lvl1pPr algn="r"><a:defRPr sz="1000"><a:solidFill><a:srgbClr val="00B050"/></a:solidFill></a:defRPr></a:lvl1pPr></p:defaultTextStyle></p:presentation>"#,
+    )
+}
+
+#[test]
+fn a_placeholder_takes_what_its_text_does_not_state_from_the_master_and_the_theme() {
+    let session = Session::open(&styled());
+    let pages = drawn(&session);
+    let page = Document::parse(&pages[1]).unwrap();
+
+    let title = shape(&page, "slide:257/shape:1");
+    let style = &styles_of(title, "Second slide")[0];
+    assert_eq!(style["font-size"], "44px");
+    assert_eq!(style["color"], "#44546a");
+    // The theme's major font.
+    assert!(style["font-family"].starts_with("\"Carlito\""));
+    assert_eq!(paragraph_styles(title)[0]["text-align"], "center");
+
+    let body = shape(&page, "slide:257/shape:2");
+    let bold = &styles_of(body, "Bold")[0];
+    assert_eq!(bold["font-size"], "28px");
+    assert_eq!(bold["font-weight"], "bold");
+    assert_eq!(bold["color"], "#000000");
+    assert!(!styles_of(body, " plain")[0].contains_key("font-weight"));
+    // The run's own colour wins over the master's.
+    let second = &styles_of(body, "Second point")[0];
+    assert_eq!(second["font-size"], "24px");
+    assert_eq!(second["color"], "#ff0000");
+    // An empty paragraph shows no bullet.
+    assert_eq!(
+        bullets(body),
+        [Some("•".to_string()), Some("–".to_string()), None]
+    );
+    let paragraphs = paragraph_styles(body);
+    assert_eq!(paragraphs[0]["padding-left"], "18px");
+    assert_eq!(paragraphs[0]["text-indent"], "-18px");
+    assert_eq!(paragraphs[0]["padding-top"], "10px");
+    assert_eq!(paragraphs[1]["padding-left"], "54px");
+    assert_eq!(paragraphs[1]["line-height"], "1.08");
+}
+
+#[test]
+fn text_outside_a_placeholder_takes_the_presentation_default() {
+    let mut session = Session::open(&styled());
+    session.apply(&commands(json!([
+        {"type": "insert_text", "at": {"paragraph": "slide:257/shape:4/p:0", "offset": 0}, "text": "Typed"},
+    ])));
+    let pages = drawn(&session);
+    let page = Document::parse(&pages[1]).unwrap();
+    // The master's other style is not it.
+    let boxed = shape(&page, "slide:257/shape:3");
+    let style = &styles_of(boxed, "Box & more")[0];
+    assert_eq!(style["font-size"], "10px");
+    assert_eq!(style["color"], "#00b050");
+    assert_eq!(paragraph_styles(boxed)[0]["text-align"], "right");
+    let grouped = shape(&page, "slide:257/shape:7");
+    assert_eq!(styles_of(grouped, "In a group")[0]["font-size"], "10px");
+    // The rectangle's theme style reference gives its text the theme's
+    // minor font and light colour, over the default.
+    let typed = &styles_of(shape(&page, "slide:257/shape:4"), "Typed")[0];
+    assert_eq!(typed["color"], "#ffffff");
+    assert_eq!(typed["font-size"], "10px");
+    assert!(typed["font-family"].starts_with("\"Carlito\""));
+}
+
+#[test]
+fn typed_text_takes_the_properties_of_the_text_it_follows() {
+    let mut session = Session::fixture("basic.pptx");
+    session.apply(&commands(json!([
+        {"type": "insert_text", "at": {"paragraph": "slide:257/shape:2/p:0", "offset": 2}, "text": "ld"},
+        {"type": "split_paragraph", "at": {"paragraph": "slide:257/shape:2/p:0", "offset": 14}},
+        {"type": "insert_text", "at": {"paragraph": "slide:257/shape:2/p:1", "offset": 0}, "text": "Typed"},
+    ])));
+    let pages = drawn(&session);
+    let page = Document::parse(&pages[1]).unwrap();
+    let body = shape(&page, "slide:257/shape:2");
+    assert_eq!(styles_of(body, "Boldld")[0]["font-weight"], "bold");
+    // A new paragraph's text takes the end properties of the paragraph it
+    // was split from, which are italic.
+    assert_eq!(styles_of(body, "Typed")[0]["font-style"], "italic");
+}
+
+#[test]
+fn rules_seen_in_powerpoint_footers_raised_text_and_numbers() {
+    let footer = r#"<p:sp><p:nvSpPr><p:cNvPr id="13" name="Footer"/><p:cNvSpPr/><p:nvPr><p:ph type="ftr" sz="quarter" idx="11"/></p:nvPr></p:nvSpPr><p:spPr/><p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang="en-US"/><a:t>Footer</a:t></a:r></a:p></p:txBody></p:sp></p:spTree>"#;
+    let slide = "ppt/slides/slide2.xml";
+    let bytes = patched(&styled(), slide, "</p:spTree>", footer);
+    let bytes = patched(
+        &bytes,
+        slide,
+        r#"<a:rPr lang="en-US" dirty="0">"#,
+        r#"<a:rPr lang="en-US" dirty="0" baseline="30000">"#,
+    );
+    let bytes = patched(
+        &bytes,
+        slide,
+        r#"<a:pPr lvl="0"/>"#,
+        r#"<a:pPr lvl="0"><a:buAutoNum type="arabicParenR"/></a:pPr>"#,
+    );
+    let session = Session::open(&bytes);
+    let pages = drawn(&session);
+    let page = Document::parse(&pages[1]).unwrap();
+
+    // Not the master's body style.
+    let footer = &styles_of(shape(&page, "slide:257/shape:12"), "Footer")[0];
+    assert_eq!(footer["font-size"], "10px");
+    assert_eq!(footer["color"], "#00b050");
+
+    let body = shape(&page, "slide:257/shape:2");
+    // Two thirds of 24, raised by 30% of 24.
+    let raised = &styles_of(body, "Second point")[0];
+    assert_eq!(raised["font-size"], "16px");
+    assert_eq!(raised["vertical-align"], "7.2px");
+
+    // A number takes its first run's bold.
+    assert_eq!(bullets(body)[0].as_deref(), Some("1)"));
+    let number = body
+        .descendants()
+        .find(|n| n.attribute("class") == Some("bullet"))
+        .unwrap();
+    assert_eq!(
+        css(number.attribute("style").unwrap())["font-weight"],
+        "bold"
+    );
+}
+
+#[test]
+fn a_slide_or_its_layout_can_rename_the_theme_colours() {
+    let swapped = r#"<p:clrMapOvr><a:overrideClrMapping bg1="dk1" tx1="lt1" bg2="dk2" tx2="lt2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/></p:clrMapOvr>"#;
+    let master = "<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>";
+    let colour = |bytes: &[u8]| {
+        let pages = drawn(&Session::open(bytes));
+        let page = Document::parse(&pages[1]).unwrap();
+        styles_of(shape(&page, "slide:257/shape:2"), "Bold")[0]["color"].clone()
+    };
+    // The master's body style makes it tx1, which the master maps to dk1.
+    assert_eq!(colour(&styled()), "#000000");
+    let on_layout = patched(
+        &styled(),
+        "ppt/slideLayouts/slideLayout2.xml",
+        master,
+        swapped,
+    );
+    assert_eq!(colour(&on_layout), "#ffffff");
+    let on_slide = patched(&styled(), "ppt/slides/slide2.xml", master, swapped);
+    assert_eq!(colour(&on_slide), "#ffffff");
+    // The slide's own mapping is over its layout's.
+    let both = patched(
+        &on_layout,
+        "ppt/slides/slide2.xml",
+        master,
+        &swapped.replace(r#"tx1="lt1""#, r#"tx1="accent1""#),
+    );
+    assert_eq!(colour(&both), "#4472c4");
+}

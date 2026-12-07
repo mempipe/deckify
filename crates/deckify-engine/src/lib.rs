@@ -15,6 +15,7 @@ mod package;
 mod read;
 mod render;
 pub mod state;
+mod style;
 mod validate;
 mod xml;
 

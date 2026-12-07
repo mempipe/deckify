@@ -291,6 +291,10 @@ pub struct Inline {
     /// markup.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub text: String,
+    /// Whose properties the inline takes.
+    #[serde(skip)]
+    #[cfg_attr(feature = "schema", schemars(skip))]
+    pub(crate) basis: crate::state::Basis,
 }
 
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
