@@ -412,3 +412,55 @@ fn a_slide_or_its_layout_can_rename_the_theme_colours() {
     );
     assert_eq!(colour(&both), "#4472c4");
 }
+
+#[test]
+fn numbers_count_on_while_scheme_and_start_stay_the_same() {
+    // A rendered PDF of A to O, without the empty paragraph, showed these
+    // numbers. P to R pin the drawing's own forms; R's scheme is not drawn.
+    let numbered = |text: &str, scheme: &str, start: Option<u32>, level: u32| {
+        let start = start.map_or(String::new(), |n| format!(r#" startAt="{n}""#));
+        format!(
+            r#"<a:p><a:pPr lvl="{level}"><a:buAutoNum type="{scheme}"{start}/></a:pPr><a:r><a:rPr lang="en-US"/><a:t>{text}</a:t></a:r></a:p>"#
+        )
+    };
+    let list = [
+        numbered("A", "arabicPeriod", Some(1), 0),
+        numbered("B", "arabicPeriod", Some(1), 0),
+        numbered("C", "arabicPeriod", Some(5), 0),
+        numbered("D", "arabicPeriod", Some(5), 0),
+        numbered("E", "arabicPeriod", None, 0),
+        r#"<a:p><a:pPr><a:buChar char="&#8226;"/></a:pPr><a:r><a:rPr lang="en-US"/><a:t>F</a:t></a:r></a:p>"#.to_string(),
+        numbered("G", "arabicPeriod", None, 0),
+        numbered("H", "alphaLcParenBoth", Some(27), 0),
+        numbered("I", "romanUcPeriod", Some(9), 1),
+        numbered("J", "romanUcPeriod", Some(9), 1),
+        r#"<a:p><a:pPr lvl="1"><a:buAutoNum type="romanUcPeriod" startAt="9"/></a:pPr><a:endParaRPr lang="en-US"/></a:p>"#.to_string(),
+        numbered("K", "romanUcPeriod", Some(9), 1),
+        numbered("L", "alphaLcParenBoth", Some(27), 0),
+        numbered("M", "romanUcPeriod", Some(9), 1),
+        numbered("N", "arabicPlain", Some(3), 0),
+        numbered("O", "arabicParenBoth", Some(3), 0),
+        numbered("P", "alphaUcParenR", Some(2), 0),
+        numbered("Q", "romanLcParenR", Some(4), 0),
+        numbered("R", "circleNumDbPlain", Some(7), 0),
+    ]
+    .concat();
+    let slide = "ppt/slides/slide2.xml";
+    let body = part_text(&fixture("basic.pptx"), slide);
+    let start = body.find(r#"<a:p><a:pPr lvl="0"/>"#).unwrap();
+    let end = body[start..].find("</p:txBody>").unwrap() + start;
+    let bytes = patched(&fixture("basic.pptx"), slide, &body[start..end], &list);
+    let pages = drawn(&Session::open(&bytes));
+    let page = Document::parse(&pages[1]).unwrap();
+    let shown: Vec<String> = bullets(shape(&page, "slide:257/shape:2"))
+        .into_iter()
+        .map(Option::unwrap_or_default)
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            "1.", "2.", "5.", "6.", "1.", "•", "1.", "(aa)", "IX.", "X.", "", "XI.", "(bb)", "IX.",
+            "3", "(3)", "B)", "iv)", "7."
+        ]
+    );
+}

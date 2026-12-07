@@ -57,9 +57,7 @@ pub fn render(base: &Base, deck: &Deck) -> Vec<String> {
                 h = number(points(height)),
                 id = escape_text(slide.id.as_str()),
             );
-            let layout = (slide.layout.as_ref())
-                .and_then(|id| id.as_str().strip_prefix("layout:")?.parse::<usize>().ok())
-                .and_then(|n| base.layouts.get(n.checked_sub(1)?));
+            let layout = slide.layout_index.map(|i| &base.layouts[i]);
             let master = layout.and_then(|l| base.masters.get(l.master?));
             let context = Context {
                 base,
@@ -300,7 +298,7 @@ impl<'a> Styles<'a> {
                     // A footer, date or slide number takes the presentation's
                     // default, as text outside a placeholder does. No text
                     // was seen to take the master's other style.
-                    "dt" | "ftr" | "sldNum" | "hdr" => Some(&context.base.default_style),
+                    "dt" | "ftr" | "sldNum" => Some(&context.base.default_style),
                     _ => master.map(|m| &m.text_styles.body),
                 }
             }
@@ -438,8 +436,8 @@ impl<'a> Styles<'a> {
 
 fn text(styles: &Styles, body: &TextBody, at: Place, svg: &mut String) {
     let mut html = String::from(r#"<div class="text">"#);
-    // The number each list level is at, with its scheme.
-    let mut numbers: [Option<(String, u32)>; 9] = Default::default();
+    // The scheme, start and number each list level is at.
+    let mut numbers: [Option<(String, u32, u32)>; 9] = Default::default();
     for paragraph in &body.paragraphs {
         let style = styles.paragraph(paragraph);
         let level = style.level.unwrap_or(0).min(8);
@@ -509,10 +507,10 @@ fn text(styles: &Styles, body: &TextBody, at: Place, svg: &mut String) {
                 }
                 Some(Bullet::Number(scheme, start)) => {
                     let n = match &numbers[level] {
-                        Some((last, n)) if last == scheme => n + 1,
+                        Some((last, from, n)) if last == scheme && from == start => n + 1,
                         _ => *start,
                     };
-                    numbers[level] = Some((scheme.clone(), n));
+                    numbers[level] = Some((scheme.clone(), *start, n));
                     Some(numbered(scheme, n))
                 }
                 Some(Bullet::None) | None => {
@@ -613,7 +611,6 @@ fn numbered(scheme: &str, n: u32) -> String {
         "ParenR" => format!("{digits})"),
         "ParenBoth" => format!("({digits})"),
         "Plain" => digits,
-        "Minus" => format!("- {digits} -"),
         _ => format!("{digits}."),
     }
 }
