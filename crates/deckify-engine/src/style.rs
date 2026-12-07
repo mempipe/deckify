@@ -1,5 +1,5 @@
-//! Text formatting as a file states it, and the order PowerPoint looks for
-//! what a run or paragraph leaves unstated. Each property is `None` where
+//! Text formatting as a file states it, and the order in which a run or
+//! paragraph takes what it leaves unstated. Each property is `None` where
 //! the file is silent, so a property stated nowhere stays unset and the
 //! drawing picks its own default.
 
@@ -390,8 +390,8 @@ impl ThemeStyle {
                     };
                     rgb = from_hsl([h, s, l.clamp(0.0, 1.0)]);
                 }
-                // Tint and shade mix in linear light. PowerPoint drew black
-                // tinted to 75% as #898989, not the #404040 of mixing sRGB.
+                // Tint and shade mix in linear light: black tinted to 75% is
+                // #898989, not the #404040 of mixing sRGB values.
                 "shade" => rgb = rgb.map(|c| encode(decode(c) * v)),
                 "tint" => rgb = rgb.map(|c| encode(decode(c) + (1.0 - decode(c)) * (1.0 - v))),
                 "alpha" => alpha = v,
@@ -560,7 +560,7 @@ mod tests {
             theme.resolve(&scheme("tx1", vec![]), &map),
             Some(([0, 0, 0], 1.0))
         );
-        // 25% darker, as PowerPoint's "Darker 25%".
+        // 25% darker.
         assert_eq!(
             theme.resolve(&scheme("accent1", vec![("lumMod", 75000)]), &map),
             Some(([0x2F, 0x55, 0x97], 1.0))
@@ -574,7 +574,7 @@ mod tests {
             Some(([0x66, 0x66, 0x66], 1.0))
         );
         assert_eq!(theme.resolve(&scheme("accent6", vec![]), &map), None);
-        // PowerPoint drew this subtitle colour of python-pptx.pptx as #898989.
+        // The subtitle colour of python-pptx.pptx.
         assert_eq!(
             theme.resolve(&scheme("tx1", vec![("tint", 75000)]), &map),
             Some(([0x89, 0x89, 0x89], 1.0))

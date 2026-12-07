@@ -340,7 +340,7 @@ fn typed_text_takes_the_properties_of_the_text_it_follows() {
 }
 
 #[test]
-fn rules_seen_in_powerpoint_footers_raised_text_and_numbers() {
+fn a_footer_raised_text_and_a_number_follow_their_own_rules() {
     let footer = r#"<p:sp><p:nvSpPr><p:cNvPr id="13" name="Footer"/><p:cNvSpPr/><p:nvPr><p:ph type="ftr" sz="quarter" idx="11"/></p:nvPr></p:nvSpPr><p:spPr/><p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang="en-US"/><a:t>Footer</a:t></a:r></a:p></p:txBody></p:sp></p:spTree>"#;
     let slide = "ppt/slides/slide2.xml";
     let bytes = patched(&styled(), slide, "</p:spTree>", footer);

@@ -29,13 +29,13 @@ const SHOWN_IMAGES: [&str; 6] = [
     "image/bmp",
 ];
 
-/// PowerPoint's single line spacing, as a multiple of the text size.
+/// Single line spacing, as a multiple of the text size.
 const LINE: f64 = 1.2;
 
-/// The text size PowerPoint uses where no style states one, in points.
+/// The text size where no style states one, in points.
 const DEFAULT_SIZE: f64 = 18.0;
 
-/// Text that states no typeface anywhere is drawn by PowerPoint in Arial.
+/// Text that states no typeface anywhere is drawn in Arial.
 const STYLE: &str = "p{margin:0;white-space:pre-wrap;overflow-wrap:break-word}\
 div.text{box-sizing:border-box;width:100%;height:100%;padding:3.6px 7.2px;font-size:18px;line-height:1.2;font-family:Arial,sans-serif}\
 span.bullet{display:inline-block;text-indent:0;white-space:pre}\
@@ -297,10 +297,9 @@ impl<'a> Styles<'a> {
                     .map_or(placeholder.kind.as_str(), |p| p.kind.as_str());
                 match kind {
                     "title" | "ctrTitle" => master.map(|m| &m.text_styles.title),
-                    // PowerPoint gives a footer, date or slide number the
-                    // presentation's default, as it does text outside a
-                    // placeholder. No text was seen to take the master's
-                    // other style.
+                    // A footer, date or slide number takes the presentation's
+                    // default, as text outside a placeholder does. No text
+                    // was seen to take the master's other style.
                     "dt" | "ftr" | "sldNum" | "hdr" => Some(&context.base.default_style),
                     _ => master.map(|m| &m.text_styles.body),
                 }
@@ -385,8 +384,8 @@ impl<'a> Styles<'a> {
     /// A run's CSS declarations.
     fn css(&self, run: &RunStyle) -> String {
         let size = run.size.unwrap_or(DEFAULT_SIZE);
-        // PowerPoint draws raised or lowered text at two thirds of its size,
-        // moved by its baseline's fraction of the full size.
+        // Raised or lowered text is drawn at two thirds of its size, moved
+        // by its baseline's fraction of the full size.
         let raised = run.baseline.filter(|b| *b != 0.0);
         let shown = match raised {
             Some(_) => size * 2.0 / 3.0,
@@ -403,7 +402,7 @@ impl<'a> Styles<'a> {
         if run.italic == Some(true) {
             out.push_str(";font-style:italic");
         }
-        // PowerPoint draws a hyperlink in the theme's link colour, underlined.
+        // A hyperlink is drawn in the theme's link colour, underlined.
         let underline = run.underline == Some(true) || run.link;
         let decoration = match (underline, run.strike == Some(true)) {
             (true, true) => Some("underline line-through"),
@@ -500,8 +499,8 @@ fn text(styles: &Styles, body: &TextBody, at: Place, svg: &mut String) {
         for deeper in &mut numbers[level + 1..] {
             *deeper = None;
         }
-        // PowerPoint shows no bullet on an empty paragraph, and an empty
-        // paragraph does not break a numbered list.
+        // An empty paragraph shows no bullet, and does not break a numbered
+        // list.
         if !paragraph.text.is_empty() {
             let shown = match &style.bullet {
                 Some(Bullet::Char(c)) => {
@@ -619,7 +618,7 @@ fn numbered(scheme: &str, n: u32) -> String {
     }
 }
 
-/// a to z, then aa to zz, as PowerPoint counts past z.
+/// a to z, then aa to zz.
 fn alpha(n: u32) -> String {
     let n = n.max(1) - 1;
     let letter = char::from(b'a' + (n % 26) as u8);
