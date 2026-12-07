@@ -66,6 +66,7 @@ pub fn read(base: &Base, state: &State) -> Result<Deck, Corrupt> {
             layout: slide.layout.map(layout_id),
             position: position.unwrap_or_else(|| Position::source(i)),
             source: Some(i),
+            layout_index: slide.layout,
             id,
         });
     }
@@ -87,6 +88,7 @@ pub fn read(base: &Base, state: &State) -> Result<Deck, Corrupt> {
             layout: Some(layout_id(index)),
             position: (state.positions.get(id.as_str()).cloned()).unwrap_or_else(Position::last),
             source: None,
+            layout_index: Some(index),
             id,
         });
     }

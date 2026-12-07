@@ -122,6 +122,10 @@ pub struct Slide {
     #[serde(skip)]
     #[cfg_attr(feature = "schema", schemars(skip))]
     pub(crate) source: Option<usize>,
+    /// The index of the slide's layout among the base's layouts.
+    #[serde(skip)]
+    #[cfg_attr(feature = "schema", schemars(skip))]
+    pub(crate) layout_index: Option<usize>,
 }
 
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
