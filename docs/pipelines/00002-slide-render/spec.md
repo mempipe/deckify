@@ -4,7 +4,7 @@
 
 These are not the builder's to change.
 
-- 2026-12-07, first step: draw a wireframe of each slide from what the engine already reads, through the command line, so it can be compared with PowerPoint and the gap found.
+- 2026-12-07, first step: draw a wireframe of each slide from what the engine already reads, through the command line, so it can be looked at beside a rendering of the same deck and what it leaves out found.
 - 2026-12-07, text: the browser lays out the text. The engine does not measure fonts or break lines.
 - 2026-12-07, approval: the operator asked for the build to start, which approved the intent.
 - 2026-12-07, decisions: the operator approved D1 to D4.
@@ -34,7 +34,7 @@ These are not the builder's to change.
 | A group | Its shapes, placed through its child space (D3) |
 | A shape with no frame, and opaque markup | Nothing |
 
-- **The insets are PowerPoint's default text insets,** 0.1 and 0.05 inches. 18 px is a stand-in, since the engine reads no text size.
+- **The insets are the default insets of `a:bodyPr`,** 0.1 and 0.05 inches. 18 px is a stand-in, since the engine reads no text size.
 - **Nothing from the layout or the master is drawn,** apart from a placeholder's inherited frame, which the inspection already reports. Drawing their shapes needs the rules for which ones a slide shows, which is the next step's work.
 - **Rotation and flips are not read,** so a rotated shape is drawn unrotated.
 
@@ -46,7 +46,7 @@ A group's shapes are placed in the group's child space, which the inspection alr
 - A group that states no child space is drawn as if its child space were its frame.
 - A child space with no width or height keeps the scale of the space around it, since nothing can be placed in it.
 
-## Comparing with PowerPoint
+## Comparing drawings
 
 ### D4 — PowerPoint's images come from a PDF it saves
 
@@ -57,9 +57,9 @@ A group's shapes are placed in the group's child space, which the inspection alr
 - **`out` is a word in PowerPoint's AppleScript dictionary.** A script variable named `out` is read as PowerPoint's constant inside a `tell` block, and a save to it fails or writes nothing. The script names its variables `source` and `target`.
 - **A deck fails** when PowerPoint does not save it, or when the PDF has a different number of pages than the deck has slides. PowerPoint leaves hidden slides out of a PDF. A deck with no slides is skipped.
 
-**Result on 2026-12-07:** the 24 fixtures with slides, 102 slides, all saved by PowerPoint with as many pages as the engine has slides. On a second run over every fixture, PowerPoint did not answer the save of `opc-CU019-Chart-Embedded-Xlsx-41.pptx` within the time limit; run alone straight after, it saved in two seconds. Why is not known. The script restarts PowerPoint after such a failure and goes on. In the ten decks looked at, every outline starts where PowerPoint draws its shape. The gap is in how things look, below.
+**Result on 2026-12-07:** the 24 fixtures with slides, 102 slides, all saved by PowerPoint with as many pages as the engine has slides. On a second run over every fixture, PowerPoint did not answer the save of `opc-CU019-Chart-Embedded-Xlsx-41.pptx` within the time limit; run alone straight after, it saved in two seconds. Why is not known. The script restarts PowerPoint after such a failure and goes on. In the ten decks looked at, every outline starts where the rendered PDF shows its shape. What is left out is how things look, below.
 
-### The gap, most visible first
+### What the wireframe leaves out, most visible first
 
 Counted over the 111 slide parts of the 25 fixtures, by what each slide states itself. What a slide takes from its layout and master is not in the counts, and it adds to the first two rows: every title and body placeholder takes its size, font, colour and bullets from there.
 
@@ -69,7 +69,7 @@ Counted over the 111 slide parts of the 25 fixtures, by what each slide states i
 | Paragraph alignment, bullets, numbering, spacing | 55 aligned, 11 with bullets | 14 | Centred titles are drawn left; bullets are missing |
 | Shape fill and outline, and theme style references | 44 filled, 41 outlined, 18 by style | 14 | Coloured boxes, banners and table headers are blank outlines |
 | Shape geometry other than a rectangle, and lines | 21 preset, 2 custom | 11 | Rounded boxes, circles, clouds and arrows are rectangles; a connector with no height or width is invisible |
-| Text autofit and vertical anchoring | 47 autofit, 19 anchored | 11 | Text that PowerPoint shrinks to fit overflows; middle-anchored text sits at the top |
+| Text autofit and vertical anchoring | 47 autofit, 19 anchored | 11 | Text that the file asks to shrink to fit overflows; middle-anchored text sits at the top |
 | Table styles, column widths and merged cells | 21 with tables, 9 with merged cells | 8 | Tables have no fills; the browser sizes the columns; merged cells shift a row |
 | Effects: shadow, glow, 3-D | 20 | 6 | Missing |
 | Rotation and flips | 15 | 9 | Rotated text and shapes are drawn upright |

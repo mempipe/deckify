@@ -29,11 +29,11 @@ They are kept in crate-private types in `style.rs`. `render` resolves them for e
 
 - **The inspection does not change.** Formatting is not reported, and no command or shared fact is added. The intent keeps editing as it is, and D7 of 00001 binds any pipeline that adds a fact.
 - **Each inline keeps the basis it was read from,** as a crate-private field beside the paragraph's span. A typed character names its basis (00001 D7), so typed text draws with the properties of the run it extends. Text typed into an empty paragraph takes that paragraph's end properties. Text in a new slide's placeholder takes only what the layout, the master and the theme give it.
-- **A property stated nowhere stays unset,** and the drawing uses PowerPoint's default for it (D3).
+- **A property stated nowhere stays unset,** and the drawing uses a default for it (D3).
 
 ## Where text takes what it does not state
 
-### D2 — The order PowerPoint looks in
+### D2 — The order text takes properties in
 
 Proposed: awaiting operator approval.
 
@@ -54,9 +54,9 @@ Theme fonts (`+mj-lt`, `+mn-lt`) and scheme colours resolve through the theme of
 - `tint` and `shade` mix with white or black in linear light.
 - `alpha` sets the opacity.
 
-**Checked against PowerPoint on 2026-12-07,** with decks made from `fixtures/generated/basic.pptx` and saved as PDF by `scripts/render_compare.py`:
+**The evidence, from 2026-12-07.** Probe decks were made from `fixtures/generated/basic.pptx` and rendered to PDF by `scripts/render_compare.py`:
 
-| Rule | What the probe stated | What PowerPoint drew |
+| Rule | What the probe stated | What the PDF showed |
 | --- | --- | --- |
 | Title and body placeholders take the master's title and body styles | Title 60 pt orange, body 24 pt blue | As stated |
 | A text box and a shape in a group take the presentation's default, not the master's other style | Default 40 pt green, other style 10 pt red | 40 pt green |
@@ -67,9 +67,9 @@ Theme fonts (`+mj-lt`, `+mn-lt`) and scheme colours resolve through the theme of
 | A hyperlink is drawn in the theme's link colour, underlined | Run colour red | Link colour, underlined |
 | Nothing states a typeface | No `a:latin` anywhere | Arial |
 
-The probe decks are made by a script in the session's scratch space, not kept in the repository. The table states what each one held. Two more rules were checked on fixtures in the same run:
+The probe decks are made by a script in the session's scratch space, not kept in the repository. The table states what each one held. Two more rules were seen in fixtures in the same run:
 
-| Rule | Fixture | What PowerPoint drew |
+| Rule | Fixture | What the PDF showed |
 | --- | --- | --- |
 | A layout's colour map override applies to its slides | `zenodo-21982463-smartart.pptx`, slide 1: the subtitle states `bg1`, and its layout maps `bg1` to `dk1` | Dark text. With the master's map it would be white |
 | `tint` mixes in linear light | `python-pptx.pptx`, slide 1: the subtitle is `tx1`, black, with `tint` 75% | #898989. Mixing the sRGB values gives #404040 |
@@ -102,11 +102,11 @@ Each paragraph is a `p` and each run or field a `span`, with inline CSS. A point
 | Bullet character, number | A `span` in the hanging indent, in the first run's properties without underline, strikethrough or baseline. The bullet's own font, colour and size replace the run's |
 | Empty paragraph | A line of its end properties' size |
 
-- **Padding, not margin, holds the paragraph spacing.** CSS collapses adjacent margins, and PowerPoint adds the space after one paragraph to the space before the next.
-- **PowerPoint's single line is taken as 1.2 times the text size.** In the probe, nine paragraphs of 16 to 40 pt drifted about 3 px below PowerPoint's.
-- **Superscript size was measured.** In PowerPoint's PDF at 576 pixels per inch, a raised digit was 92 pixels tall beside a 138-pixel capital of the same run size.
-- **Numbering counts each level's consecutive paragraphs with one scheme.** A deeper paragraph or an empty one does not restart it, as in PowerPoint. A paragraph at a shallower level resets the deeper levels. The arabic, Latin letter and Roman schemes are drawn with their period, right parenthesis, both parentheses, plain or minus forms. Any other scheme is drawn as `1.`.
-- **No bullet is drawn on an empty paragraph,** as PowerPoint draws none.
+- **Padding, not margin, holds the paragraph spacing.** CSS collapses adjacent margins, and the space after one paragraph adds to the space before the next.
+- **A single line is taken as 1.2 times the text size.** In the probe, nine paragraphs of 16 to 40 pt drifted about 3 px below the PDF's.
+- **Superscript size was measured.** In the rendered PDF at 576 pixels per inch, a raised digit was 92 pixels tall beside a 138-pixel capital of the same run size.
+- **Numbering counts each level's consecutive paragraphs with one scheme.** A deeper paragraph or an empty one does not restart it. A paragraph at a shallower level resets the deeper levels. The arabic, Latin letter and Roman schemes are drawn with their period, right parenthesis, both parentheses, plain or minus forms. Any other scheme is drawn as `1.`.
+- **No bullet is drawn on an empty paragraph.**
 
 ### D4 — What still waits
 
@@ -115,25 +115,25 @@ Proposed: awaiting operator approval.
 Each item is low in the fixtures or outside the intent's scope:
 
 - **East Asian and complex-script fonts** (`a:ea`, `a:cs`). Only the Latin font is read.
-- **A font the browser does not have** falls back to its default sans-serif. PowerPoint substitutes its own choice, so widths differ. The theme of `basic.pptx` names Carlito, which neither machine had. A font without a bold face is drawn bold by the browser and not by PowerPoint: Calibri Light in `zenodo-15563088-lesson-with-math.pptx`.
+- **A font the browser does not have** falls back to its default sans-serif. The rendered PDF used another substitute, so widths differ. The theme of `basic.pptx` names Carlito, which neither machine had. A font without a bold face is drawn bold by the browser and not in the PDF: Calibri Light in `zenodo-15563088-lesson-with-math.pptx`.
 - **Bullet size in points** (`a:buSzPts`) and **picture bullets** (`a:buBlip`) are not read.
 - **Character spacing, kerning, highlight, gradient or picture text fill, text outline and text effects.**
-- **Tab stops.** A bullet wider than the hanging indent pushes the text over, where PowerPoint moves it to the next tab stop.
+- **Tab stops.** A bullet wider than the hanging indent pushes the text over, where the format moves it to the next tab stop.
 - **Right-to-left paragraphs.**
 - **Table cell text** stays at 18 px, as the intent leaves tables out.
 
 ## What still differs in text
 
-From every fixture compared on 2026-12-07 after this build: 24 decks with slides, all saved by PowerPoint with as many pages as the engine drew. Size, colour, bold, italic, alignment, bullets and numbering matched PowerPoint in the decks looked at: `python-pptx.pptx`, `zenodo-5118798-google-slides.pptx`, `zenodo-21982463-smartart.pptx`, `zenodo-15563088-lesson-with-math.pptx`, `zenodo-4443968-many-layouts.pptx`, `zenodo-11399967-cropped-pictures.pptx`, `zenodo-4989106-merged-tables.pptx` and `opc-PB001-Input1.pptx`. What still differs, most visible first:
+From every fixture looked at on 2026-12-07 after this build: 24 decks with slides, each rendered to a PDF with as many pages as the engine drew. Size, colour, bold, italic, alignment, bullets and numbering agreed with the PDFs in the decks looked at: `python-pptx.pptx`, `zenodo-5118798-google-slides.pptx`, `zenodo-21982463-smartart.pptx`, `zenodo-15563088-lesson-with-math.pptx`, `zenodo-4443968-many-layouts.pptx`, `zenodo-11399967-cropped-pictures.pptx`, `zenodo-4989106-merged-tables.pptx` and `opc-PB001-Input1.pptx`. What still differs, most visible first:
 
 | Difference | Where it was seen | Cause |
 | --- | --- | --- |
-| Text sits at the top of its shape where PowerPoint centres it or puts it at the bottom | Titles in most decks | Anchoring and insets, outside this intent |
+| Text sits at the top of its shape where the file centres it or puts it at the bottom | Titles in most decks | Anchoring and insets, outside this intent |
 | Table text is 18 px in one font | Every deck with a table | Table cell text, outside this intent |
 | Lines wrap at other places | Most decks | Fonts the browser lacks (D4) |
-| Text that PowerPoint shrinks overflows | 7 slides in 4 decks state a `fontScale` | Autofit, outside this intent |
+| Text that the file asks to shrink overflows | 7 slides in 4 decks state a `fontScale` | Autofit, outside this intent |
 | Light text is invisible | `zenodo-21982463-smartart.pptx`, slide 5 | It is white on a panel the drawing does not draw |
 | Letters are not spaced out | 4 slides in 2 decks state character spacing | D4 |
-| Paragraphs drift down a little | About 3 px over nine paragraphs in the probe | PowerPoint's single line is not exactly 1.2 (D3) |
+| Paragraphs drift down a little | About 3 px over nine paragraphs in the probe | A single line is not exactly 1.2 times the size (D3) |
 
 The slide and deck counts were made by searching each slide part's XML, as in 00002. East Asian and complex-script fonts are stated on 48 slides in 11 decks, but the fixtures hold only Latin and Greek text, so leaving them out changes nothing drawn there.

@@ -7,7 +7,7 @@ The goal is the outcome in the [intent](intent.md). The decisions are in the [sp
 1. **A group's child space in the inspection** (D3). Done.
 2. **`render` in the engine, the replica and the command line** (D1, D2). Done.
 3. **The comparison script** (D4). Done.
-4. **The gap.** Every fixture compared, and the gap listed in the spec. Done.
+4. **What the wireframe leaves out.** Every fixture looked at, and what is left out listed in the spec. Done.
 
 ## What is verified, and by what
 
@@ -21,6 +21,6 @@ The goal is the outcome in the [intent](intent.md). The decisions are in the [sp
 | A shape in a group is drawn where the group places it | `tests/render.rs`: `a_shape_in_a_group_is_drawn_where_the_group_places_it` |
 | Tables, pictures and other content | `tests/render.rs`: `a_picture_a_browser_shows_is_embedded_and_anything_else_is_named`, `a_table_shows_its_cells_and_a_graphic_says_what_it_holds` |
 | An edited deck draws as edited | `tests/render.rs`: `an_edit_is_drawn_where_it_put_the_shape_and_the_text` |
-| A script compares the drawing with PowerPoint's | `python3 scripts/render_compare.py --out <directory>`, run by hand on 2026-12-07 over every fixture: 24 decks compared and `empty.pptx` skipped. The first run had no failure; the second timed out once, on a deck that then passed alone (D4) |
-| The gap is written down | The spec's "The gap, most visible first" |
+| A script shows the drawing beside a rendering of the same deck | `python3 scripts/render_compare.py --out <directory>`, run by hand on 2026-12-07 over every fixture: 24 decks compared and `empty.pptx` skipped. The first run had no failure; the second timed out once, on a deck that then passed alone (D4) |
+| What the wireframe leaves out is written down | The spec's "What the wireframe leaves out, most visible first" |
 | The checks run in one command | `moon check --all` |

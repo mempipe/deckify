@@ -6,13 +6,13 @@ status: in-progress
 
 ## Problem
 
-deckify opens, edits and writes decks, but it draws nothing. Nobody can see a slide as the engine reads it, or how far that reading is from what PowerPoint shows.
+deckify opens, edits and writes decks, but it draws nothing. Nobody can see a slide as the engine reads it, or how much of the slide that reading leaves out.
 
 - An agent that edits a deck can only check the result through numbers in the inspection, or by opening the file in PowerPoint.
 - The engine reads where each shape is and what text it holds. It reads nothing about how a shape looks: no fill, outline, geometry, rotation, font, size or colour, and nothing from the theme. Nobody knows how much of a real deck that leaves out.
 - Mempipe's original tab for a deck, which pipeline 00001 names as the first pipeline that draws, will need slides drawn. It needs to know what the engine is missing first.
 
-On 2026-12-07 the operator chose the first step of drawing: a wireframe of each slide from what the engine already reads, made from the command line, with text laid out by the browser. The operator asked for it so the engine's drawing can be compared with PowerPoint's, and the gap between them found. That request is the approval of this intent.
+On 2026-12-07 the operator chose the first step of drawing: a wireframe of each slide from what the engine already reads, made from the command line, with text laid out by the browser. The operator asked for it so the engine's drawing can be looked at beside a rendering of the same deck, and what it leaves out found. That request is the approval of this intent.
 
 ## Proposed outcome
 
@@ -27,22 +27,22 @@ The outcome is true when:
   - A picture in a format a browser displays is shown at its frame.
   - Anything else is a labelled outline that says what it is.
 - **An edited deck draws as edited,** so a moved shape or typed text shows where the edit put it.
-- **A script compares the drawing with PowerPoint's.** For a deck, it makes the engine's SVG and PowerPoint's image of each slide, and writes one page that shows them side by side.
-- **The gap is written down.** The fixtures are compared that way, and what the wireframe misses is listed, most visible first.
+- **A script shows the drawing beside a rendering of the same deck.** For a deck, it makes the engine's SVG and an image of each slide rendered from the file, and writes one page that shows them side by side.
+- **What the wireframe leaves out is written down.** The fixtures are looked at that way, and what the wireframe misses is listed, most visible first.
 - **The checks run in one command:** the tests, the formatting check and the lint.
 
 ## Affected users and systems
 
 - Agents that edit decks, which can look at what they changed.
-- The operator, who decides what to draw next from the gap.
+- The operator, who decides what to draw next from that list.
 - The later pipeline for Mempipe's original tab.
 
 ## Constraints
 
-- **A wireframe only.** No fill, outline style, geometry, rotation, font, text size or colour, theme, or shape inherited from the layout or the master. Those are the next step, chosen from the gap.
+- **A wireframe only.** No fill, outline style, geometry, rotation, font, text size or colour, theme, or shape inherited from the layout or the master. Those are the next step, chosen from that list.
 - **The browser lays out the text.** The engine does not measure fonts or break lines.
 - **Drawing does not change editing.** No command, shared fact, or reading rule changes.
-- **PowerPoint is the reference** for what a slide looks like.
+- **Where the file format leaves how a slide looks open, a rendered deck is the evidence.**
 - **Do not copy implementation code from third-party renderers.** Dependencies must be compatible with this repository's source-available license.
 
 ## Open questions
