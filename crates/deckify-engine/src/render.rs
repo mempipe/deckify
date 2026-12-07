@@ -38,7 +38,7 @@ const DEFAULT_SIZE: f64 = 18.0;
 /// Text that states no typeface anywhere is drawn in Arial.
 const STYLE: &str = "p{margin:0;white-space:pre-wrap;overflow-wrap:break-word}\
 div.text{box-sizing:border-box;width:100%;height:100%;padding:3.6px 7.2px;font-size:18px;line-height:1.2;font-family:Arial,sans-serif}\
-span.bullet{display:inline-block;text-indent:0;white-space:pre}\
+span.bullet{display:inline-block;line-height:0;text-indent:0;white-space:pre}\
 table{width:100%;height:100%;border-collapse:collapse;font-size:18px;line-height:1.2}\
 td{border:0.75px solid #888;padding:3.6px 7.2px;vertical-align:top}";
 
