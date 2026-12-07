@@ -44,7 +44,7 @@ For a paragraph at list level L, nearest first:
 3. The layout placeholder's list style at L, then the master placeholder's. They are found as the frame is found (00001).
 4. The shape's theme font reference. It gives runs a typeface and a colour, and nothing else.
 5. The master's title style, for a title or centre title. The master's body style, for every other placeholder except those in the next item.
-6. The presentation's default style, for text outside a placeholder, and for a date, footer, slide number or header placeholder.
+6. The presentation's default style, for text outside a placeholder, and for a date, footer or slide number placeholder.
 
 A run takes its own `a:rPr` over the result. A level's style takes what it leaves unset from its list's `a:defPPr`.
 
@@ -60,7 +60,7 @@ Theme fonts (`+mj-lt`, `+mn-lt`) and scheme colours resolve through the theme of
 | --- | --- | --- |
 | Title and body placeholders take the master's title and body styles | Title 60 pt orange, body 24 pt blue | As stated |
 | A text box and a shape in a group take the presentation's default, not the master's other style | Default 40 pt green, other style 10 pt red | 40 pt green |
-| A theme font reference is under the presentation's default | Reference colour magenta, minor font | Magenta, in the theme's minor font |
+| A theme font reference is over the presentation's default | Reference colour magenta, minor font | Magenta, in the theme's minor font |
 | A shape's own list style is over its theme font reference | List style blue, reference magenta | Blue |
 | A paragraph's own `a:defRPr` applies to its runs | 40 pt in `a:pPr` | 40 pt |
 | A footer placeholder takes the presentation's default | Default 14 pt green, other style 10 pt red, body 20 pt blue | 14 pt green |
@@ -105,7 +105,7 @@ Each paragraph is a `p` and each run or field a `span`, with inline CSS. A point
 - **Padding, not margin, holds the paragraph spacing.** CSS collapses adjacent margins, and the space after one paragraph adds to the space before the next.
 - **A single line is taken as 1.2 times the text size.** In the probe, nine paragraphs of 16 to 40 pt drifted about 3 px below the PDF's.
 - **Superscript size was measured.** In the rendered PDF at 576 pixels per inch, a raised digit was 92 pixels tall beside a 138-pixel capital of the same run size.
-- **Numbering counts each level's consecutive paragraphs with one scheme.** A deeper paragraph or an empty one does not restart it. A paragraph at a shallower level resets the deeper levels. The arabic, Latin letter and Roman schemes are drawn with their period, right parenthesis, both parentheses, plain or minus forms. Any other scheme is drawn as `1.`.
+- **Numbering counts each level's consecutive paragraphs with one scheme and one start number.** A paragraph with no `startAt` starts at 1. A changed start number starts a new count, as does a character bullet. A deeper paragraph or an empty one does not restart it. A paragraph at a shallower level resets the deeper levels. A rendered PDF of a probe list showed each of these on 2026-12-07, apart from the empty paragraph, which the earlier probe showed. The arabic, Latin letter and Roman schemes are drawn with their period, right parenthesis, both parentheses or plain forms. Any other scheme is drawn as an arabic number with a period.
 - **No bullet is drawn on an empty paragraph.**
 
 ### D4 — What still waits
@@ -124,16 +124,16 @@ Each item is low in the fixtures or outside the intent's scope:
 
 ## What still differs in text
 
-From every fixture looked at on 2026-12-07 after this build: 24 decks with slides, each rendered to a PDF with as many pages as the engine drew. Size, colour, bold, italic, alignment, bullets and numbering agreed with the PDFs in the decks looked at: `python-pptx.pptx`, `zenodo-5118798-google-slides.pptx`, `zenodo-21982463-smartart.pptx`, `zenodo-15563088-lesson-with-math.pptx`, `zenodo-4443968-many-layouts.pptx`, `zenodo-11399967-cropped-pictures.pptx`, `zenodo-4989106-merged-tables.pptx` and `opc-PB001-Input1.pptx`. What still differs, most visible first:
+From every fixture looked at on 2026-12-07 after this build: 24 decks with slides, each rendered to a PDF with as many pages as the engine drew. Size, colour, bold, italic, alignment, bullets and numbering agreed with the PDFs in the decks looked at, apart from the light text in the table below: `python-pptx.pptx`, `zenodo-5118798-google-slides.pptx`, `zenodo-21982463-smartart.pptx`, `zenodo-15563088-lesson-with-math.pptx`, `zenodo-4443968-many-layouts.pptx`, `zenodo-11399967-cropped-pictures.pptx`, `zenodo-4989106-merged-tables.pptx` and `opc-PB001-Input1.pptx`. What still differs, most visible first:
 
 | Difference | Where it was seen | Cause |
 | --- | --- | --- |
 | Text sits at the top of its shape where the file centres it or puts it at the bottom | Titles in most decks | Anchoring and insets, outside this intent |
+| Light text is invisible | 7 slides in 5 decks: `zenodo-15563088-lesson-with-math.pptx` slide 2, `zenodo-19727840-ink.pptx` slides 3, 4 and 6, `zenodo-21982463-smartart.pptx` slide 5, `zenodo-23193177-svg-guide.pptx` slide 1, `zenodo-904801-vertical-text.pptx` slide 1 | It is white on a shape fill or panel the drawing does not draw. Before this build the drawing showed it in black |
 | Table text is 18 px in one font | Every deck with a table | Table cell text, outside this intent |
 | Lines wrap at other places | Most decks | Fonts the browser lacks (D4) |
 | Text that the file asks to shrink overflows | 7 slides in 4 decks state a `fontScale` | Autofit, outside this intent |
-| Light text is invisible | `zenodo-21982463-smartart.pptx`, slide 5 | It is white on a panel the drawing does not draw |
 | Letters are not spaced out | 4 slides in 2 decks state character spacing | D4 |
 | Paragraphs drift down a little | About 3 px over nine paragraphs in the probe | A single line is not exactly 1.2 times the size (D3) |
 
-The slide and deck counts were made by searching each slide part's XML, as in 00002. East Asian and complex-script fonts are stated on 48 slides in 11 decks, but the fixtures hold only Latin and Greek text, so leaving them out changes nothing drawn there.
+The slide and deck counts were made by searching each slide part's XML, as in 00002. The light text was found by searching the drawn SVGs for text whose colour has every channel at E0 or above. East Asian and complex-script fonts are stated on 48 slides in 11 decks, but the fixtures hold only Latin and Greek text, so leaving them out changes nothing drawn there.
