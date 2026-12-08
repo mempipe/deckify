@@ -24,6 +24,8 @@ pub(crate) enum Fill {
     Picture(Option<String>),
     /// The fill of the group the shape is in.
     Group,
+    /// The slide's background.
+    Background,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -182,8 +184,12 @@ pub(crate) fn look(shape: Node, picture: &dyn Fn(&str) -> Option<String>) -> Loo
             color: color_in(el),
         })
     };
+    let fill = match shape.attribute("useBgFill") {
+        Some("1" | "true") => Some(Fill::Background),
+        _ => properties.and_then(|p| fill_in(p, picture)),
+    };
     Look {
-        fill: properties.and_then(|p| fill_in(p, picture)),
+        fill,
         line: (properties.and_then(|p| xml::child(p, A, "ln"))).map(|ln| line(ln, picture)),
         fill_ref: reference("fillRef"),
         line_ref: reference("lnRef"),

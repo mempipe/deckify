@@ -14,7 +14,7 @@ These are not the builder's to change.
 
 The importer reads, beside what it already reads:
 
-- each shape's fill, outline and preset or custom geometry, from its `p:spPr` or `p:grpSpPr`;
+- each shape's fill, outline and preset or custom geometry, from its `p:spPr` or `p:grpSpPr`, and whether it is filled with the slide's background (`useBgFill`, D6);
 - each shape's theme style references, `p:style/a:fillRef` and `a:lnRef`;
 - each slide's, layout's and master's background, `p:cSld/p:bg`, and its `showMasterSp`;
 - each theme's fill, line and background fill lists, from `a:fmtScheme`.
@@ -73,6 +73,15 @@ The probe decks are made by a script in the session's scratch space, not kept in
 | A layout hides the master's shapes | The title layout states `showMasterSp="0"` | The layout's shape and no master shape |
 | A slide hides both | The second slide states `showMasterSp="0"` | Neither |
 | Both show otherwise | A master shape and a layout shape | Both, behind the slide's text |
+
+### D6 — A shape can be filled with the slide's background
+
+A shape that states `useBgFill="1"` is filled with the slide's background, as D3 finds it. That is over its own properties and its theme style reference. A slide whose sources state no background leaves the shape unfilled, on the white page.
+
+- **The evidence is a fixture.** On slide 5 of `zenodo-21982463-smartart.pptx`, a rectangle covering the slide states `useBgFill="1"` and a fill reference in accent 1, which is orange. The PDF shows the slide's white background there.
+- **A background is drawn across the shape's frame, not the slide's.** A gradient or picture background would restart at the shape. No fixture has one under such a shape.
+
+Proposed: awaiting operator approval.
 
 ## Drawing
 

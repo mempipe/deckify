@@ -575,6 +575,27 @@ fn a_shape_takes_its_fill_and_outline_from_itself_or_its_theme_style() {
         "</p:spPr><p:style>",
     );
     assert_eq!(fill_and_line(&no_geometry), []);
+    // A shape filled with the slide's background takes it over its
+    // reference.
+    let background = patched_all(
+        &fixture("basic.pptx"),
+        &[
+            (
+                SLIDE_2,
+                r#"<p:sp><p:nvSpPr><p:cNvPr id="5" name="Rectangle 4"/>"#,
+                r#"<p:sp useBgFill="1"><p:nvSpPr><p:cNvPr id="5" name="Rectangle 4"/>"#,
+            ),
+            (
+                SLIDE_2,
+                "<p:cSld>",
+                r#"<p:cSld><p:bg><p:bgPr><a:solidFill><a:srgbClr val="FFFF00"/></a:solidFill><a:effectLst/></p:bgPr></p:bg>"#,
+            ),
+        ],
+    );
+    assert_eq!(
+        fill_and_line(&background)[0],
+        painted(&[("fill", "#ffff00")])
+    );
 }
 
 #[test]

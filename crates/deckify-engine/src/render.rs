@@ -70,11 +70,24 @@ pub fn render(base: &Base, deck: &Deck) -> Vec<String> {
             let layout = slide.layout_index.map(|i| &base.layouts[i]);
             let master = layout.and_then(|l| base.masters.get(l.master?));
             let theme = master.and_then(|m| base.themes.get(m.theme?));
+            let formats = theme.map(|t| &t.formats);
+            let backdrops = [
+                source.map(|s| &s.backdrop),
+                layout.map(|l| &l.backdrop),
+                master.map(|m| &m.backdrop),
+            ];
+            let background = (backdrops.iter().flatten())
+                .find_map(|b| b.background.as_ref())
+                .and_then(|background| match background {
+                    Background::Fill(fill) => Some(fill.clone()),
+                    Background::Ref(reference) => formats?.fill(reference),
+                });
             let context = Context {
                 base,
                 layout,
                 theme: theme.map(|t| &t.style),
-                formats: theme.map(|t| &t.formats),
+                formats,
+                background,
                 ids: Cell::new(0),
                 // A slide's own colour names are over its layout's, and those
                 // over its master's.
@@ -83,20 +96,14 @@ pub fn render(base: &Base, deck: &Deck) -> Vec<String> {
                     .or_else(|| layout?.color_map.as_ref())
                     .or_else(|| master.map(|m| &m.color_map)),
             };
-            let backdrops = [
-                source.map(|s| &s.backdrop),
-                layout.map(|l| &l.backdrop),
-                master.map(|m| &m.backdrop),
-            ];
-            let background = (backdrops.iter().flatten()).find_map(|b| b.background.as_ref());
             let page = Place {
                 x: 0.0,
                 y: 0.0,
                 width: points(width),
                 height: points(height),
             };
-            if let Some(fill) = background.and_then(|b| context.background(b)) {
-                paint(&context, &fill, page, &mut svg);
+            if let Some(fill) = &context.background {
+                paint(&context, fill, page, &mut svg);
             }
             let shown = |backdrop: Option<&Backdrop>| backdrop.is_none_or(|b| b.show_master);
             if let Some(i) = slide.layout_index.filter(|_| shown(backdrops[0])) {
@@ -131,6 +138,8 @@ struct Context<'a> {
     layout: Option<&'a crate::import::SourceLayout>,
     theme: Option<&'a ThemeStyle>,
     formats: Option<&'a FormatScheme>,
+    /// The slide's background, from the slide, its layout or its master.
+    background: Option<Fill>,
     map: Option<&'a HashMap<String, String>>,
     /// How many gradients the slide has defined.
     ids: Cell<usize>,
@@ -139,13 +148,6 @@ struct Context<'a> {
 impl Context<'_> {
     fn rgba(&self, color: &Color) -> Option<([u8; 3], f64)> {
         resolve(self.theme, self.map, color)
-    }
-
-    fn background(&self, background: &Background) -> Option<Fill> {
-        match background {
-            Background::Fill(fill) => Some(fill.clone()),
-            Background::Ref(reference) => self.formats?.fill(reference),
-        }
     }
 }
 
@@ -274,6 +276,7 @@ fn draw(
     let (fill, line) = look(context, shape, origin);
     let fill = match fill {
         Some(Fill::Group) => layer.group.cloned(),
+        Some(Fill::Background) => context.background.clone(),
         fill => fill,
     };
     if shape.kind == ShapeKind::Group {
@@ -396,7 +399,7 @@ fn look(context: &Context, shape: &Shape, origin: Origin) -> (Option<Fill>, Opti
 /// Fills a rectangle.
 fn paint(context: &Context, fill: &Fill, at: Place, svg: &mut String) {
     let paint = match fill {
-        Fill::None | Fill::Group => return,
+        Fill::None | Fill::Group | Fill::Background => return,
         Fill::Picture(part) => {
             if let Some(part) = part {
                 image(context.base, part, at, svg);
