@@ -5,13 +5,12 @@
 These are not the builder's to change.
 
 - 2026-12-08, approval: the operator approved the intent.
+- 2026-12-08, decisions: the operator approved D1 to D5.
 - 2026-12-08, geometry: the intent asked, "Shapes other than rectangles are drawn as rectangles, on 21 slides in 11 decks. A filled circle or arrow drawn as a filled rectangle covers more of the slide than its outline did. Should shape geometry, including lines and connectors, be part of this pipeline, or wait for its own?" The operator ruled that shape geometry waits for its own pipeline. The intent's constraints say so.
 
 ## Reading
 
 ### D1 — Fills, outlines and backgrounds are read when the deck opens, and only the drawing uses them
-
-Proposed: awaiting operator approval.
 
 The importer reads, beside what it already reads:
 
@@ -28,8 +27,6 @@ They are kept in crate-private types in `fill.rs`. A picture fill keeps the part
 ## Where a shape takes its look
 
 ### D2 — The order a shape takes its fill and outline in
-
-Proposed: awaiting operator approval.
 
 Nearest first:
 
@@ -62,8 +59,6 @@ The probe decks are made by a script in the session's scratch space, not kept in
 
 ### D3 — A slide's background, and the shapes behind it
 
-Proposed: awaiting operator approval.
-
 - **The background is the slide's, else its layout's, else its master's.** A stated fill is drawn as a fill. A reference to the theme's background list (`p:bgRef`) is drawn as D2 draws a fill reference. A slide whose sources state none stays white.
 - **The master's own shapes are drawn first, then the layout's, then the slide's.** The layout's and master's placeholders are not drawn: they show only through the slide's.
 - **`showMasterSp="0"` on a slide hides the layout's and the master's shapes.** On a layout it hides the master's.
@@ -83,8 +78,6 @@ Proposed: awaiting operator approval.
 
 ### D4 — How a fill and an outline are drawn
 
-Proposed: awaiting operator approval.
-
 The fill is a rectangle at the shape's frame, drawn before the shape's picture or text. The outline is drawn after the picture and before the text.
 
 | Fill | Drawn as |
@@ -101,8 +94,6 @@ The fill is a rectangle at the shape's frame, drawn before the shape's picture o
 - **Shapes keep their rectangles** (set by the operator).
 
 ### D5 — What still waits
-
-Proposed: awaiting operator approval.
 
 Each item is low in the fixtures or outside the intent's scope:
 
