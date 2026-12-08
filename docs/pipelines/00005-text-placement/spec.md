@@ -96,16 +96,21 @@ With `wrap="none"`, each line is as long as its text. A line longer than its sha
 
 The reduced boxes lost 0.2 of a 24 pt line, so the reduction applies to the line and not the space before. The box in points kept its 36 pt line and 12 pt before. Subtracting the reduction from a percentage, rather than multiplying it, is assumed: the probe stated only 100%, where the two agree.
 
-### D8 — No space is drawn above a body's first paragraph
+### D8 — No space is drawn above a body's first paragraph or below its last, unless the body asks
+
+Overturns: 00003 D3, for the space before a body's first paragraph and after its last.
 
 Proposed: awaiting operator approval.
 
-A paragraph's space before, `a:spcBef`, is drawn above every paragraph of a body except its first. That refines 00003's paragraph spacing, which drew it above every paragraph.
+A paragraph's space before, `a:spcBef`, is drawn above every paragraph of a body except its first. Its space after, `a:spcAft`, is drawn below every paragraph except its last. 00003 D3 drew both for every paragraph.
 
-- **It holds for every anchor.** The probe's boxes were all top-anchored. Other anchors are assumed to follow.
-- **A body whose first paragraph is empty is not known.** The rule drops that paragraph's space before and keeps the next one's. No probe has looked at it.
+- **A body that states `spcFirstLastPara="1"` keeps both.** It is read with D1's other attributes, from the nearest body that states it.
+- **It holds for every anchor.** With a middle or bottom anchor, the text is placed as if the dropped spacing were not there.
+- **An empty first paragraph is a first paragraph.** Its space before is dropped, and the next paragraph's is kept.
 
-**The evidence, from the probe of D5.** Each of its five bottom boxes states 12 pt before each paragraph. The table gives the first row of dark pixels of each box's first line, in points from the top of the page:
+**The evidence, from 2026-12-09.** Two probe decks were made from `fixtures/generated/basic.pptx` and rendered to PDF by `scripts/render_compare.py`. The engine's drawings were rasterised in headless Chrome at one pixel a point. Each table gives rows of dark pixels, in points from the top of the page.
+
+The first probe is D5's. Each of its five bottom boxes states 12 pt before each paragraph. The first row of each box's first line:
 
 | Box | PDF | Drawn with the space | Drawn without it |
 | --- | --- | --- | --- |
@@ -115,9 +120,26 @@ A paragraph's space before, `a:spcBef`, is drawn above every paragraph of a body
 | Control | 285 | 296 | 284 |
 | Points | 290 | 300 | 288 |
 
-The probe's top boxes state no space before, and their first lines are drawn about 2 pt above the PDF's, as are these without the space. The engine's drawings were rasterised in headless Chrome at one pixel a point.
+The probe's top boxes state no space before, and their first lines are drawn about 2 pt above the PDF's, as are these without the space.
 
-On `zenodo-19727840-ink.pptx` slide 3, text boxes whose list style states 10 pt before were drawn about 11 pt below the PDF's. They now sit at its height. 18 of the 24 fixture decks state a space before for their master's first body level, so most body text moves.
+The second probe held two 18 pt paragraphs in each box, with 24 pt before each or 24 pt after each. The rows its text spans:
+
+| What the box stated | PDF | Drawn with both spaces | Drawn now |
+| --- | --- | --- | --- |
+| Top anchor, space before | 32 to 88 | 30 to 88 (first space already dropped) | 30 to 88 |
+| Top anchor, space before, `spcFirstLastPara="1"` | 56 to 112 | 30 to 88 | 54 to 112 |
+| Middle anchor, space before | 53 to 110 | 52 to 110 | 52 to 110 |
+| Bottom anchor, space before | 75 to 131 | 74 to 132 | 74 to 132 |
+| Top anchor, an empty first paragraph, space before | 78 to 88 | 76 to 88 | 76 to 88 |
+| Bottom anchor, space after | 225 to 281 | 200 to 257 | 224 to 281 |
+| Bottom anchor, space after, `spcFirstLastPara="1"` | 201 to 257 | 200 to 257 | 200 to 257 |
+| Middle anchor, space after | 203 to 259 | 190 to 247 | 202 to 259 |
+
+"Drawn with both spaces" is the engine before this decision, apart from the first row, which was drawn after the space before was first dropped. A box with neither space and a bottom anchor spans 249 to 281 in the PDF and 248 to 281 drawn.
+
+On `zenodo-19727840-ink.pptx` slide 3, text boxes whose list style states 10 pt before were drawn about 11 pt below the PDF's. They now sit within 3 pt of it. On `zenodo-15563088-lesson-with-math.pptx` slide 3, a body opens with two empty paragraphs and the master states 10 pt before. Its first text line starts at 231 in the PDF, 240 drawn before this decision, and 230 now. 18 of the 24 fixture decks state a space before for their master's first body level, so most body text moves.
+
+The probe decks are made by scripts in the session's scratch space, not kept in the repository. The tables state what they held.
 
 ## What waits
 
@@ -138,12 +160,12 @@ Fitting text needs the text's height, so it needs the text measured in its fonts
 
 ## What still differs in text placement
 
-From every fixture looked at on 2026-12-09 after this build: 24 decks with slides, each rendered to a PDF with as many pages as the engine drew. Titles now sit at the top, middle or bottom of their shapes as in the PDFs, inset as there. That includes the titles of `python-pptx.pptx`, `zenodo-5118798-google-slides.pptx` and `zenodo-4443968-many-layouts.pptx`. Body text sat lower than in the PDFs by its first paragraph's space before, until D8. D8 was checked on the probe and on `zenodo-19727840-ink.pptx` slide 3, not on every fixture again. Two rows of the 00003 list are no longer true: text sitting at the top of its shape, and text that states a scale overflowing. What still differs, most visible first:
+From every fixture looked at on 2026-12-09 after this build: 24 decks with slides, each rendered to a PDF with as many pages as the engine drew. Titles now sit at the top, middle or bottom of their shapes as in the PDFs, inset as there. That includes the titles of `python-pptx.pptx`, `zenodo-5118798-google-slides.pptx` and `zenodo-4443968-many-layouts.pptx`. Body text sat lower than in the PDFs by its first paragraph's space before, until D8. D8 was checked on two probes and on two fixture slides, not on every fixture again. Two rows of the 00003 list are no longer true: text sitting at the top of its shape, and text that states a scale overflowing. What still differs, most visible first:
 
 | Difference | Slides | Decks | Cause |
 | --- | --- | --- | --- |
 | Lines wrap at other places | Most decks | | Fonts the browser lacks (00003 D4). Where a line wraps also changes where anchored text sits |
 | An empty last line is drawn at the paragraph's size, not the size its end states | 1 | 1 | `zenodo-19727840-ink.pptx` slide 1: a title ends with two breaks and a 29 pt end, and the line is drawn at the title's 60 pt. The bottom-anchored title sits higher than in the PDF. How a break's line is sized is 00003's |
-| Percentage line spacing other than 100% moves the first line by half as much as in the PDF | 12 decks state it on a master or layout, and 9 slides on themselves | 12 | The PDF puts the whole change above the line's baseline. CSS splits it above and below. In the probe, a 20% reduction on 24 pt text moved the first line up 5 pt in the PDF and 2 pt in the drawing |
+| Percentage line spacing other than 100% moves the first line by half as much as in the PDF | 12 decks: 10 on a master or layout, and 9 slides in 3 decks on themselves | 12 | The PDF puts the whole change above the line's baseline. CSS splits it above and below. In the probe, a 20% reduction on 24 pt text moved the first line up 5 pt in the PDF and 2 pt in the drawing |
 
 The slides were counted by searching each part's XML: for a break followed by a paragraph end that states a size, and for `a:lnSpc` with a percentage other than 100%. 43 slides in 6 decks state `a:normAutofit` without a scale, and none was seen to differ (D7). The other differences 00003 and 00004 list still hold.
