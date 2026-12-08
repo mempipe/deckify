@@ -76,7 +76,7 @@ The probe decks are made by a script in the session's scratch space, not kept in
 
 ### D6 — A shape can be filled with the slide's background
 
-A shape that states `useBgFill="1"` is filled with the slide's background, as D3 finds it. That is over its own properties and its theme style reference. A slide whose sources state no background leaves the shape unfilled, on the white page.
+A shape that states `useBgFill="1"` is filled with the slide's background, as D3 finds it. That is over its theme style reference, as the fixture below shows. It is also taken over a fill the shape's own properties state, but that is assumed: no fixture or probe states both. A slide whose sources state no background leaves the shape unfilled, on the white page.
 
 - **The evidence is a fixture.** On slide 5 of `zenodo-21982463-smartart.pptx`, a rectangle covering the slide states `useBgFill="1"` and a fill reference in accent 1, which is orange. The PDF shows the slide's white background there.
 - **A background is drawn across the shape's frame, not the slide's.** A gradient or picture background would restart at the shape. No fixture has one under such a shape.
