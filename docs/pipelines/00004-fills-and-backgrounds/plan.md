@@ -23,9 +23,9 @@ The goal is the outcome in the [intent](intent.md). The decisions are in the [sp
 | Light text on a fill or panel can be read | The seven slides 00003 listed, looked at on 2026-12-08 beside their PDFs |
 | An edited deck draws as edited | `tests/render.rs`: `a_placeholder_takes_its_layouts_fill_and_so_does_a_new_slides`, which moves a filled placeholder and adds a slide |
 | The fixtures are looked at again, and what differs is listed | `python3 scripts/render_compare.py --out <directory>` on 2026-12-08: 24 decks compared, none failed. The spec's "What still differs" |
-| The checks run in one command | `moon check --all`: 9 tasks passed on 2026-12-08 |
+| The checks run in one command | `moon check --all`: 9 tasks passed on 2026-12-09 |
 
-The four new tests in `tests/render.rs` failed against the engine before this build, which drew no fill, outline or background. Each test's individual rules, such as an outline of no width, were not seen failing on their own, apart from two added later:
+The five new tests in `tests/render.rs` failed against the engine before this build, which drew no fill, outline or background. Each test's individual rules, such as an outline of no width, were not seen failing on their own, apart from two added later:
 
 - `a_shape_can_take_the_slides_background` (D6) failed before its fix. Its rule that a fill the shape states wins was also seen failing on its own, against the earlier rule that put the background first.
 - The hue and saturation test failed with only `lumMod` and `lumOff` applied, as before this build.

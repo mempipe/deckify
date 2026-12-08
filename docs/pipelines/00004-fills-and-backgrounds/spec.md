@@ -111,7 +111,8 @@ The fill is a rectangle at the shape's frame, drawn before the shape's picture o
 | Pattern | One colour: the foreground and background mixed by the share the foreground covers. A `pct` preset gives that share; any other preset is taken as half |
 | Picture | The picture, stretched to the frame |
 
-- **Gradient stops are blended in linear light.** The browser blends sRGB values, so eight stops are added between each pair. In the probe, a red to blue gradient was about #bc00bc halfway in the PDF, where blending sRGB values gives #800080.
+- **Gradient stops are blended in linear light.** The browser blends sRGB values, so eight stops are added between each pair. In the probe, a red to blue gradient was #bd2cbb halfway in the PDF. Linear light gives #bc00bc there, and blending sRGB values gives #800080.
+- **The PDF's gradients are not fully explained.** In a second probe, a red to blue gradient had a green of about 44 all along it, even at its ends. At a quarter of the way it was #ef296a, where linear light gives #e10089. Whether that comes from how the stops are blended or from the PDF's colours is not known. No fixture slide draws a gradient.
 - **A path gradient is a circle, not an ellipse.** Colours sampled across the probe's wide shape fit a circle reaching the corners, not an ellipse reaching the sides.
 - **An outline is centred on the frame's edge.** It is its width, 0.75 pt where none is stated, and nothing at a width of 0. A preset dash is drawn as multiples of the width. A gradient outline is drawn in its first stop's colour, and a pattern outline in its foreground.
 - **Shapes keep their rectangles** (set by the operator).
