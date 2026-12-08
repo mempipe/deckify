@@ -17,7 +17,7 @@ The goal is the outcome in the [intent](intent.md). The decisions are in the [sp
 
 | Outcome | Verified by |
 | --- | --- |
-| Each shape is drawn with its fill and outline, stated or from its theme style reference | `crates/deckify-engine/src/fill.rs` unit tests. `crates/deckify-engine/tests/render.rs`: `a_shape_takes_its_fill_and_outline_from_itself_or_its_theme_style`, `a_gradient_blends_in_linear_light`. `crates/deckify-engine/src/style.rs`: `hue_saturation_and_luminance_change_the_colour_in_hsl`. The probe decks of D2 and D4, by eye and by sampled pixels |
+| Each shape is drawn with its fill and outline, stated or from its theme style reference | `crates/deckify-engine/src/fill.rs` unit tests. `crates/deckify-engine/tests/render.rs`: `a_shape_takes_its_fill_and_outline_from_itself_or_its_theme_style`, `a_gradient_blends_in_linear_light`, `a_shape_can_take_the_slides_background`. `crates/deckify-engine/src/style.rs`: `hue_saturation_and_luminance_change_the_colour_in_hsl`. The probe decks of D2 and D4, by eye and by sampled pixels |
 | Each slide is drawn on its background | `tests/render.rs`: `a_slide_is_drawn_on_its_background_behind_its_layout_and_master_shapes`. The probe decks of D3 |
 | The layout's and master's shapes are drawn behind the slide's, unless hidden | The same test, and the probe decks of D3 |
 | Light text on a fill or panel can be read | The seven slides 00003 listed, looked at on 2026-12-08 beside their PDFs |
@@ -27,5 +27,5 @@ The goal is the outcome in the [intent](intent.md). The decisions are in the [sp
 
 The four new tests in `tests/render.rs` failed against the engine before this build, which drew no fill, outline or background. Each test's individual rules, such as an outline of no width, were not seen failing on their own, apart from two added later:
 
-- The `useBgFill` rule (D6) failed before its fix: the shape took its reference's colour.
+- `a_shape_can_take_the_slides_background` (D6) failed before its fix. Its rule that a fill the shape states wins was also seen failing on its own, against the earlier rule that put the background first.
 - The hue and saturation test failed with only `lumMod` and `lumOff` applied, as before this build.

@@ -184,10 +184,11 @@ pub(crate) fn look(shape: Node, picture: &dyn Fn(&str) -> Option<String>) -> Loo
             color: color_in(el),
         })
     };
-    let fill = match shape.attribute("useBgFill") {
-        Some("1" | "true") => Some(Fill::Background),
-        _ => properties.and_then(|p| fill_in(p, picture)),
-    };
+    // A rendered PDF shows a fill the shape states over the background it
+    // asks for.
+    let fill = (properties.and_then(|p| fill_in(p, picture))).or_else(|| {
+        matches!(shape.attribute("useBgFill"), Some("1" | "true")).then_some(Fill::Background)
+    });
     Look {
         fill,
         line: (properties.and_then(|p| xml::child(p, A, "ln"))).map(|ln| line(ln, picture)),

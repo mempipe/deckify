@@ -575,26 +575,70 @@ fn a_shape_takes_its_fill_and_outline_from_itself_or_its_theme_style() {
         "</p:spPr><p:style>",
     );
     assert_eq!(fill_and_line(&no_geometry), []);
-    // A shape filled with the slide's background takes it over its
-    // reference.
-    let background = patched_all(
-        &fixture("basic.pptx"),
-        &[
-            (
-                SLIDE_2,
-                r#"<p:sp><p:nvSpPr><p:cNvPr id="5" name="Rectangle 4"/>"#,
-                r#"<p:sp useBgFill="1"><p:nvSpPr><p:cNvPr id="5" name="Rectangle 4"/>"#,
-            ),
-            (
-                SLIDE_2,
-                "<p:cSld>",
-                r#"<p:cSld><p:bg><p:bgPr><a:solidFill><a:srgbClr val="FFFF00"/></a:solidFill><a:effectLst/></p:bgPr></p:bg>"#,
-            ),
-        ],
+}
+
+#[test]
+fn a_shape_can_take_the_slides_background() {
+    let session = Session::fixture("basic.pptx");
+    let rectangle = named(&session, 1, "Rectangle 4");
+    let asks = (
+        SLIDE_2,
+        r#"<p:sp><p:nvSpPr><p:cNvPr id="5" name="Rectangle 4"/>"#,
+        r#"<p:sp useBgFill="1"><p:nvSpPr><p:cNvPr id="5" name="Rectangle 4"/>"#,
     );
+    let yellow = (
+        SLIDE_2,
+        "<p:cSld>",
+        r#"<p:cSld><p:bg><p:bgPr><a:solidFill><a:srgbClr val="FFFF00"/></a:solidFill><a:effectLst/></p:bgPr></p:bg>"#,
+    );
+    let red = (
+        SLIDE_2,
+        RECTANGLE,
+        r#"<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></p:spPr><p:style>"#,
+    );
+    let no_background = (
+        "ppt/slideMasters/slideMaster1.xml",
+        r#"<p:bg><p:bgRef idx="1001"><a:schemeClr val="bg1"/></p:bgRef></p:bg>"#,
+        "",
+    );
+    // The window onto the page the shape shows, and the page's paint in it.
+    let shown = |patches: &[(&str, &str, &str)]| {
+        let pages = drawn(&Session::open(&patched_all(
+            &fixture("basic.pptx"),
+            patches,
+        )));
+        let page = Document::parse(&pages[1]).unwrap();
+        let window = shape(&page, &rectangle)
+            .children()
+            .find(|n| n.has_tag_name("svg"))
+            .unwrap();
+        let rect = window.children().find(|n| n.has_tag_name("rect")).unwrap();
+        let attribute = |node: Node, name: &str| node.attribute(name).unwrap().to_string();
+        (
+            attribute(window, "viewBox"),
+            ["x", "y", "width", "height", "fill"].map(|name| attribute(rect, name)),
+        )
+    };
+    // A rendered PDF shows the background lined up with the slide, over
+    // the shape's style reference.
+    let window = "393.7007874015748 393.7007874015748 78.74015748031496 39.37007874015748";
     assert_eq!(
-        fill_and_line(&background)[0],
-        painted(&[("fill", "#ffff00")])
+        shown(&[asks, yellow]),
+        (
+            window.to_string(),
+            ["0", "0", "960", "540", "#ffff00"].map(String::from)
+        )
+    );
+    // A slide with no background shows white.
+    assert_eq!(shown(&[asks, no_background]).1[4], "#ffffff");
+    // A fill the shape states is over the background.
+    let pages = drawn(&Session::open(&patched_all(
+        &fixture("basic.pptx"),
+        &[asks, yellow, red],
+    )));
+    assert_eq!(
+        paint(shape(&Document::parse(&pages[1]).unwrap(), &rectangle))[0],
+        painted(&[("fill", "#ff0000")])
     );
 }
 

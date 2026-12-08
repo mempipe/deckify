@@ -82,8 +82,15 @@ pub fn render(base: &Base, deck: &Deck) -> Vec<String> {
                     Background::Fill(fill) => Some(fill.clone()),
                     Background::Ref(reference) => formats?.fill(reference),
                 });
+            let page = Place {
+                x: 0.0,
+                y: 0.0,
+                width: points(width),
+                height: points(height),
+            };
             let context = Context {
                 base,
+                page,
                 layout,
                 theme: theme.map(|t| &t.style),
                 formats,
@@ -95,12 +102,6 @@ pub fn render(base: &Base, deck: &Deck) -> Vec<String> {
                     .and_then(|i| base.slides[i].color_map.as_ref())
                     .or_else(|| layout?.color_map.as_ref())
                     .or_else(|| master.map(|m| &m.color_map)),
-            };
-            let page = Place {
-                x: 0.0,
-                y: 0.0,
-                width: points(width),
-                height: points(height),
             };
             if let Some(fill) = &context.background {
                 paint(&context, fill, page, &mut svg);
@@ -135,6 +136,8 @@ pub fn render(base: &Base, deck: &Deck) -> Vec<String> {
 /// What a slide takes from its layout, its master and the theme.
 struct Context<'a> {
     base: &'a Base,
+    /// The slide, in points.
+    page: Place,
     layout: Option<&'a crate::import::SourceLayout>,
     theme: Option<&'a ThemeStyle>,
     formats: Option<&'a FormatScheme>,
@@ -274,9 +277,15 @@ fn draw(
     };
     let base = context.base;
     let (fill, line) = look(context, shape, origin);
+    let on_page = fill == Some(Fill::Background);
     let fill = match fill {
         Some(Fill::Group) => layer.group.cloned(),
-        Some(Fill::Background) => context.background.clone(),
+        // A rendered PDF shows white through such a shape on a slide with
+        // no background.
+        Some(Fill::Background) => Some(context.background.clone().unwrap_or(Fill::Solid(Color {
+            base: ColorBase::Rgb([255; 3]),
+            modifiers: Vec::new(),
+        }))),
         fill => fill,
     };
     if shape.kind == ShapeKind::Group {
@@ -309,8 +318,25 @@ fn draw(
         )
         .expect("a string");
     }
-    if let Some(fill) = &fill {
-        paint(context, fill, at, svg);
+    match &fill {
+        // The background is painted over the whole page, seen through the
+        // shape, so a gradient or picture lines up with the slide's.
+        Some(fill) if on_page => {
+            write!(
+                svg,
+                r#"<svg {} viewBox="{} {} {} {}">"#,
+                bounds(at),
+                number(at.x),
+                number(at.y),
+                number(at.width.max(0.0)),
+                number(at.height.max(0.0)),
+            )
+            .expect("a string");
+            paint(context, fill, context.page, svg);
+            svg.push_str("</svg>");
+        }
+        Some(fill) => paint(context, fill, at, svg),
+        None => {}
     }
     match shape.kind {
         ShapeKind::Picture => picture(base, shape, at, svg),

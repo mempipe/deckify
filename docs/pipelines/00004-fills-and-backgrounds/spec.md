@@ -76,10 +76,24 @@ The probe decks are made by a script in the session's scratch space, not kept in
 
 ### D6 — A shape can be filled with the slide's background
 
-A shape that states `useBgFill="1"` is filled with the slide's background, as D3 finds it. That is over its theme style reference, as the fixture below shows. It is also taken over a fill the shape's own properties state, but that is assumed: no fixture or probe states both. A slide whose sources state no background leaves the shape unfilled, on the white page.
+A shape that states `useBgFill="1"` shows the slide's background, as D3 finds it, through its frame:
 
-- **The evidence is a fixture.** On slide 5 of `zenodo-21982463-smartart.pptx`, a rectangle covering the slide states `useBgFill="1"` and a fill reference in accent 1, which is orange. The PDF shows the slide's white background there.
-- **A background is drawn across the shape's frame, not the slide's.** A gradient or picture background would restart at the shape. No fixture has one under such a shape.
+- **A fill the shape states is over the background.** The background is over the shape's theme style reference.
+- **The background lines up with the slide, not the shape.** A gradient runs on across the shape unbroken.
+- **A slide whose sources state no background shows white,** over whatever lies under the shape.
+
+**The evidence, from 2026-12-09.** Two probe decks were made from `fixtures/generated/basic.pptx` and rendered to PDF by `scripts/render_compare.py`, with one fixture:
+
+| Rule | What the deck stated | What the PDF showed |
+| --- | --- | --- |
+| The shape's own fill wins | A yellow slide background; a shape with `useBgFill="1"` and its own red fill | Red |
+| The background wins over the reference | Slide 5 of `zenodo-21982463-smartart.pptx`: a rectangle over the slide with `useBgFill="1"` and a fill reference in accent 1, which is orange | The slide's white background |
+| The background lines up with the slide | A red to blue background, left to right; a shape with `useBgFill="1"` over the right half | One unbroken gradient |
+| No background shows white | No background on the slide, layout or master; a shape with `useBgFill="1"` over a green box | White over the green |
+
+The gradient alone cannot tell a shape that shows the background from one that shows nothing. The white over the green shows that such a shape paints.
+
+The probe decks are made by a script in the session's scratch space, not kept in the repository. The table states what each one held.
 
 Proposed: awaiting operator approval.
 
