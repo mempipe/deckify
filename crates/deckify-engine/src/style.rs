@@ -74,6 +74,66 @@ pub(crate) enum Spacing {
     Lines(f64),
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum Anchor {
+    Top,
+    Middle,
+    Bottom,
+}
+
+/// Where a text body sits in its shape, from its `a:bodyPr`. What it leaves
+/// unset is `None`.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub(crate) struct Placement {
+    pub anchor: Option<Anchor>,
+    /// Left, top, right and bottom, in EMU.
+    pub insets: [Option<i64>; 4],
+    pub wrap: Option<bool>,
+    /// The text's scale and the fraction its percentage line spacing is
+    /// reduced by, as `a:normAutofit` states them. Another autofit states
+    /// no shrinking.
+    pub shrink: Option<[f64; 2]>,
+}
+
+impl Placement {
+    pub fn read(body: Node) -> Placement {
+        let anchor = match body.attribute("anchor") {
+            Some("t") => Some(Anchor::Top),
+            Some("ctr") => Some(Anchor::Middle),
+            Some("b") => Some(Anchor::Bottom),
+            _ => None,
+        };
+        let fraction = |el: Node, name: &str, default: f64| {
+            el.attribute(name)
+                .and_then(|v| v.parse::<f64>().ok())
+                .map_or(default, |v| v / 100_000.0)
+        };
+        let shrink = xml::elements(body).find_map(|el| match el.tag_name().name() {
+            "normAutofit" => Some([
+                fraction(el, "fontScale", 1.0),
+                fraction(el, "lnSpcReduction", 0.0),
+            ]),
+            "noAutofit" | "spAutoFit" => Some([1.0, 0.0]),
+            _ => None,
+        });
+        Placement {
+            anchor,
+            insets: ["lIns", "tIns", "rIns", "bIns"].map(|n| body.attribute(n)?.parse().ok()),
+            wrap: body.attribute("wrap").map(|w| w != "none"),
+            shrink,
+        }
+    }
+
+    pub fn over(&self, under: &Placement) -> Placement {
+        Placement {
+            anchor: self.anchor.or(under.anchor),
+            insets: [0, 1, 2, 3].map(|i| self.insets[i].or(under.insets[i])),
+            wrap: self.wrap.or(under.wrap),
+            shrink: self.shrink.or(under.shrink),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Bullet {
     None,

@@ -14,8 +14,8 @@ use crate::import::{Backdrop, Base, Body, SourceShape};
 use crate::read::{created_placeholders, placeholder_sources};
 use crate::state::Basis;
 use crate::style::{
-    Align, Bullet, Caps, Color, ColorBase, Levels, ParagraphStyle, RunStyle, Spacing, ThemeStyle,
-    decode, encode,
+    Align, Anchor, Bullet, Caps, Color, ColorBase, Levels, ParagraphStyle, Placement, RunStyle,
+    Spacing, ThemeStyle, decode, encode,
 };
 use crate::xml::{escape_attr, escape_text};
 
@@ -40,13 +40,18 @@ const LINE: f64 = 1.2;
 /// The text size where no style states one, in points.
 const DEFAULT_SIZE: f64 = 18.0;
 
+/// The left and right, and the top and bottom, inset of text whose body
+/// states none, in EMU.
+const DEFAULT_INSETS: [i64; 2] = [91440, 45720];
+
 /// The width of an outline that states none, in EMU: three quarters of a
 /// point.
 const DEFAULT_LINE: i64 = 9525;
 
 /// Text that states no typeface anywhere is drawn in Arial.
 const STYLE: &str = "p{margin:0;white-space:pre-wrap;overflow-wrap:break-word}\
-div.text{box-sizing:border-box;width:100%;height:100%;padding:3.6px 7.2px;font-size:18px;line-height:1.2;font-family:Arial,sans-serif}\
+div.text{box-sizing:border-box;width:100%;height:100%;display:flex;flex-direction:column;padding:3.6px 7.2px;font-size:18px;line-height:1.2;font-family:Arial,sans-serif}\
+div.nowrap p{white-space:pre}\
 span.bullet{display:inline-block;line-height:0;text-indent:0;white-space:pre}\
 table{width:100%;height:100%;border-collapse:collapse;font-size:18px;line-height:1.2}\
 td{border:0.75px solid #888;padding:3.6px 7.2px;vertical-align:top}";
@@ -611,6 +616,11 @@ struct Styles<'a> {
     fallback: Option<&'a Levels>,
     theme: Option<&'a ThemeStyle>,
     map: Option<&'a HashMap<String, String>>,
+    /// Where the text sits: the shape's own body properties, then its
+    /// layout placeholder's and its master placeholder's.
+    placement: Placement,
+    /// The scale shrinking text to fit draws it at.
+    scale: f64,
 }
 
 impl<'a> Styles<'a> {
@@ -627,12 +637,14 @@ impl<'a> Styles<'a> {
             }
             _ => [None, None],
         };
-        let lists = [body, on_layout.and_then(|s| s.body.as_ref())]
+        let bodies: Vec<&Body> = [body, on_layout.and_then(|s| s.body.as_ref())]
             .into_iter()
             .chain([on_master.and_then(|s| s.body.as_ref())])
             .flatten()
-            .map(|b| &b.levels)
             .collect();
+        let lists = bodies.iter().map(|b| &b.levels).collect();
+        let placement =
+            (bodies.iter().rev()).fold(Placement::default(), |under, b| b.placement.over(&under));
         let master = context
             .layout
             .and_then(|l| context.base.masters.get(l.master?));
@@ -659,6 +671,8 @@ impl<'a> Styles<'a> {
             fallback,
             theme: context.theme,
             map: context.map,
+            placement,
+            scale: placement.shrink.map_or(1.0, |[scale, _]| scale),
         }
     }
 
@@ -729,7 +743,7 @@ impl<'a> Styles<'a> {
             Some(_) => size * 2.0 / 3.0,
             None => size,
         };
-        let mut out = format!("font-size:{}px", css(shown));
+        let mut out = format!("font-size:{}px", css(shown * self.scale));
         if let Some(face) = run.typeface.as_deref().and_then(|f| self.typeface(f)) {
             let face: String = face.chars().filter(|c| !matches!(c, '"' | '\\')).collect();
             write!(out, ";font-family:\"{face}\",sans-serif").expect("a string");
@@ -757,7 +771,12 @@ impl<'a> Styles<'a> {
             _ => {}
         }
         if let Some(baseline) = raised {
-            write!(out, ";vertical-align:{}px", css(baseline * size)).expect("a string");
+            write!(
+                out,
+                ";vertical-align:{}px",
+                css(baseline * size * self.scale)
+            )
+            .expect("a string");
         }
         let link = Color {
             base: ColorBase::Scheme("hlink".into()),
@@ -775,7 +794,42 @@ impl<'a> Styles<'a> {
 }
 
 fn text(styles: &Styles, body: &TextBody, at: Place, svg: &mut String) {
-    let mut html = String::from(r#"<div class="text">"#);
+    let placement = styles.placement;
+    let reduction = placement.shrink.map_or(0.0, |[_, reduction]| reduction);
+    let nowrap = placement.wrap == Some(false);
+    let mut frame = String::new();
+    if placement.insets.iter().any(Option::is_some) {
+        let inset = |i: usize, default: i64| css(points(placement.insets[i].unwrap_or(default)));
+        write!(
+            frame,
+            "padding:{}px {}px {}px {}px;",
+            inset(1, DEFAULT_INSETS[1]),
+            inset(2, DEFAULT_INSETS[0]),
+            inset(3, DEFAULT_INSETS[1]),
+            inset(0, DEFAULT_INSETS[0]),
+        )
+        .expect("a string");
+    }
+    // Text that overflows a middle anchor spills both ways, and a bottom
+    // anchor upwards, as a flex column's does.
+    match placement.anchor {
+        Some(Anchor::Middle) => frame.push_str("justify-content:center"),
+        Some(Anchor::Bottom) => frame.push_str("justify-content:flex-end"),
+        Some(Anchor::Top) | None => {}
+    }
+    let mut html = format!(
+        r#"<div class="{}""#,
+        if nowrap { "text nowrap" } else { "text" }
+    );
+    if !frame.is_empty() {
+        write!(
+            html,
+            r#" style="{}""#,
+            escape_attr(frame.trim_end_matches(';'))
+        )
+        .expect("a string");
+    }
+    html.push('>');
     // The scheme, start and number each list level is at.
     let mut numbers: [Option<(String, u32, u32)>; 9] = Default::default();
     for paragraph in &body.paragraphs {
@@ -789,7 +843,7 @@ fn text(styles: &Styles, body: &TextBody, at: Place, svg: &mut String) {
             Some(inline) => styles.run(inline.basis, &style),
             None => styles.end(paragraph, &style),
         };
-        let size = lead.size.unwrap_or(DEFAULT_SIZE);
+        let size = lead.size.unwrap_or(DEFAULT_SIZE) * styles.scale;
         let mut css_text = String::new();
         let mut declare = |name: &str, value: String| {
             write!(css_text, "{name}:{value};").expect("a string");
@@ -803,6 +857,13 @@ fn text(styles: &Styles, body: &TextBody, at: Place, svg: &mut String) {
                 Align::Justify => "justify",
             };
             declare("text-align", align.to_string());
+            // A line that does not wrap overflows its shape on the side its
+            // alignment leaves open.
+            match align {
+                "center" if nowrap => declare("align-self", "center".to_string()),
+                "right" if nowrap => declare("align-self", "flex-end".to_string()),
+                _ => {}
+            }
         }
         let margin = points(style.margin_left.unwrap_or(0));
         let indent = points(style.indent.unwrap_or(0));
@@ -822,7 +883,14 @@ fn text(styles: &Styles, body: &TextBody, at: Place, svg: &mut String) {
         if let Some(after) = style.space_after.map(spacing).filter(|s| *s != 0.0) {
             declare("padding-bottom", format!("{}px", css(after)));
         }
-        match style.line {
+        // Shrinking reduces percentage line spacing only, not spacing in
+        // points or the space before.
+        let line = match style.line {
+            Some(Spacing::Lines(lines)) => Some(Spacing::Lines(lines - reduction)),
+            None if reduction > 0.0 => Some(Spacing::Lines(1.0 - reduction)),
+            line => line,
+        };
+        match line {
             Some(Spacing::Lines(lines)) => declare("line-height", css(lines * LINE)),
             Some(Spacing::Points(points)) => declare("line-height", format!("{}px", css(points))),
             None => {}

@@ -12,7 +12,7 @@ use crate::error::OpenError;
 use crate::fill::{self, Background, FormatScheme, Look};
 use crate::package::{Package, REL_SLIDE, REL_SLIDE_LAYOUT, REL_SLIDE_MASTER, REL_THEME};
 use crate::state::{Basis, Item};
-use crate::style::{self, Levels, ParagraphStyle, RunStyle, ThemeStyle};
+use crate::style::{self, Levels, ParagraphStyle, Placement, RunStyle, ThemeStyle};
 use crate::xml::{self, A, P, P14, R};
 
 /// PowerPoint accepts slide IDs from 256 up to, but not including, 2^31.
@@ -190,6 +190,7 @@ pub(crate) struct Body {
     pub levels: Levels,
     /// The font and colour the shape's theme style reference gives.
     pub font: Option<RunStyle>,
+    pub placement: Placement,
 }
 
 pub(crate) enum BodySite {
@@ -716,6 +717,7 @@ impl ShapeReader<'_> {
                 a: Prefix::at(sp, A, "a"),
                 levels: Levels::default(),
                 font: style::font_ref(sp),
+                placement: Placement::default(),
             });
         };
 
@@ -810,6 +812,9 @@ impl ShapeReader<'_> {
                 .map(Levels::read)
                 .unwrap_or_default(),
             font: style::font_ref(sp),
+            placement: (xml::child(body, A, "bodyPr"))
+                .map(Placement::read)
+                .unwrap_or_default(),
         })
     }
 }
