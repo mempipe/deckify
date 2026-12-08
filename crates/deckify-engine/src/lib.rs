@@ -10,6 +10,7 @@ mod command;
 mod deck;
 mod error;
 mod export;
+mod fill;
 mod import;
 mod package;
 mod read;

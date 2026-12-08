@@ -1,16 +1,21 @@
-//! Drawing a deck's slides as SVG wireframes: each shape outlined at its
-//! frame, with its text, its picture, or a label naming what it holds. The
+//! Drawing a deck's slides as SVG: each slide on its background, with its
+//! layout's and master's shapes behind its own. Each shape is drawn with its
+//! fill and outline, and its text, its picture, or a label naming what it
+//! holds. The slide's own shapes are also outlined at their frames. The
 //! browser that shows the SVG lays out the text.
 
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::fmt::Write;
 
 use crate::deck::{Deck, Frame, InlineKind, Paragraph, Rect, Shape, ShapeKind, TextBody};
-use crate::import::{Base, Body, SourceShape};
+use crate::fill::{Background, Fill, FormatScheme, GradientKind, Line};
+use crate::import::{Backdrop, Base, Body, SourceShape};
 use crate::read::{created_placeholders, placeholder_sources};
 use crate::state::Basis;
 use crate::style::{
     Align, Bullet, Caps, Color, ColorBase, Levels, ParagraphStyle, RunStyle, Spacing, ThemeStyle,
+    decode, encode,
 };
 use crate::xml::{escape_attr, escape_text};
 
@@ -35,6 +40,10 @@ const LINE: f64 = 1.2;
 /// The text size where no style states one, in points.
 const DEFAULT_SIZE: f64 = 18.0;
 
+/// The width of an outline that states none, in EMU: three quarters of a
+/// point.
+const DEFAULT_LINE: i64 = 9525;
+
 /// Text that states no typeface anywhere is drawn in Arial.
 const STYLE: &str = "p{margin:0;white-space:pre-wrap;overflow-wrap:break-word}\
 div.text{box-sizing:border-box;width:100%;height:100%;padding:3.6px 7.2px;font-size:18px;line-height:1.2;font-family:Arial,sans-serif}\
@@ -57,14 +66,36 @@ pub fn render(base: &Base, deck: &Deck) -> Vec<String> {
                 h = number(points(height)),
                 id = escape_text(slide.id.as_str()),
             );
+            let source = slide.source.map(|i| &base.slides[i]);
             let layout = slide.layout_index.map(|i| &base.layouts[i]);
             let master = layout.and_then(|l| base.masters.get(l.master?));
+            let theme = master.and_then(|m| base.themes.get(m.theme?));
+            let formats = theme.map(|t| &t.formats);
+            let backdrops = [
+                source.map(|s| &s.backdrop),
+                layout.map(|l| &l.backdrop),
+                master.map(|m| &m.backdrop),
+            ];
+            let background = (backdrops.iter().flatten())
+                .find_map(|b| b.background.as_ref())
+                .and_then(|background| match background {
+                    Background::Fill(fill) => Some(fill.clone()),
+                    Background::Ref(reference) => formats?.fill(reference),
+                });
+            let page = Place {
+                x: 0.0,
+                y: 0.0,
+                width: points(width),
+                height: points(height),
+            };
             let context = Context {
                 base,
+                page,
                 layout,
-                theme: master
-                    .and_then(|m| base.themes.get(m.theme?))
-                    .map(|t| &t.style),
+                theme: theme.map(|t| &t.style),
+                formats,
+                background,
+                ids: Cell::new(0),
                 // A slide's own colour names are over its layout's, and those
                 // over its master's.
                 map: (slide.source)
@@ -72,6 +103,17 @@ pub fn render(base: &Base, deck: &Deck) -> Vec<String> {
                     .or_else(|| layout?.color_map.as_ref())
                     .or_else(|| master.map(|m| &m.color_map)),
             };
+            if let Some(fill) = &context.background {
+                paint(&context, fill, page, &mut svg);
+            }
+            let shown = |backdrop: Option<&Backdrop>| backdrop.is_none_or(|b| b.show_master);
+            if let Some(i) = slide.layout_index.filter(|_| shown(backdrops[0])) {
+                let on_master = (base.layouts[i].master).filter(|_| shown(backdrops[1]));
+                if let Some(m) = on_master {
+                    behind(&context, &deck.masters[m].shapes, &base.masters[m].shapes, &mut svg);
+                }
+                behind(&context, &deck.layouts[i].shapes, &base.layouts[i].shapes, &mut svg);
+            }
             let origins: Vec<Origin> = match (slide.source, layout) {
                 (Some(i), _) => base.slides[i].shapes.iter().map(Origin::Own).collect(),
                 (None, Some(layout)) => created_placeholders(layout).map(Origin::Layout).collect(),
@@ -79,7 +121,11 @@ pub fn render(base: &Base, deck: &Deck) -> Vec<String> {
             };
             for (i, shape) in slide.shapes.iter().enumerate() {
                 let origin = origins.get(i).copied().unwrap_or(Origin::None);
-                draw(&context, shape, origin, &Space::slide(), &mut svg);
+                let layer = Layer {
+                    framed: true,
+                    group: None,
+                };
+                draw(&context, shape, origin, &Space::slide(), layer, &mut svg);
             }
             svg.push_str("</svg>");
             svg
@@ -87,12 +133,35 @@ pub fn render(base: &Base, deck: &Deck) -> Vec<String> {
         .collect()
 }
 
-/// What a slide's text takes from its layout, its master and the theme.
+/// What a slide takes from its layout, its master and the theme.
 struct Context<'a> {
     base: &'a Base,
+    /// The slide, in points.
+    page: Place,
     layout: Option<&'a crate::import::SourceLayout>,
     theme: Option<&'a ThemeStyle>,
+    formats: Option<&'a FormatScheme>,
+    /// The slide's background, from the slide, its layout or its master.
+    background: Option<Fill>,
     map: Option<&'a HashMap<String, String>>,
+    /// How many gradients the slide has defined.
+    ids: Cell<usize>,
+}
+
+impl Context<'_> {
+    fn rgba(&self, color: &Color) -> Option<([u8; 3], f64)> {
+        resolve(self.theme, self.map, color)
+    }
+}
+
+/// How a shape is drawn besides itself.
+#[derive(Clone, Copy)]
+struct Layer<'a> {
+    /// Whether it is outlined at its frame: the slide's own shapes are, and
+    /// the layout's and master's behind them are not.
+    framed: bool,
+    /// The fill of the group it is in.
+    group: Option<&'a Fill>,
 }
 
 /// The source of a shape the deck shows.
@@ -174,30 +243,101 @@ impl Space {
     }
 }
 
-fn draw(context: &Context, shape: &Shape, origin: Origin, space: &Space, svg: &mut String) {
+/// The layout's or master's own shapes. Their placeholders only show
+/// through the slide's.
+fn behind(context: &Context, shapes: &[Shape], sources: &[SourceShape], svg: &mut String) {
+    for (shape, source) in shapes.iter().zip(sources) {
+        if source.placeholder.is_none() {
+            let layer = Layer {
+                framed: false,
+                group: None,
+            };
+            draw(
+                context,
+                shape,
+                Origin::Own(source),
+                &Space::slide(),
+                layer,
+                svg,
+            );
+        }
+    }
+}
+
+fn draw(
+    context: &Context,
+    shape: &Shape,
+    origin: Origin,
+    space: &Space,
+    layer: Layer,
+    svg: &mut String,
+) {
     let Some(frame) = &shape.frame else {
         return;
     };
     let base = context.base;
+    let (fill, line) = look(context, shape, origin);
+    let on_page = fill == Some(Fill::Background);
+    let fill = match fill {
+        Some(Fill::Group) => layer.group.cloned(),
+        // A rendered PDF shows white through such a shape on a slide with
+        // no background.
+        Some(Fill::Background) => Some(context.background.clone().unwrap_or(Fill::Solid(Color {
+            base: ColorBase::Rgb([255; 3]),
+            modifiers: Vec::new(),
+        }))),
+        fill => fill,
+    };
     if shape.kind == ShapeKind::Group {
         let inner = space.within(frame, shape.child_space);
+        let layer = Layer {
+            group: fill.as_ref(),
+            ..layer
+        };
         for (i, child) in shape.children.iter().enumerate() {
             let origin = match origin {
                 Origin::Own(group) => group.children.get(i).map_or(Origin::None, Origin::Own),
                 _ => Origin::None,
             };
-            draw(context, child, origin, &inner, svg);
+            draw(context, child, origin, &inner, layer, svg);
         }
         return;
     }
     let at = space.place(frame);
     write!(
         svg,
-        r##"<g data-shape="{}"><rect {} fill="none" stroke="#4a7fc1" stroke-width="0.75" stroke-dasharray="3 2"/>"##,
-        escape_attr(shape.id.as_str()),
-        bounds(at),
+        r#"<g data-shape="{}">"#,
+        escape_attr(shape.id.as_str())
     )
     .expect("a string");
+    if layer.framed {
+        write!(
+            svg,
+            r##"<rect {} fill="none" stroke="#4a7fc1" stroke-width="0.75" stroke-dasharray="3 2"/>"##,
+            bounds(at),
+        )
+        .expect("a string");
+    }
+    match &fill {
+        // The background is painted over the whole page, seen through the
+        // shape, so a gradient or picture lines up with the slide's.
+        Some(fill) if on_page => {
+            write!(
+                svg,
+                r#"<svg {} viewBox="{} {} {} {}">"#,
+                bounds(at),
+                number(at.x),
+                number(at.y),
+                number(at.width.max(0.0)),
+                number(at.height.max(0.0)),
+            )
+            .expect("a string");
+            paint(context, fill, context.page, svg);
+            svg.push_str("</svg>");
+        }
+        Some(fill) => paint(context, fill, at, svg),
+        None => {}
+    }
     match shape.kind {
         ShapeKind::Picture => picture(base, shape, at, svg),
         ShapeKind::Table => {
@@ -221,6 +361,9 @@ fn draw(context: &Context, shape: &Shape, origin: Origin, space: &Space, svg: &m
         }
         _ => {}
     }
+    if let Some(line) = &line {
+        outline(context, line, at, svg);
+    }
     if let Some(body) = &shape.text {
         let styles = Styles::of(context, origin);
         text(&styles, body, at, svg);
@@ -228,10 +371,216 @@ fn draw(context: &Context, shape: &Shape, origin: Origin, space: &Space, svg: &m
     svg.push_str("</g>");
 }
 
-fn picture(base: &Base, shape: &Shape, at: Place, svg: &mut String) {
-    let Some(part) = &shape.image else {
-        return label(at, "picture", svg);
+/// A shape's fill and outline: what it states, then what its layout and
+/// master placeholders state, then its theme style references.
+fn look(context: &Context, shape: &Shape, origin: Origin) -> (Option<Fill>, Option<Line>) {
+    let (own, placeholder) = match origin {
+        Origin::Own(source) => (Some(source), source.placeholder.as_ref()),
+        Origin::Layout(source) => (None, source.placeholder.as_ref()),
+        Origin::None => (None, None),
     };
+    let inherited = match (context.layout, placeholder) {
+        (Some(layout), Some(placeholder)) => placeholder_sources(context.base, layout, placeholder),
+        _ => [None, None],
+    };
+    let looks: Vec<_> = [own]
+        .into_iter()
+        .chain(inherited)
+        .flatten()
+        .map(|s| &s.look)
+        .collect();
+    let geometry = looks.iter().find_map(|l| l.geometry.as_deref());
+    let drawn = match (shape.kind, geometry) {
+        (ShapeKind::Group, _) => true,
+        // A rendered PDF fills and outlines nothing that states no
+        // geometry, here or on its layout or master.
+        (_, None) => false,
+        // A line or connector waits until geometry is drawn.
+        (ShapeKind::Connector, _) => false,
+        (_, Some(g)) => g != "line" && !g.contains("Connector"),
+    };
+    if !drawn {
+        return (None, None);
+    }
+    let formats = context.formats;
+    let fill = (looks.iter().find_map(|l| l.fill.clone())).or_else(|| {
+        let reference = looks.iter().find_map(|l| l.fill_ref.as_ref())?;
+        formats?.fill(reference)
+    });
+    let stated =
+        (looks.iter().filter_map(|l| l.line.as_ref())).fold(None, |over: Option<Line>, under| {
+            match over {
+                Some(over) => Some(over.over(under)),
+                None => Some(under.clone()),
+            }
+        });
+    let referred = (looks.iter().find_map(|l| l.line_ref.as_ref())).and_then(|r| formats?.line(r));
+    let line = match (stated, referred) {
+        (Some(stated), Some(referred)) => Some(stated.over(&referred)),
+        (stated, referred) => stated.or(referred),
+    };
+    (fill, line)
+}
+
+/// Fills a rectangle.
+fn paint(context: &Context, fill: &Fill, at: Place, svg: &mut String) {
+    let paint = match fill {
+        Fill::None | Fill::Group | Fill::Background => return,
+        Fill::Picture(part) => {
+            if let Some(part) = part {
+                image(context.base, part, at, svg);
+            }
+            return;
+        }
+        Fill::Solid(color) => match context.rgba(color) {
+            Some(rgba) => css_color(rgba),
+            None => return,
+        },
+        Fill::Pattern {
+            foreground,
+            background,
+            share,
+        } => match (context.rgba(foreground), context.rgba(background)) {
+            (Some((fg, alpha)), Some((bg, _))) => {
+                let mix =
+                    |i: usize| (fg[i] as f64 * share + bg[i] as f64 * (1.0 - share)).round() as u8;
+                css_color(([mix(0), mix(1), mix(2)], alpha))
+            }
+            _ => return,
+        },
+        Fill::Gradient(gradient) => {
+            let id = context.ids.get() + 1;
+            context.ids.set(id);
+            let stops: Vec<(f64, ([u8; 3], f64))> = (gradient.stops.iter())
+                .filter_map(|(position, color)| Some((*position, context.rgba(color)?)))
+                .collect();
+            let stops: String = blend(&stops)
+                .into_iter()
+                .map(|(position, (rgb, alpha))| {
+                    format!(
+                        r#"<stop offset="{}" stop-color="{}" stop-opacity="{}"/>"#,
+                        css(position),
+                        css_color((rgb, 1.0)),
+                        css(alpha),
+                    )
+                })
+                .collect();
+            match gradient.kind {
+                GradientKind::Linear(degrees) => {
+                    // The vector runs corner to corner of the box in the
+                    // direction it points, so both ends reach their colours.
+                    let (dy, dx) = degrees.to_radians().sin_cos();
+                    let reach = (dx.abs() + dy.abs()) / 2.0;
+                    write!(
+                        svg,
+                        r#"<linearGradient id="fill-{id}" x1="{}" y1="{}" x2="{}" y2="{}">{stops}</linearGradient>"#,
+                        css(0.5 - dx * reach),
+                        css(0.5 - dy * reach),
+                        css(0.5 + dx * reach),
+                        css(0.5 + dy * reach),
+                    )
+                }
+                // A circle in points from the centre to the farthest
+                // corner, as a rendered PDF draws it.
+                GradientKind::Path([cx, cy]) => {
+                    let (cx, cy) = (at.x + cx * at.width, at.y + cy * at.height);
+                    let (right, bottom) = (at.x + at.width, at.y + at.height);
+                    let r = [(at.x, at.y), (right, at.y), (at.x, bottom), (right, bottom)]
+                        .map(|(x, y)| (x - cx).hypot(y - cy))
+                        .into_iter()
+                        .fold(0.0, f64::max);
+                    write!(
+                        svg,
+                        r#"<radialGradient id="fill-{id}" gradientUnits="userSpaceOnUse" cx="{}" cy="{}" r="{}">{stops}</radialGradient>"#,
+                        number(cx),
+                        number(cy),
+                        number(r),
+                    )
+                }
+            }
+            .expect("a string");
+            format!("url(#fill-{id})")
+        }
+    };
+    write!(svg, r#"<rect {} fill="{paint}"/>"#, bounds(at)).expect("a string");
+}
+
+/// A gradient's stops, with stops between each pair so the browser's sRGB
+/// blend follows a blend in linear light. A rendered PDF blends red and
+/// blue to about #bc00bc halfway, not the #800080 of blending sRGB values.
+fn blend(stops: &[(f64, ([u8; 3], f64))]) -> Vec<(f64, ([u8; 3], f64))> {
+    const STEPS: usize = 8;
+    let mut out = Vec::new();
+    for pair in stops.windows(2) {
+        let [(p0, (c0, a0)), (p1, (c1, a1))] = [pair[0], pair[1]];
+        for step in 0..STEPS {
+            let t = step as f64 / STEPS as f64;
+            let channel = |i: usize| {
+                let [x, y] = [c0[i], c1[i]].map(|c| decode(c as f64 / 255.0));
+                (encode(x + (y - x) * t) * 255.0).round() as u8
+            };
+            let rgb = [channel(0), channel(1), channel(2)];
+            out.push((p0 + (p1 - p0) * t, (rgb, a0 + (a1 - a0) * t)));
+        }
+    }
+    out.extend(stops.last().copied());
+    out
+}
+
+/// Strokes a rectangle's edge, centred on it.
+fn outline(context: &Context, line: &Line, at: Place, svg: &mut String) {
+    let color = match &line.fill {
+        Some(Fill::Solid(color)) => context.rgba(color),
+        Some(Fill::Gradient(gradient)) => gradient.stops.first().and_then(|(_, c)| context.rgba(c)),
+        Some(Fill::Pattern { foreground, .. }) => context.rgba(foreground),
+        _ => None,
+    };
+    let Some(color) = color else {
+        return;
+    };
+    // A rendered PDF draws no outline of no width.
+    let width = points(line.width.unwrap_or(DEFAULT_LINE));
+    if width <= 0.0 {
+        return;
+    }
+    let dashes: &[f64] = match line.dash.as_deref() {
+        Some("sysDash") => &[3.0, 1.0],
+        Some("sysDot") => &[1.0, 1.0],
+        Some("sysDashDot") => &[3.0, 1.0, 1.0, 1.0],
+        Some("sysDashDotDot") => &[3.0, 1.0, 1.0, 1.0, 1.0, 1.0],
+        Some("dot") => &[1.0, 3.0],
+        Some("dash") => &[4.0, 3.0],
+        Some("dashDot") => &[4.0, 3.0, 1.0, 3.0],
+        Some("lgDash") => &[8.0, 3.0],
+        Some("lgDashDot") => &[8.0, 3.0, 1.0, 3.0],
+        Some("lgDashDotDot") => &[8.0, 3.0, 1.0, 3.0, 1.0, 3.0],
+        _ => &[],
+    };
+    let dasharray = match dashes {
+        [] => String::new(),
+        dashes => {
+            let lengths: Vec<String> = dashes.iter().map(|d| number(d * width)).collect();
+            format!(r#" stroke-dasharray="{}""#, lengths.join(" "))
+        }
+    };
+    write!(
+        svg,
+        r#"<rect {} fill="none" stroke="{}" stroke-width="{}"{dasharray}/>"#,
+        bounds(at),
+        css_color(color),
+        number(width),
+    )
+    .expect("a string");
+}
+
+fn picture(base: &Base, shape: &Shape, at: Place, svg: &mut String) {
+    match &shape.image {
+        Some(part) => image(base, part, at, svg),
+        None => label(at, "picture", svg),
+    }
+}
+
+fn image(base: &Base, part: &str, at: Place, svg: &mut String) {
     let kind = base.package.content_type(part).unwrap_or("unknown");
     let bytes = match SHOWN_IMAGES.contains(&kind) {
         true => base.package.read_bytes(part).ok(),
@@ -360,16 +709,7 @@ impl<'a> Styles<'a> {
     }
 
     fn color(&self, color: &Color) -> Option<String> {
-        let empty = HashMap::new();
-        let ([r, g, b], alpha) = match (self.theme, &color.base) {
-            (Some(theme), _) => theme.resolve(color, self.map.unwrap_or(&empty))?,
-            (None, ColorBase::Rgb(_)) => ThemeStyle::default().resolve(color, &empty)?,
-            (None, ColorBase::Scheme(_)) => return None,
-        };
-        Some(match alpha < 1.0 {
-            true => format!("rgba({r},{g},{b},{})", css(alpha)),
-            false => format!("#{r:02x}{g:02x}{b:02x}"),
-        })
+        resolve(self.theme, self.map, color).map(css_color)
     }
 
     fn typeface(&self, face: &str) -> Option<String> {
@@ -685,6 +1025,28 @@ fn bounds(at: Place) -> String {
         number(at.width.max(0.0)),
         number(at.height.max(0.0)),
     )
+}
+
+/// A colour as sRGB and opacity, through the theme and the slide's colour
+/// names.
+fn resolve(
+    theme: Option<&ThemeStyle>,
+    map: Option<&HashMap<String, String>>,
+    color: &Color,
+) -> Option<([u8; 3], f64)> {
+    let empty = HashMap::new();
+    match (theme, &color.base) {
+        (Some(theme), _) => theme.resolve(color, map.unwrap_or(&empty)),
+        (None, ColorBase::Rgb(_)) => ThemeStyle::default().resolve(color, &empty),
+        (None, ColorBase::Scheme(_)) => None,
+    }
+}
+
+fn css_color(([r, g, b], alpha): ([u8; 3], f64)) -> String {
+    match alpha < 1.0 {
+        true => format!("rgba({r},{g},{b},{})", css(alpha)),
+        false => format!("#{r:02x}{g:02x}{b:02x}"),
+    }
 }
 
 fn points(emu: i64) -> f64 {

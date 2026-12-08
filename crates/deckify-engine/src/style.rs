@@ -382,13 +382,23 @@ impl ThemeStyle {
         for (name, value) in &color.modifiers {
             let v = *value as f64 / 100_000.0;
             match name.as_str() {
-                "lumMod" | "lumOff" => {
-                    let [h, s, l] = hsl(rgb);
-                    let l = match name.as_str() {
-                        "lumMod" => l * v,
-                        _ => l + v,
-                    };
-                    rgb = from_hsl([h, s, l.clamp(0.0, 1.0)]);
+                "lum" | "lumMod" | "lumOff" | "sat" | "satMod" | "satOff" | "hue" | "hueMod"
+                | "hueOff" => {
+                    let [mut h, mut s, mut l] = hsl(rgb);
+                    // A hue is in 60000ths of a degree.
+                    let turns = *value as f64 / 60_000.0 / 360.0;
+                    match name.as_str() {
+                        "lum" => l = v,
+                        "lumMod" => l *= v,
+                        "lumOff" => l += v,
+                        "sat" => s = v,
+                        "satMod" => s *= v,
+                        "satOff" => s += v,
+                        "hue" => h = turns,
+                        "hueMod" => h *= v,
+                        _ => h += turns,
+                    }
+                    rgb = from_hsl([h.rem_euclid(1.0), s.clamp(0.0, 1.0), l.clamp(0.0, 1.0)]);
                 }
                 // Tint and shade mix in linear light: black tinted to 75% is
                 // #898989, not the #404040 of mixing sRGB values.
@@ -406,7 +416,7 @@ impl ThemeStyle {
 }
 
 /// An sRGB channel in linear light.
-fn decode(c: f64) -> f64 {
+pub(crate) fn decode(c: f64) -> f64 {
     match c <= 0.04045 {
         true => c / 12.92,
         false => ((c + 0.055) / 1.055).powf(2.4),
@@ -414,7 +424,7 @@ fn decode(c: f64) -> f64 {
 }
 
 /// A linear channel in sRGB.
-fn encode(c: f64) -> f64 {
+pub(crate) fn encode(c: f64) -> f64 {
     match c <= 0.0031308 {
         true => c * 12.92,
         false => 1.055 * c.powf(1.0 / 2.4) - 0.055,
@@ -579,5 +589,27 @@ mod tests {
             theme.resolve(&scheme("tx1", vec![("tint", 75000)]), &map),
             Some(([0x89, 0x89, 0x89], 1.0))
         );
+    }
+
+    #[test]
+    fn hue_saturation_and_luminance_change_the_colour_in_hsl() {
+        let theme = ThemeStyle::default();
+        let changed = |rgb: [u8; 3], modifier: &str, value: i64| {
+            let color = Color {
+                base: ColorBase::Rgb(rgb),
+                modifiers: vec![(modifier.to_string(), value)],
+            };
+            theme.resolve(&color, &HashMap::new()).map(|(rgb, _)| rgb)
+        };
+        let (red, blue) = ([255, 0, 0], [0, 0, 255]);
+        // A hue is in 60000ths of a degree; a modifier in 1000ths of a
+        // percent.
+        assert_eq!(changed(red, "hue", 14_400_000), Some(blue));
+        assert_eq!(changed(red, "hueOff", 7_200_000), Some([0, 255, 0]));
+        assert_eq!(changed(blue, "hueMod", 50_000), Some([0, 255, 0]));
+        assert_eq!(changed(red, "sat", 50_000), Some([0xBF, 0x40, 0x40]));
+        assert_eq!(changed(red, "satOff", -50_000), Some([0xBF, 0x40, 0x40]));
+        assert_eq!(changed(red, "satMod", 0), Some([0x80, 0x80, 0x80]));
+        assert_eq!(changed(red, "lum", 25_000), Some([0x80, 0, 0]));
     }
 }
