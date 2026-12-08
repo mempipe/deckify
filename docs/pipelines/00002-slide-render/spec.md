@@ -8,6 +8,7 @@ These are not the builder's to change.
 - 2026-12-07, text: the browser lays out the text. The engine does not measure fonts or break lines.
 - 2026-12-07, approval: the operator asked for the build to start, which approved the intent.
 - 2026-12-07, decisions: the operator approved D1 to D4.
+- 2026-12-09, done: the operator confirmed the outcome.
 
 ## The drawing
 

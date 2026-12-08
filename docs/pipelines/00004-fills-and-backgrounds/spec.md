@@ -7,6 +7,8 @@ These are not the builder's to change.
 - 2026-12-08, approval: the operator approved the intent.
 - 2026-12-08, decisions: the operator approved D1 to D5.
 - 2026-12-08, geometry: the intent asked, "Shapes other than rectangles are drawn as rectangles, on 21 slides in 11 decks. A filled circle or arrow drawn as a filled rectangle covers more of the slide than its outline did. Should shape geometry, including lines and connectors, be part of this pipeline, or wait for its own?" The operator ruled that shape geometry waits for its own pipeline. The intent's constraints say so.
+- 2026-12-09, decisions: the operator approved D6.
+- 2026-12-09, done: the operator confirmed the outcome.
 
 ## Reading
 
@@ -94,8 +96,6 @@ A shape that states `useBgFill="1"` shows the slide's background, as D3 finds it
 The gradient alone cannot tell a shape that shows the background from one that shows nothing. The white over the green shows that such a shape paints.
 
 The probe decks are made by a script in the session's scratch space, not kept in the repository. The table states what each one held.
-
-Proposed: awaiting operator approval.
 
 ## Drawing
 

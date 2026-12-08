@@ -7,12 +7,12 @@ These are not the builder's to change.
 - 2026-12-07, scope: runs and paragraphs. That means text size, font, bold, italic, underline and colour. It also means alignment, bullets, numbering, indents and spacing, and what text takes from its layout, its master and the theme. A text body's anchoring, insets and autofit wait.
 - 2026-12-07, branch: the build goes on the branch of 00002 and into its pull request.
 - 2026-12-07, approval: the operator chose this as the next step, which approved the intent.
+- 2026-12-09, decisions: the operator approved D1 to D4.
+- 2026-12-09, done: the operator confirmed the outcome.
 
 ## Reading the formatting
 
 ### D1 — Formatting is read when the deck opens, and only the drawing uses it
-
-Proposed: awaiting operator approval.
 
 The importer reads every formatting source once, beside what it already reads:
 
@@ -34,8 +34,6 @@ They are kept in crate-private types in `style.rs`. `render` resolves them for e
 ## Where text takes what it does not state
 
 ### D2 — The order text takes properties in
-
-Proposed: awaiting operator approval.
 
 For a paragraph at list level L, nearest first:
 
@@ -81,8 +79,6 @@ The probe decks are made by a script in the session's scratch space, not kept in
 
 ### D3 — How formatting becomes HTML
 
-Proposed: awaiting operator approval.
-
 Each paragraph is a `p` and each run or field a `span`, with inline CSS. A point is a CSS pixel, as in 00002 D1.
 
 | Formatting | Drawn as |
@@ -109,8 +105,6 @@ Each paragraph is a `p` and each run or field a `span`, with inline CSS. A point
 - **No bullet is drawn on an empty paragraph.**
 
 ### D4 — What still waits
-
-Proposed: awaiting operator approval.
 
 Each item is low in the fixtures or outside the intent's scope:
 
