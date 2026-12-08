@@ -590,4 +590,26 @@ mod tests {
             Some(([0x89, 0x89, 0x89], 1.0))
         );
     }
+
+    #[test]
+    fn hue_saturation_and_luminance_change_the_colour_in_hsl() {
+        let theme = ThemeStyle::default();
+        let changed = |rgb: [u8; 3], modifier: &str, value: i64| {
+            let color = Color {
+                base: ColorBase::Rgb(rgb),
+                modifiers: vec![(modifier.to_string(), value)],
+            };
+            theme.resolve(&color, &HashMap::new()).map(|(rgb, _)| rgb)
+        };
+        let (red, blue) = ([255, 0, 0], [0, 0, 255]);
+        // A hue is in 60000ths of a degree; a modifier in 1000ths of a
+        // percent.
+        assert_eq!(changed(red, "hue", 14_400_000), Some(blue));
+        assert_eq!(changed(red, "hueOff", 7_200_000), Some([0, 255, 0]));
+        assert_eq!(changed(blue, "hueMod", 50_000), Some([0, 255, 0]));
+        assert_eq!(changed(red, "sat", 50_000), Some([0xBF, 0x40, 0x40]));
+        assert_eq!(changed(red, "satOff", -50_000), Some([0xBF, 0x40, 0x40]));
+        assert_eq!(changed(red, "satMod", 0), Some([0x80, 0x80, 0x80]));
+        assert_eq!(changed(red, "lum", 25_000), Some([0x80, 0, 0]));
+    }
 }
