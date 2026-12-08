@@ -96,6 +96,29 @@ With `wrap="none"`, each line is as long as its text. A line longer than its sha
 
 The reduced boxes lost 0.2 of a 24 pt line, so the reduction applies to the line and not the space before. The box in points kept its 36 pt line and 12 pt before. Subtracting the reduction from a percentage, rather than multiplying it, is assumed: the probe stated only 100%, where the two agree.
 
+### D8 — No space is drawn above a body's first paragraph
+
+Proposed: awaiting operator approval.
+
+A paragraph's space before, `a:spcBef`, is drawn above every paragraph of a body except its first. That refines 00003's paragraph spacing, which drew it above every paragraph.
+
+- **It holds for every anchor.** The probe's boxes were all top-anchored. Other anchors are assumed to follow.
+- **A body whose first paragraph is empty is not known.** The rule drops that paragraph's space before and keeps the next one's. No probe has looked at it.
+
+**The evidence, from the probe of D5.** Each of its five bottom boxes states 12 pt before each paragraph. The table gives the first row of dark pixels of each box's first line, in points from the top of the page:
+
+| Box | PDF | Drawn with the space | Drawn without it |
+| --- | --- | --- | --- |
+| Scale and reduce | 280 | 291 | 279 |
+| Scale | 282 | 293 | 281 |
+| Reduce | 280 | 294 | 282 |
+| Control | 285 | 296 | 284 |
+| Points | 290 | 300 | 288 |
+
+The probe's top boxes state no space before, and their first lines are drawn about 2 pt above the PDF's, as are these without the space. The engine's drawings were rasterised in headless Chrome at one pixel a point.
+
+On `zenodo-19727840-ink.pptx` slide 3, text boxes whose list style states 10 pt before were drawn about 11 pt below the PDF's. They now sit at its height. 18 of the 24 fixture decks state a space before for their master's first body level, so most body text moves.
+
 ## What waits
 
 ### D6 — Placement the intent leaves out
@@ -109,18 +132,18 @@ Each item is outside the intent's scope, or is not seen in the fixtures:
 
 ### D7 — The drawing does not shrink text to fit by itself
 
-A body that states `a:normAutofit` with no scale is drawn at full size. On `zenodo-19727840-ink.pptx` slide 2, such a body's text overflows its shape, and the PDF draws it smaller. In the probe, a body whose stated scale let its text fit kept that scale.
+A body that states `a:normAutofit` with no scale is drawn at full size. The file format defines `a:normAutofit` as text shrunk to fit its shape. 43 slides in 6 fixture decks state it without a scale. None was seen drawn smaller in its PDF. On `zenodo-19727840-ink.pptx` slide 2, the text is at its full 28 pt in the PDF and fits its shape. Whether a PDF fits overflowing text again when it is rendered is not known. In the probe, a body whose stated scale let its text fit kept that scale.
 
 Fitting text needs the text's height, so it needs the text measured in its fonts. The drawing leaves layout to the browser and measures nothing. The text overflows instead, as it did before this build. The intent asks for text drawn at the size and spacing it states, and this decision keeps to that.
 
 ## What still differs in text placement
 
-From every fixture looked at on 2026-12-09 after this build: 24 decks with slides, each rendered to a PDF with as many pages as the engine drew. Titles and other text now sit at the top, middle or bottom of their shapes as in the PDFs, inset as there. That includes the titles of `python-pptx.pptx`, `zenodo-5118798-google-slides.pptx` and `zenodo-4443968-many-layouts.pptx`. Two rows of the 00003 list are no longer true: text sitting at the top of its shape, and text that states a scale overflowing. What still differs, most visible first:
+From every fixture looked at on 2026-12-09 after this build: 24 decks with slides, each rendered to a PDF with as many pages as the engine drew. Titles now sit at the top, middle or bottom of their shapes as in the PDFs, inset as there. That includes the titles of `python-pptx.pptx`, `zenodo-5118798-google-slides.pptx` and `zenodo-4443968-many-layouts.pptx`. Body text sat lower than in the PDFs by its first paragraph's space before, until D8. D8 was checked on the probe and on `zenodo-19727840-ink.pptx` slide 3, not on every fixture again. Two rows of the 00003 list are no longer true: text sitting at the top of its shape, and text that states a scale overflowing. What still differs, most visible first:
 
 | Difference | Slides | Decks | Cause |
 | --- | --- | --- | --- |
-| Text that overflows a body asking to shrink is not drawn smaller | Seen on `zenodo-19727840-ink.pptx` slide 2. 43 slides in 6 decks state `a:normAutofit` without a scale; most fit | 6 | D7 |
-| An empty last line is drawn at the paragraph's size, not the size its end states | 1 | 1 | `zenodo-19727840-ink.pptx` slide 1: a title ends with two breaks and a 29 pt end, and the line is drawn at the title's 60 pt. The bottom-anchored title sits higher than in the PDF. How a break's line is sized is 00003's |
 | Lines wrap at other places | Most decks | | Fonts the browser lacks (00003 D4). Where a line wraps also changes where anchored text sits |
+| An empty last line is drawn at the paragraph's size, not the size its end states | 1 | 1 | `zenodo-19727840-ink.pptx` slide 1: a title ends with two breaks and a 29 pt end, and the line is drawn at the title's 60 pt. The bottom-anchored title sits higher than in the PDF. How a break's line is sized is 00003's |
+| Percentage line spacing other than 100% moves the first line by half as much as in the PDF | 12 decks state it on a master or layout, and 9 slides on themselves | 12 | The PDF puts the whole change above the line's baseline. CSS splits it above and below. In the probe, a 20% reduction on 24 pt text moved the first line up 5 pt in the PDF and 2 pt in the drawing |
 
-The slides were counted by searching each slide part's XML: for `a:normAutofit` with no `fontScale`, and for a break followed by a paragraph end that states a size. The other differences 00003 and 00004 list still hold.
+The slides were counted by searching each part's XML: for a break followed by a paragraph end that states a size, and for `a:lnSpc` with a percentage other than 100%. 43 slides in 6 decks state `a:normAutofit` without a scale, and none was seen to differ (D7). The other differences 00003 and 00004 list still hold.
