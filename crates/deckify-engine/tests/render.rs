@@ -465,3 +465,300 @@ fn numbers_count_on_while_scheme_and_start_stay_the_same() {
         ]
     );
 }
+
+/// The parts of `bytes` with each `(part, from, to)` patch made.
+fn patched_all(bytes: &[u8], patches: &[(&str, &str, &str)]) -> Vec<u8> {
+    let mut bytes = bytes.to_vec();
+    for (part, from, to) in patches {
+        bytes = patched(&bytes, part, from, to);
+    }
+    bytes
+}
+
+/// The ID of the slide shape with this name.
+fn named(session: &Session, slide: usize, name: &str) -> String {
+    let deck = session.deck();
+    let shape = deck.slides[slide]
+        .shapes
+        .iter()
+        .find(|s| s.name.as_deref() == Some(name));
+    shape.unwrap_or_else(|| panic!("no {name}")).id.0.clone()
+}
+
+/// The fills and strokes a shape is painted with, without the dashed frame
+/// every slide shape has.
+fn paint(shape: Node) -> Vec<std::collections::BTreeMap<String, String>> {
+    shape
+        .children()
+        .filter(|n| n.has_tag_name("rect") && n.attribute("stroke-dasharray") != Some("3 2"))
+        .map(|n| {
+            (n.attributes())
+                .filter(|a| {
+                    ["fill", "stroke", "stroke-width", "stroke-dasharray"].contains(&a.name())
+                })
+                .map(|a| (a.name().to_string(), a.value().to_string()))
+                .collect()
+        })
+        .collect()
+}
+
+/// Where a shape's first paint is.
+fn paint_at(shape: Node) -> [f64; 2] {
+    let rect = (shape.children())
+        .find(|n| n.has_tag_name("rect") && n.attribute("stroke-dasharray") != Some("3 2"))
+        .unwrap();
+    ["x", "y"].map(|name| rect.attribute(name).unwrap().parse().unwrap())
+}
+
+fn painted(pairs: &[(&str, &str)]) -> std::collections::BTreeMap<String, String> {
+    pairs
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect()
+}
+
+const SLIDE_2: &str = "ppt/slides/slide2.xml";
+const RECTANGLE: &str = r#"<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr><p:style>"#;
+
+#[test]
+fn a_shape_takes_its_fill_and_outline_from_itself_or_its_theme_style() {
+    let session = Session::fixture("basic.pptx");
+    let rectangle = named(&session, 1, "Rectangle 4");
+    let fill_and_line = |bytes: &[u8]| {
+        let pages = drawn(&Session::open(bytes));
+        paint(shape(&Document::parse(&pages[1]).unwrap(), &rectangle))
+    };
+    // The theme's first fill and line, in the reference's colour.
+    assert_eq!(
+        fill_and_line(&fixture("basic.pptx")),
+        [
+            painted(&[("fill", "#4472c4")]),
+            painted(&[
+                ("fill", "none"),
+                ("stroke", "#4472c4"),
+                ("stroke-width", "0.75")
+            ]),
+        ]
+    );
+    // What the shape states is over the reference, one property at a time.
+    let stated = patched(
+        &fixture("basic.pptx"),
+        SLIDE_2,
+        RECTANGLE,
+        r#"<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill><a:ln w="25400"><a:prstDash val="dash"/></a:ln></p:spPr><p:style>"#,
+    );
+    assert_eq!(
+        fill_and_line(&stated),
+        [
+            painted(&[("fill", "#ff0000")]),
+            painted(&[
+                ("fill", "none"),
+                ("stroke", "#4472c4"),
+                ("stroke-width", "2"),
+                ("stroke-dasharray", "8 6"),
+            ]),
+        ]
+    );
+    // A rendered PDF draws no outline of no width.
+    let no_width = patched(
+        &fixture("basic.pptx"),
+        SLIDE_2,
+        RECTANGLE,
+        r#"<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:ln w="0"/></p:spPr><p:style>"#,
+    );
+    assert_eq!(fill_and_line(&no_width), [painted(&[("fill", "#4472c4")])]);
+    // Nor anything for a shape that states no geometry anywhere.
+    let no_geometry = patched(
+        &fixture("basic.pptx"),
+        SLIDE_2,
+        RECTANGLE,
+        "</p:spPr><p:style>",
+    );
+    assert_eq!(fill_and_line(&no_geometry), []);
+}
+
+#[test]
+fn a_slide_is_drawn_on_its_background_behind_its_layout_and_master_shapes() {
+    let box_named = |name: &str, colour: &str| {
+        format!(
+            r#"<p:sp><p:nvSpPr><p:cNvPr id="90" name="{name}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1270000" cy="635000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:schemeClr val="{colour}"/></a:solidFill></p:spPr></p:sp></p:spTree>"#
+        )
+    };
+    let (master_box, layout_box) = (
+        box_named("On master", "tx2"),
+        box_named("On layout", "accent6"),
+    );
+    let background = |colour: &str| {
+        format!(
+            r#"<p:cSld><p:bg><p:bgPr><a:solidFill><a:srgbClr val="{colour}"/></a:solidFill><a:effectLst/></p:bgPr></p:bg>"#
+        )
+    };
+    let (layout_background, slide_background) = (background("00FF00"), background("FFFF00"));
+    let swapped = r#"<p:clrMapOvr><a:overrideClrMapping bg1="lt1" tx1="dk1" bg2="dk2" tx2="lt2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/></p:clrMapOvr>"#;
+    let bytes = patched_all(
+        &fixture("basic.pptx"),
+        &[
+            (
+                "ppt/slideMasters/slideMaster1.xml",
+                "</p:spTree>",
+                &master_box,
+            ),
+            (
+                "ppt/slideLayouts/slideLayout2.xml",
+                "</p:spTree>",
+                &layout_box,
+            ),
+            (
+                "ppt/slideLayouts/slideLayout2.xml",
+                r#"<p:cSld name="Title and Content">"#,
+                &layout_background.replace("<p:cSld>", r#"<p:cSld name="Title and Content">"#),
+            ),
+            (
+                "ppt/slideLayouts/slideLayout1.xml",
+                "<p:sldLayout ",
+                r#"<p:sldLayout showMasterSp="0" "#,
+            ),
+            (SLIDE_2, "<p:sld ", r#"<p:sld showMasterSp="0" "#),
+            ("ppt/slides/slide3.xml", "<p:cSld>", &slide_background),
+            (
+                "ppt/slides/slide3.xml",
+                "<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>",
+                swapped,
+            ),
+        ],
+    );
+    let session = Session::open(&bytes);
+    let pages = drawn(&session);
+    let deck = session.deck();
+    let master_id = &deck.masters[0]
+        .shapes
+        .iter()
+        .find(|s| s.name.as_deref() == Some("On master"))
+        .unwrap()
+        .id
+        .0;
+    let layout_id = &deck.layouts[1]
+        .shapes
+        .iter()
+        .find(|s| s.name.as_deref() == Some("On layout"))
+        .unwrap()
+        .id
+        .0;
+    let on_page = |page: usize| {
+        let page = Document::parse(&pages[page]).unwrap();
+        // The page, then its background.
+        let background = page
+            .root_element()
+            .children()
+            .filter(|n| n.has_tag_name("rect"))
+            .nth(1);
+        let fill_of = |id: &str| {
+            let shape = page
+                .descendants()
+                .find(|n| n.attribute("data-shape") == Some(id))?;
+            paint(shape).first().map(|p| p["fill"].clone())
+        };
+        (
+            background
+                .and_then(|b| b.attribute("fill"))
+                .map(str::to_string),
+            fill_of(master_id),
+            fill_of(layout_id),
+        )
+    };
+    let some = |s: &str| Some(s.to_string());
+    // The first layout hides the master's shapes; the master's background
+    // is its theme's first background fill in bg1.
+    assert_eq!(on_page(0), (some("#ffffff"), None, None));
+    // The second slide hides both.
+    assert_eq!(on_page(1), (some("#00ff00"), None, None));
+    // The third slide's colour names apply to the master's shape too.
+    assert_eq!(
+        on_page(2),
+        (some("#ffff00"), some("#e7e6e6"), some("#70ad47"))
+    );
+}
+
+#[test]
+fn a_placeholder_takes_its_layouts_fill_and_so_does_a_new_slides() {
+    let bytes = patched(
+        &fixture("basic.pptx"),
+        "ppt/slideLayouts/slideLayout2.xml",
+        r#"<p:nvPr><p:ph idx="1"/></p:nvPr></p:nvSpPr><p:spPr></p:spPr>"#,
+        r#"<p:nvPr><p:ph idx="1"/></p:nvPr></p:nvSpPr><p:spPr><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="DDEBF7"/></a:solidFill></p:spPr>"#,
+    );
+    let mut session = Session::open(&bytes);
+    session.apply(&commands(json!([
+        {"type": "add_slide", "layout": "layout:2"},
+        {"type": "move_shape", "shape": "slide:258/shape:2", "x": 1270000, "y": 2540000},
+    ])));
+    let pages = drawn(&session);
+    let deck = session.deck();
+    let page_of = |id: &str| {
+        let slide = (deck.slides.iter()).position(|s| id.starts_with(&format!("{}/", s.id.0)));
+        Document::parse(&pages[slide.unwrap()]).unwrap()
+    };
+    let created = deck.slides.iter().find(|s| s.part.is_none()).unwrap();
+    for id in ["slide:258/shape:2", created.shapes[1].id.as_str()] {
+        let page = page_of(id);
+        assert_eq!(
+            paint(shape(&page, id)),
+            [painted(&[("fill", "#ddebf7")])],
+            "{id}"
+        );
+    }
+    // The moved placeholder is filled where the move put it.
+    let page = page_of("slide:258/shape:2");
+    assert_eq!(paint_at(shape(&page, "slide:258/shape:2")), [100.0, 200.0]);
+}
+
+#[test]
+fn a_gradient_blends_in_linear_light() {
+    let gradient = |fill: &str| {
+        let bytes = patched(
+            &fixture("basic.pptx"),
+            SLIDE_2,
+            RECTANGLE,
+            &format!(
+                r#"<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:gradFill><a:gsLst><a:gs pos="0"><a:srgbClr val="FF0000"/></a:gs><a:gs pos="100000"><a:srgbClr val="0000FF"/></a:gs></a:gsLst>{fill}</a:gradFill></p:spPr><p:style>"#
+            ),
+        );
+        let session = Session::open(&bytes);
+        let pages = drawn(&session);
+        let page = Document::parse(&pages[1]).unwrap();
+        let shape = shape(&page, &named(&session, 1, "Rectangle 4"));
+        let element = shape
+            .children()
+            .find(|n| n.tag_name().name().ends_with("Gradient"))
+            .unwrap();
+        let attributes: Vec<_> = ["x1", "y1", "x2", "y2", "cx", "cy", "r"]
+            .into_iter()
+            .filter_map(|name| Some(format!("{name}={}", element.attribute(name)?)))
+            .collect();
+        let halfway = element
+            .children()
+            .find(|n| n.attribute("offset") == Some("0.5"))
+            .and_then(|n| n.attribute("stop-color"))
+            .unwrap()
+            .to_string();
+        (attributes.join(" "), halfway)
+    };
+    // Left to right; a rendered PDF showed about #bc00bc halfway.
+    assert_eq!(
+        gradient(r#"<a:lin ang="0" scaled="1"/>"#),
+        ("x1=0 y1=0.5 x2=1 y2=0.5".to_string(), "#bc00bc".to_string())
+    );
+    // A circle from the middle of the 1000000 by 500000 EMU shape to its
+    // corners.
+    let (circle, _) = gradient(
+        r#"<a:path path="circle"><a:fillToRect l="50000" t="50000" r="50000" b="50000"/></a:path>"#,
+    );
+    let numbers: Vec<f64> = circle
+        .split(' ')
+        .map(|pair| pair.split_once('=').unwrap().1.parse().unwrap())
+        .collect();
+    let expected = [5500000.0, 5250000.0, 500000f64.hypot(250000.0)].map(|emu| emu / 12700.0);
+    for (number, expected) in numbers.iter().zip(expected) {
+        assert!((number - expected).abs() < 1e-9, "{circle}");
+    }
+}

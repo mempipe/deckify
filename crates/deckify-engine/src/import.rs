@@ -9,6 +9,7 @@ use roxmltree::Node;
 
 use crate::deck::{Rect, ShapeKind, Size};
 use crate::error::OpenError;
+use crate::fill::{self, Background, FormatScheme, Look};
 use crate::package::{Package, REL_SLIDE, REL_SLIDE_LAYOUT, REL_SLIDE_MASTER, REL_THEME};
 use crate::state::{Basis, Item};
 use crate::style::{self, Levels, ParagraphStyle, RunStyle, ThemeStyle};
@@ -85,6 +86,7 @@ pub(crate) struct SourceSlide {
     pub in_custom_show: bool,
     /// The slide's own names for its theme's colours.
     pub color_map: Option<HashMap<String, String>>,
+    pub backdrop: Backdrop,
 }
 
 pub(crate) struct SourceMaster {
@@ -95,6 +97,7 @@ pub(crate) struct SourceMaster {
     pub text_styles: TextStyles,
     /// How the master names its theme's colours.
     pub color_map: HashMap<String, String>,
+    pub backdrop: Backdrop,
 }
 
 /// A master's text styles, from `p:txStyles`.
@@ -112,12 +115,21 @@ pub(crate) struct SourceLayout {
     pub shapes: Vec<SourceShape>,
     /// The layout's own names for its theme's colours.
     pub color_map: Option<HashMap<String, String>>,
+    pub backdrop: Backdrop,
+}
+
+/// What a slide, layout or master shows behind its own shapes.
+pub(crate) struct Backdrop {
+    pub background: Option<Background>,
+    /// Whether the shapes of the layout and master behind it show.
+    pub show_master: bool,
 }
 
 pub(crate) struct SourceTheme {
     pub part: String,
     pub name: Option<String>,
     pub style: ThemeStyle,
+    pub formats: FormatScheme,
 }
 
 pub(crate) struct SourceShape {
@@ -136,6 +148,7 @@ pub(crate) struct SourceShape {
     pub element: Option<String>,
     pub child_space: Option<Rect>,
     pub children: Vec<SourceShape>,
+    pub look: Look,
 }
 
 pub(crate) struct SourcePlaceholder {
@@ -296,7 +309,14 @@ impl Base {
                 None => None,
             };
             let shapes = shape_tree(&base.package, &part, true)?;
-            let color_map = color_map_override(xml::parse(&part.name, &part.text)?.root_element());
+            let (color_map, backdrop) = {
+                let doc = xml::parse(&part.name, &part.text)?;
+                let root = doc.root_element();
+                (
+                    color_map_override(root),
+                    backdrop(&base.package, &part.name, root),
+                )
+            };
             base.slides.push(SourceSlide {
                 id,
                 in_custom_show: custom.contains(rid.as_str()),
@@ -307,6 +327,7 @@ impl Base {
                 shapes,
                 links: Vec::new(),
                 color_map,
+                backdrop,
             });
         }
 
@@ -362,6 +383,7 @@ impl Base {
             color_map: (xml::child(root, P, "clrMap"))
                 .map(style::color_map)
                 .unwrap_or_default(),
+            backdrop: backdrop(&self.package, part, root),
         });
         let list = xml::child(doc.root_element(), P, "sldLayoutIdLst");
         for entry in list.into_iter().flat_map(xml::elements) {
@@ -383,7 +405,7 @@ impl Base {
             return Ok(i);
         }
         let xml_part = read_part(&self.package, part)?;
-        let (name, kind, color_map) = {
+        let (name, kind, color_map, backdrop) = {
             let doc = xml::parse(part, &xml_part.text)?;
             let root = doc.root_element();
             let name = xml::child(root, P, "cSld").and_then(|c| c.attribute("name"));
@@ -391,6 +413,7 @@ impl Base {
                 name.map(str::to_string),
                 root.attribute("type").map(str::to_string),
                 color_map_override(root),
+                backdrop(&self.package, part, root),
             )
         };
         let shapes = shape_tree(&self.package, &xml_part, false)?;
@@ -413,6 +436,7 @@ impl Base {
             master,
             shapes,
             color_map,
+            backdrop,
         });
         if let Some(master) = master {
             self.masters[master].layouts.push(index);
@@ -427,10 +451,14 @@ impl Base {
         let text = self.package.read_text(part)?;
         let doc = xml::parse(part, &text.text)?;
         let name = doc.root_element().attribute("name").map(str::to_string);
+        let formats = fill::format_scheme(doc.root_element(), &|rid| {
+            picture_part(&self.package, part, rid)
+        });
         self.themes.push(SourceTheme {
             part: part.to_string(),
             name,
             style: style::theme(doc.root_element()),
+            formats,
         });
         Ok(self.themes.len() - 1)
     }
@@ -481,6 +509,18 @@ fn read_part(package: &Package, part: &str) -> Result<PartXml, OpenError> {
         text: text.text,
         bom: text.bom,
     })
+}
+
+fn backdrop(package: &Package, part: &str, root: Node) -> Backdrop {
+    Backdrop {
+        background: fill::background(root, &|rid| picture_part(package, part, rid)),
+        show_master: !matches!(root.attribute("showMasterSp"), Some("0" | "false")),
+    }
+}
+
+/// The part a picture's relationship ID names.
+fn picture_part(package: &Package, part: &str, rid: &str) -> Option<String> {
+    package.relationship(part, rid)?.part.clone()
 }
 
 fn color_map_override(root: Node) -> Option<HashMap<String, String>> {
@@ -567,6 +607,7 @@ impl ShapeReader<'_> {
             element: None,
             child_space: None,
             children: Vec::new(),
+            look: Look::default(),
         };
         if kind == ShapeKind::Opaque {
             shape.element = Some(xml::display_name(el));
@@ -626,6 +667,7 @@ impl ShapeReader<'_> {
             }
         };
 
+        shape.look = fill::look(el, &|rid| picture_part(self.package, self.part, rid));
         match kind {
             ShapeKind::Shape => shape.body = self.body(el),
             ShapeKind::Picture => {
