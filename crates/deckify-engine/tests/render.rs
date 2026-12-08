@@ -542,11 +542,12 @@ fn text_sits_where_its_body_places_it() {
                 &format!(r#"<a:bodyPr lIns="914400"/>{}"#, text("Master text")),
             ),
             // The subtitle is centred, does not wrap, and shrinks. Its
-            // second paragraph is aligned right, and both have space before.
+            // second paragraph is aligned right, and both have space before
+            // and after.
             (
                 "ppt/slides/slide1.xml",
                 &format!("<a:bodyPr/>{}</a:t></a:r></a:p>", text("By someone")),
-                r#"<a:bodyPr wrap="none" anchor="ctr"><a:normAutofit fontScale="50000" lnSpcReduction="20000"/></a:bodyPr><a:lstStyle/><a:p><a:pPr algn="ctr"><a:spcBef><a:spcPts val="1200"/></a:spcBef></a:pPr><a:r><a:rPr lang="en-US" sz="2400"/><a:t>By someone</a:t></a:r></a:p><a:p><a:pPr algn="r"><a:spcBef><a:spcPts val="1200"/></a:spcBef></a:pPr><a:r><a:rPr lang="en-US" sz="2400"/><a:t>On the right</a:t></a:r></a:p>"#,
+                r#"<a:bodyPr wrap="none" anchor="ctr"><a:normAutofit fontScale="50000" lnSpcReduction="20000"/></a:bodyPr><a:lstStyle/><a:p><a:pPr algn="ctr"><a:spcBef><a:spcPts val="1200"/></a:spcBef><a:spcAft><a:spcPts val="600"/></a:spcAft></a:pPr><a:r><a:rPr lang="en-US" sz="2400"/><a:t>By someone</a:t></a:r></a:p><a:p><a:pPr algn="r"><a:spcBef><a:spcPts val="1200"/></a:spcBef><a:spcAft><a:spcPts val="600"/></a:spcAft></a:pPr><a:r><a:rPr lang="en-US" sz="2400"/><a:t>On the right</a:t></a:r></a:p>"#,
             ),
         ],
     );
@@ -578,10 +579,13 @@ fn text_sits_where_its_body_places_it() {
     );
     // A rendered PDF centres a line that does not wrap on its shape, and
     // shrinks text by its scale and percentage line spacing by its
-    // reduction. It draws no space above a body's first paragraph.
+    // reduction. It draws no space above a body's first paragraph, and
+    // none below its last.
     let shown = shape(&page, &named(&session, 0, "Subtitle 2"));
     let subtitle_styles = [
-        css("font-size:12px;text-align:center;align-self:center;line-height:0.96"),
+        css(
+            "font-size:12px;text-align:center;align-self:center;padding-bottom:6px;line-height:0.96",
+        ),
         css(
             "font-size:12px;text-align:right;align-self:flex-end;padding-top:12px;line-height:0.96",
         ),
@@ -615,6 +619,34 @@ fn text_sits_where_its_body_places_it() {
         css(frame.attribute("style").unwrap_or_default()),
         css("justify-content:flex-end")
     );
+}
+
+#[test]
+fn a_body_can_ask_for_its_first_and_last_paragraph_spacing() {
+    let bytes = patched_all(
+        &fixture("basic.pptx"),
+        &[
+            // The master's body asks, and the subtitle takes it through a
+            // layout that states nothing.
+            (
+                "ppt/slideMasters/slideMaster1.xml",
+                r#"<a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang="en-US"/><a:t>Master text"#,
+                r#"<a:bodyPr spcFirstLastPara="1"/><a:lstStyle/><a:p><a:r><a:rPr lang="en-US"/><a:t>Master text"#,
+            ),
+            (
+                "ppt/slides/slide1.xml",
+                r#"<a:p><a:r><a:rPr lang="en-US"/><a:t>By someone"#,
+                r#"<a:p><a:pPr><a:spcBef><a:spcPts val="1200"/></a:spcBef><a:spcAft><a:spcPts val="600"/></a:spcAft></a:pPr><a:r><a:rPr lang="en-US"/><a:t>By someone"#,
+            ),
+        ],
+    );
+    let session = Session::open(&bytes);
+    let pages = drawn(&session);
+    let page = Document::parse(&pages[0]).unwrap();
+    let subtitle = shape(&page, &named(&session, 0, "Subtitle 2"));
+    let style = &paragraph_styles(subtitle)[0];
+    assert_eq!(style["padding-top"], "12px");
+    assert_eq!(style["padding-bottom"], "6px");
 }
 
 #[test]

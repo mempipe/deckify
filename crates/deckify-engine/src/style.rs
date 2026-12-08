@@ -93,6 +93,9 @@ pub(crate) struct Placement {
     /// reduced by, as `a:normAutofit` states them. Another autofit states
     /// no shrinking.
     pub shrink: Option<[f64; 2]>,
+    /// Whether the first paragraph's space before and the last one's space
+    /// after are drawn, `spcFirstLastPara`.
+    pub edge_spacing: Option<bool>,
 }
 
 impl Placement {
@@ -121,6 +124,9 @@ impl Placement {
             insets: ["lIns", "tIns", "rIns", "bIns"].map(|n| body.attribute(n)?.parse().ok()),
             wrap: body.attribute("wrap").map(|w| w != "none"),
             shrink,
+            edge_spacing: body
+                .attribute("spcFirstLastPara")
+                .map(|v| v == "1" || v == "true"),
         }
     }
 
@@ -130,6 +136,7 @@ impl Placement {
             insets: [0, 1, 2, 3].map(|i| self.insets[i].or(under.insets[i])),
             wrap: self.wrap.or(under.wrap),
             shrink: self.shrink.or(under.shrink),
+            edge_spacing: self.edge_spacing.or(under.edge_spacing),
         }
     }
 }

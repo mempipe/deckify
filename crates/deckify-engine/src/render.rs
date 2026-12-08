@@ -797,6 +797,8 @@ fn text(styles: &Styles, body: &TextBody, at: Place, svg: &mut String) {
     let placement = styles.placement;
     let reduction = placement.shrink.map_or(0.0, |[_, reduction]| reduction);
     let nowrap = placement.wrap == Some(false);
+    let edge_spacing = placement.edge_spacing == Some(true);
+    let last = body.paragraphs.len().saturating_sub(1);
     let mut frame = String::new();
     if placement.insets.iter().any(Option::is_some) {
         let inset = |i: usize, default: i64| css(points(placement.insets[i].unwrap_or(default)));
@@ -877,12 +879,14 @@ fn text(styles: &Styles, body: &TextBody, at: Place, svg: &mut String) {
             Spacing::Points(points) => points,
             Spacing::Lines(lines) => lines * LINE * size,
         };
-        // A rendered PDF draws no space above a body's first paragraph.
-        let before = style.space_before.filter(|_| index > 0);
+        // A rendered PDF draws no space above a body's first paragraph or
+        // below its last, unless the body asks for it.
+        let before = style.space_before.filter(|_| index > 0 || edge_spacing);
         if let Some(before) = before.map(spacing).filter(|s| *s != 0.0) {
             declare("padding-top", format!("{}px", css(before)));
         }
-        if let Some(after) = style.space_after.map(spacing).filter(|s| *s != 0.0) {
+        let after = style.space_after.filter(|_| index < last || edge_spacing);
+        if let Some(after) = after.map(spacing).filter(|s| *s != 0.0) {
             declare("padding-bottom", format!("{}px", css(after)));
         }
         // Shrinking reduces percentage line spacing only, not spacing in
