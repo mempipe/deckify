@@ -832,7 +832,7 @@ fn text(styles: &Styles, body: &TextBody, at: Place, svg: &mut String) {
     html.push('>');
     // The scheme, start and number each list level is at.
     let mut numbers: [Option<(String, u32, u32)>; 9] = Default::default();
-    for paragraph in &body.paragraphs {
+    for (index, paragraph) in body.paragraphs.iter().enumerate() {
         let style = styles.paragraph(paragraph);
         let level = style.level.unwrap_or(0).min(8);
         let first = paragraph
@@ -877,7 +877,9 @@ fn text(styles: &Styles, body: &TextBody, at: Place, svg: &mut String) {
             Spacing::Points(points) => points,
             Spacing::Lines(lines) => lines * LINE * size,
         };
-        if let Some(before) = style.space_before.map(spacing).filter(|s| *s != 0.0) {
+        // A rendered PDF draws no space above a body's first paragraph.
+        let before = style.space_before.filter(|_| index > 0);
+        if let Some(before) = before.map(spacing).filter(|s| *s != 0.0) {
             declare("padding-top", format!("{}px", css(before)));
         }
         if let Some(after) = style.space_after.map(spacing).filter(|s| *s != 0.0) {

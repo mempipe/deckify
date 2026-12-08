@@ -293,7 +293,9 @@ fn a_placeholder_takes_what_its_text_does_not_state_from_the_master_and_the_them
     let paragraphs = paragraph_styles(body);
     assert_eq!(paragraphs[0]["padding-left"], "18px");
     assert_eq!(paragraphs[0]["text-indent"], "-18px");
-    assert_eq!(paragraphs[0]["padding-top"], "10px");
+    // The master's 10 pt before is not drawn above the body's first
+    // paragraph.
+    assert!(!paragraphs[0].contains_key("padding-top"));
     assert_eq!(paragraphs[1]["padding-left"], "54px");
     assert_eq!(paragraphs[1]["line-height"], "1.08");
 }
@@ -539,11 +541,12 @@ fn text_sits_where_its_body_places_it() {
                 &format!("<a:bodyPr/>{}", text("Master text")),
                 &format!(r#"<a:bodyPr lIns="914400"/>{}"#, text("Master text")),
             ),
-            // The subtitle is centred, does not wrap, and shrinks.
+            // The subtitle is centred, does not wrap, and shrinks. Its
+            // second paragraph is aligned right, and both have space before.
             (
                 "ppt/slides/slide1.xml",
-                &format!("<a:bodyPr/>{}", text("By someone")),
-                r#"<a:bodyPr wrap="none" anchor="ctr"><a:normAutofit fontScale="50000" lnSpcReduction="20000"/></a:bodyPr><a:lstStyle/><a:p><a:pPr algn="ctr"/><a:r><a:rPr lang="en-US" sz="2400"/><a:t>By someone"#,
+                &format!("<a:bodyPr/>{}</a:t></a:r></a:p>", text("By someone")),
+                r#"<a:bodyPr wrap="none" anchor="ctr"><a:normAutofit fontScale="50000" lnSpcReduction="20000"/></a:bodyPr><a:lstStyle/><a:p><a:pPr algn="ctr"><a:spcBef><a:spcPts val="1200"/></a:spcBef></a:pPr><a:r><a:rPr lang="en-US" sz="2400"/><a:t>By someone</a:t></a:r></a:p><a:p><a:pPr algn="r"><a:spcBef><a:spcPts val="1200"/></a:spcBef></a:pPr><a:r><a:rPr lang="en-US" sz="2400"/><a:t>On the right</a:t></a:r></a:p>"#,
             ),
         ],
     );
@@ -575,14 +578,15 @@ fn text_sits_where_its_body_places_it() {
     );
     // A rendered PDF centres a line that does not wrap on its shape, and
     // shrinks text by its scale and percentage line spacing by its
-    // reduction.
+    // reduction. It draws no space above a body's first paragraph.
     let shown = shape(&page, &named(&session, 0, "Subtitle 2"));
-    assert_eq!(
-        paragraph_styles(shown),
-        [css(
-            "font-size:12px;text-align:center;align-self:center;line-height:0.96"
-        )]
-    );
+    let subtitle_styles = [
+        css("font-size:12px;text-align:center;align-self:center;line-height:0.96"),
+        css(
+            "font-size:12px;text-align:right;align-self:flex-end;padding-top:12px;line-height:0.96",
+        ),
+    ];
+    assert_eq!(paragraph_styles(shown), subtitle_styles);
     assert_eq!(styles_of(shown, "By someone")[0]["font-size"], "12px");
 
     // Typed text keeps its body's placement, and a new slide's title takes
@@ -599,12 +603,7 @@ fn text_sits_where_its_body_places_it() {
     let page = Document::parse(&pages[first.unwrap()]).unwrap();
     let edited = shape(&page, &subtitle);
     assert!(shown_text(edited).starts_with("Typed "));
-    assert_eq!(
-        paragraph_styles(edited),
-        [css(
-            "font-size:12px;text-align:center;align-self:center;line-height:0.96"
-        )]
-    );
+    assert_eq!(paragraph_styles(edited), subtitle_styles);
     let created = deck.slides.iter().position(|s| s.part.is_none()).unwrap();
     let page = Document::parse(&pages[created]).unwrap();
     let title = shape(&page, deck.slides[created].shapes[0].id.as_str());
