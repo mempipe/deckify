@@ -416,7 +416,7 @@ impl Replica {
         Ok(read(&self.base, self.state.as_ref().expect("just read"))?)
     }
 
-    /// Each slide the deck shows, drawn as an SVG wireframe.
+    /// Each slide the deck shows, drawn as SVG.
     pub fn render(&mut self) -> Result<Vec<String>, ReplicaError> {
         let deck = self.deck()?;
         Ok(deckify_engine::render(&self.base, &deck))

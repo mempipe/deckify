@@ -120,11 +120,11 @@ From every fixture looked at on 2026-12-08 after this build: 24 decks with slide
 | Difference | Slides | Decks | Cause |
 | --- | --- | --- | --- |
 | Tables have no fills | 21 | 8 | Table styles and cell fills, outside this intent |
-| A filled shape that is not a rectangle, such as an arrow, a circle or a bracket, is drawn as a filled rectangle | 15 | 8 | Shape geometry, set by the operator to wait |
+| A filled or outlined shape that is not a rectangle, such as an arrow, a circle or a bracket, is drawn as a rectangle | 16 | 9 | Shape geometry, set by the operator to wait |
 | Lines and connectors are missing | 14 | 9 | Shape geometry, set by the operator to wait |
-| A rotated shape's fill is drawn upright | 8 | 6 | Rotation, outside this intent |
+| A rotated shape's fill and outline are drawn upright | 6 | 4 | Rotation, outside this intent |
 | Shadows and 3-D effects are missing | 17 | 4 | Effects, outside this intent. Most are faint |
 | A recoloured picture keeps its colours | 1 | 1 | A greyscale picture on a layout of `opc-PB001-Input1.pptx` (D5) |
 | A pattern is one flat colour | 1 | 1 | D5 |
 
-The slides were counted by searching each slide part's XML for shapes that state a fill or an outline, as in 00002. A shape counts as filled when it states a fill other than none, or a fill reference above 0. The differences in text that 00003 lists still hold.
+The slides were counted by searching each slide part's XML for shapes that state a fill or an outline, as in 00002. A shape counts as filled when it states a fill other than none, or a fill reference above 0, and as outlined when it states an outline other than none, or a line reference above 0. Lines and connectors are counted only in their own row. The differences in text that 00003 lists still hold.
