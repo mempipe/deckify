@@ -160,7 +160,7 @@ Fitting text needs the text's height, so it needs the text measured in its fonts
 
 ## What still differs in text placement
 
-From every fixture looked at on 2026-12-09 after this build: 24 decks with slides, each rendered to a PDF with as many pages as the engine drew. Titles now sit at the top, middle or bottom of their shapes as in the PDFs, inset as there. That includes the titles of `python-pptx.pptx`, `zenodo-5118798-google-slides.pptx` and `zenodo-4443968-many-layouts.pptx`. Body text sat lower than in the PDFs by its first paragraph's space before, and anchored text higher by its last paragraph's space after, until D8. D8 was checked on two probes and on two fixture slides, not on every fixture again. Two rows of the 00003 list are no longer true: text sitting at the top of its shape, and text that states a scale overflowing. What still differs, most visible first:
+From every fixture looked at on 2026-12-09 after this build: 24 decks with slides, each rendered to a PDF with as many pages as the engine drew. Titles now sit at the top, middle or bottom of their shapes as in the PDFs, inset as there. That includes the titles of `python-pptx.pptx`, `zenodo-5118798-google-slides.pptx` and `zenodo-4443968-many-layouts.pptx`. Body text sat lower than in the PDFs by its first paragraph's space before, and bottom-anchored text higher by its last paragraph's space after, until D8. Middle-anchored text sat higher by half of that space. D8 was checked on two probes and on two fixture slides, not on every fixture again. Two rows of the 00003 list are no longer true: text sitting at the top of its shape, and text that states a scale overflowing. What still differs, most visible first:
 
 | Difference | Slides | Decks | Cause |
 | --- | --- | --- | --- |
