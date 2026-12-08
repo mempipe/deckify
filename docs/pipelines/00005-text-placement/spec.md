@@ -5,12 +5,11 @@
 These are not the builder's to change.
 
 - 2026-12-09, approval: the operator approved the intent.
+- 2026-12-09, decisions: the operator approved D1 to D7.
 
 ## Reading
 
 ### D1 — A body's placement is read when the deck opens, attribute by attribute
-
-Proposed: awaiting operator approval.
 
 The importer reads, from each text body's `a:bodyPr`:
 
@@ -39,8 +38,6 @@ The probe deck is made by a script in the session's scratch space, not kept in t
 
 ### D2 — Text sits at its anchor, and overflows as its anchor leaves room
 
-Proposed: awaiting operator approval.
-
 A text body is drawn as a column of paragraphs that fills its shape. A top anchor puts the paragraphs at the top, a middle anchor in the middle, and a bottom anchor at the bottom.
 
 - **Text taller than its shape overflows on the side its anchor leaves open.** Top-anchored text overflows downwards. Middle-anchored text overflows both ways, evenly. Bottom-anchored text overflows upwards.
@@ -58,8 +55,6 @@ A text body is drawn as a column of paragraphs that fills its shape. A top ancho
 
 ### D3 — Insets move the text in from its shape's edges
 
-Proposed: awaiting operator approval.
-
 The text is inset from each edge of its shape by D1's inset for that edge. The anchor places the text inside the inset box.
 
 | Rule | What the deck stated | What the PDF showed |
@@ -69,8 +64,6 @@ The text is inset from each edge of its shape by D1's inset for that edge. The a
 | The default | No insets stated | Text 0.1 inch from the left and 0.05 inch from the top |
 
 ### D4 — Text that does not wrap overflows on the side its alignment leaves open
-
-Proposed: awaiting operator approval.
 
 With `wrap="none"`, each line is as long as its text. A line longer than its shape overflows:
 
@@ -84,8 +77,6 @@ With `wrap="none"`, each line is as long as its text. A line longer than its sha
 | Right-aligned | The same, right-aligned | One line ending at the box's right edge and out of its left |
 
 ### D5 — Text that shrinks is drawn at the scale and spacing it states
-
-Proposed: awaiting operator approval.
 
 `a:normAutofit` states how much smaller the text is drawn. The drawing uses what it states and does not measure the text:
 
@@ -109,8 +100,6 @@ The reduced boxes lost 0.2 of a 24 pt line, so the reduction applies to the line
 
 ### D6 — Placement the intent leaves out
 
-Proposed: awaiting operator approval.
-
 Each item is outside the intent's scope, or is not seen in the fixtures:
 
 - **Vertical and rotated text,** `vert` and `rot` on the body, and text in columns, `numCol` (set by the operator in the intent).
@@ -119,8 +108,6 @@ Each item is outside the intent's scope, or is not seen in the fixtures:
 - **Table cell text** (set by the operator in the intent).
 
 ### D7 — The drawing does not shrink text to fit by itself
-
-Proposed: awaiting operator approval.
 
 A body that states `a:normAutofit` with no scale is drawn at full size. On `zenodo-19727840-ink.pptx` slide 2, such a body's text overflows its shape, and the PDF draws it smaller. In the probe, a body whose stated scale let its text fit kept that scale.
 
