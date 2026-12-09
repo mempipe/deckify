@@ -6,12 +6,11 @@ These are not the builder's to change.
 
 - 2026-12-09, approval: the operator approved the intent.
 - 2026-12-09, the default style: the intent asked, "A table names its style by an ID. A file usually carries the definition of each style it uses, but 5 slides in 3 decks name the default style, Medium Style 2 - Accent 1, without its definition. The standard names built-in styles but does not define them. Should the engine carry a definition of that one style, or draw those tables with only the cells' own properties? A definition is in `opc-PB001-Input1.pptx`, a Microsoft test file under the MIT license, and in two public-domain fixture decks." The operator ruled that the engine carries the definition if its license allows that, and does not copy it otherwise.
+- 2026-12-10, decisions: the operator approved D1 to D7.
 
 ## Styles
 
 ### D1 — The engine carries the default style's definition
-
-Proposed: awaiting operator approval.
 
 `crates/deckify-engine/tables/tableStyles.xml` is the `ppt/tableStyles.xml` part of `opc-PB001-Input1.pptx`, copied unchanged. It defines Medium Style 2 - Accent 1, `{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}`. `tables/MIT-LICENSE.md` beside it records where it came from, the part's SHA-256, and the MIT license.
 
@@ -30,8 +29,6 @@ How the engine uses it:
 Shipping the notice with a distributed binary is tracked in #16.
 
 ### D2 — A cell takes the parts of its table's style in a fixed order
-
-Proposed: awaiting operator approval.
 
 A table style states its parts: the whole table, two row bands, two column bands, the first and last columns, the first and last rows, and the four corner cells. A table turns parts on with `a:tblPr`'s `firstRow`, `lastRow`, `firstCol`, `lastCol`, `bandRow` and `bandCol`. The whole table's part always applies.
 
@@ -63,8 +60,6 @@ The engine's drawing of the same decks, rasterised in headless Chrome, shows the
 
 ### D3 — Each edge between cells takes one line
 
-Proposed: awaiting operator approval.
-
 A cell states its left, top, right and bottom lines in `a:tcPr`, as `a:lnL`, `a:lnT`, `a:lnR` and `a:lnB`. A style part states its outer lines and the lines inside it, `a:insideH` and `a:insideV`. Two cells meet at each inner edge. The edge takes one line, from the first of these that states one:
 
 1. **The cell before the edge,** the one to its left or above it. It wins even with a thinner line. A line it turns off, with `a:noFill`, leaves the edge empty.
@@ -91,8 +86,6 @@ An edge inside a merged cell is not drawn.
 
 ### D4 — A table is drawn in its grid, and its rows grow to fit their text
 
-Proposed: awaiting operator approval.
-
 - **The table is drawn at its frame's offset, in its grid.** Each column is as wide as its `a:gridCol` states, and the frame's size is not used. The table cannot be resized, because the engine does not edit columns or rows (00001 D6), so a move is the only edit that changes where it is drawn.
 - **Each row is at least as tall as its `a:tr` states.** A row whose text needs more room grows, and the rows below it move down. A row that states 0 is as tall as its text.
 - **The table is an HTML table, and the browser lays it out,** as it lays out text in a shape (00002). The browser measures the text, so it grows rows as the text it draws needs. Drawing the cells as SVG rectangles would need the row heights before layout, and the engine does not measure text.
@@ -107,8 +100,6 @@ Proposed: awaiting operator approval.
 
 ### D5 — Merged cells
 
-Proposed: awaiting operator approval.
-
 A cell spans the columns and rows its `gridSpan` and `rowSpan` state. The cells it covers state `hMerge` or `vMerge` and are not drawn, so their fills and text do not show. A span that runs past the table's grid is cut at its edge.
 
 **The evidence, from 2026-12-09.** In the probe deck of D2, a table merged two cells across, two down, and two by two. Each covered cell stated a green fill. The PDF showed each merged cell whole, in its starting cell's red, and no green.
@@ -116,8 +107,6 @@ A cell spans the columns and rows its `gridSpan` and `rowSpan` state. The cells 
 ## Text
 
 ### D6 — Cell text takes the master's other style and the table's defaults
-
-Proposed: awaiting operator approval.
 
 For a paragraph at list level L, a cell's text takes properties nearest first:
 
@@ -150,8 +139,6 @@ Not tested: whether a part's bold covers the other style's bold, as the order ab
 ## What waits
 
 ### D7 — What this build does not draw
-
-Proposed: awaiting operator approval.
 
 Each of these is left out because no fixture needs it, or because its effect is small.
 
