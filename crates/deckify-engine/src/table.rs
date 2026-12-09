@@ -406,9 +406,10 @@ impl SourceTable {
     }
 
     /// The line on the edge before row `r` across, or before column `c`
-    /// down, at the given row or column: what the cell before the edge
-    /// states, then what the cell after it states, then the higher style
-    /// part's, the cell before winning a tie.
+    /// down, at the given row or column. Each side takes its cell's own
+    /// line, else its style's. The side before wins, unless both sides are
+    /// the style's, when the later part in `Part`'s order wins. The side
+    /// after wins only when the side before has nothing.
     pub fn edge<'a>(
         &'a self,
         style: Option<&'a TableStyle>,
@@ -441,20 +442,24 @@ impl SourceTable {
         let own = |cell: Option<((usize, usize), (usize, usize))>, side: Side| {
             self.cell(cell?.1)?.borders[side as usize].as_ref()
         };
-        if let Some(line) = own(before, before_side).or_else(|| own(after, after_side)) {
+        if let Some(line) = own(before, before_side) {
             return Border::Own(line);
         }
-        let Some(style) = style else {
-            return Border::Unstated;
-        };
         let styled = |cell: Option<((usize, usize), (usize, usize))>, side: Side| {
             let (at, origin) = cell?;
-            self.style_border(style, origin, at, side)
+            self.style_border(style?, origin, at, side)
         };
+        let after_own = own(after, after_side);
         match (styled(before, before_side), styled(after, after_side)) {
-            (Some((p, line)), Some((q, other))) => Border::Style(if q > p { other } else { line }),
-            (Some((_, line)), None) | (None, Some((_, line))) => Border::Style(line),
-            (None, None) => Border::Unstated,
+            (Some((p, line)), Some((q, other))) if after_own.is_none() => {
+                Border::Style(if q > p { other } else { line })
+            }
+            (Some((_, line)), _) => Border::Style(line),
+            (None, styled) => match (after_own, styled) {
+                (Some(line), _) => Border::Own(line),
+                (None, Some((_, line))) => Border::Style(line),
+                (None, None) => Border::Unstated,
+            },
         }
     }
 
@@ -679,6 +684,41 @@ mod tests {
             "a second band states none"
         );
         assert_eq!(t.edge(Some(&s), false, 0, 0), Border::Unstated);
+    }
+
+    #[test]
+    fn the_styles_line_covers_the_line_the_cell_after_states() {
+        let s = style(&format!(
+            "<a:wholeTbl><a:tcStyle><a:tcBdr><a:insideV>{}</a:insideV></a:tcBdr></a:tcStyle></a:wholeTbl>",
+            ln(76200, "000000"),
+        ));
+        let t = table(&format!(
+            r#"<a:tblGrid><a:gridCol w="1"/><a:gridCol w="1"/></a:tblGrid><a:tr h="1"><a:tc><a:tcPr/></a:tc><a:tc><a:tcPr>{}</a:tcPr></a:tc></a:tr>"#,
+            ln(12700, "00AA00")
+                .replace("a:ln ", "a:lnL ")
+                .replace("</a:ln>", "</a:lnL>"),
+        ));
+        assert_eq!(width(t.edge(Some(&s), false, 1, 0)), Some(76200));
+        assert_eq!(
+            width(t.edge(Some(&style("")), false, 1, 0)),
+            Some(12700),
+            "with no style line, the cell after's own line is drawn"
+        );
+        let outer = style(&format!(
+            "<a:wholeTbl><a:tcStyle><a:tcBdr><a:left>{}</a:left></a:tcBdr></a:tcStyle></a:wholeTbl>",
+            ln(76200, "000000"),
+        ));
+        let first = table(&format!(
+            r#"<a:tblGrid><a:gridCol w="1"/></a:tblGrid><a:tr h="1"><a:tc><a:tcPr>{}</a:tcPr></a:tc></a:tr>"#,
+            ln(12700, "00AA00")
+                .replace("a:ln ", "a:lnL ")
+                .replace("</a:ln>", "</a:lnL>"),
+        ));
+        assert_eq!(
+            width(first.edge(Some(&outer), false, 0, 0)),
+            Some(12700),
+            "with no cell before, the cell's own line covers its style's"
+        );
     }
 
     #[test]
