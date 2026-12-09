@@ -1,5 +1,5 @@
 ---
-status: draft
+status: in-progress
 ---
 
 # Shape geometry
@@ -13,6 +13,8 @@ Pipeline 00004 draws each shape's fill and outline, but every shape is still a r
 - **Rotation and flips.** Shapes are rotated on 9 slides in 7 decks, and flipped on 11 slides in 8 decks. They are drawn upright and unmirrored. On 3 slides a rotated shape holds text, which is drawn level.
 
 The 00004 spec lists shapes drawn as rectangles and missing lines among the most visible differences left in the drawing. Issue #9 tracks them.
+
+On 2026-12-09 the operator approved this intent.
 
 ## Proposed outcome
 
@@ -40,4 +42,4 @@ The outcome is true when:
 
 ## Open questions
 
-- The format defines 187 preset shapes, and the fixtures use 13 of them besides the rectangle. Should every preset be drawn, or only those the fixtures use, with the rest still drawn as rectangles?
+None.
