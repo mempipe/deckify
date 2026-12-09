@@ -9,7 +9,8 @@ use std::collections::HashMap;
 use std::fmt::Write;
 
 use crate::deck::{Deck, Frame, InlineKind, Paragraph, Rect, Shape, ShapeKind, TextBody};
-use crate::fill::{Background, Fill, FormatScheme, GradientKind, Line};
+use crate::fill::{Background, End, Fill, FormatScheme, Geometry, GradientKind, Line, Turn};
+use crate::geometry::{Definition, Drawn, Outline};
 use crate::import::{Backdrop, Base, Body, SourceShape};
 use crate::read::{created_placeholders, placeholder_sources};
 use crate::state::Basis;
@@ -129,6 +130,7 @@ pub fn render(base: &Base, deck: &Deck) -> Vec<String> {
                 let layer = Layer {
                     framed: true,
                     group: None,
+                    flips: [false, false],
                 };
                 draw(&context, shape, origin, &Space::slide(), layer, &mut svg);
             }
@@ -167,6 +169,9 @@ struct Layer<'a> {
     framed: bool,
     /// The fill of the group it is in.
     group: Option<&'a Fill>,
+    /// Whether the groups it is in mirror it across and down, an odd
+    /// number of times each.
+    flips: [bool; 2],
 }
 
 /// The source of a shape the deck shows.
@@ -256,6 +261,7 @@ fn behind(context: &Context, shapes: &[Shape], sources: &[SourceShape], svg: &mu
             let layer = Layer {
                 framed: false,
                 group: None,
+                flips: [false, false],
             };
             draw(
                 context,
@@ -281,7 +287,12 @@ fn draw(
         return;
     };
     let base = context.base;
-    let (fill, line) = look(context, shape, origin);
+    let Appearance {
+        fill,
+        line,
+        geometry,
+        turn,
+    } = look(context, shape, origin);
     let on_page = fill == Some(Fill::Background);
     let fill = match fill {
         Some(Fill::Group) => layer.group.cloned(),
@@ -297,8 +308,17 @@ fn draw(
         let inner = space.within(frame, shape.child_space);
         let layer = Layer {
             group: fill.as_ref(),
+            flips: [0, 1].map(|i| layer.flips[i] != turn.flip[i]),
             ..layer
         };
+        // A turned group turns the shapes in it.
+        let at = space.place(frame);
+        let mirrored = mirror(turn.flip, at);
+        let turned = [rotate(turn.rotation, at), mirrored].into_iter().flatten();
+        let turned: Vec<String> = turned.collect();
+        if !turned.is_empty() {
+            write!(svg, r#"<g transform="{}">"#, turned.join(" ")).expect("a string");
+        }
         for (i, child) in shape.children.iter().enumerate() {
             let origin = match origin {
                 Origin::Own(group) => group.children.get(i).map_or(Origin::None, Origin::Own),
@@ -306,15 +326,18 @@ fn draw(
             };
             draw(context, child, origin, &inner, layer, svg);
         }
+        if !turned.is_empty() {
+            svg.push_str("</g>");
+        }
         return;
     }
     let at = space.place(frame);
-    write!(
-        svg,
-        r#"<g data-shape="{}">"#,
-        escape_attr(shape.id.as_str())
-    )
-    .expect("a string");
+    let outline_shape = shaped(geometry.as_ref(), at);
+    write!(svg, r#"<g data-shape="{}""#, escape_attr(shape.id.as_str())).expect("a string");
+    if let Some(rotation) = rotate(turn.rotation, at) {
+        write!(svg, r#" transform="{rotation}""#).expect("a string");
+    }
+    svg.push('>');
     if layer.framed {
         write!(
             svg,
@@ -323,6 +346,46 @@ fn draw(
         )
         .expect("a string");
     }
+    // A flip mirrors the shape's outline and picture, not its text.
+    let mirrored = mirror(turn.flip, at);
+    if let Some(mirrored) = &mirrored {
+        write!(svg, r#"<g transform="{mirrored}">"#).expect("a string");
+    }
+    // A shape that is not a rectangle shows its fill and picture through the
+    // paths its geometry fills.
+    let filled: Vec<&Drawn> = (outline_shape.iter())
+        .flat_map(|o| o.paths.iter().filter(|p| p.filled))
+        .collect();
+    let fill = match outline_shape {
+        Some(_) if filled.is_empty() => None,
+        _ => fill,
+    };
+    let clipped = !filled.is_empty() && (fill.is_some() || shape.kind == ShapeKind::Picture);
+    // A fill covers what the paths reach as well as the frame, such as a
+    // callout's pointer.
+    let area = filled.iter().fold(at, |area, path| {
+        let [left, top, right, bottom] = path.reach;
+        let [left, top] = [left.min(area.x), top.min(area.y)];
+        let [right, bottom] = [
+            right.max(area.x + area.width),
+            bottom.max(area.y + area.height),
+        ];
+        Place {
+            x: left,
+            y: top,
+            width: right - left,
+            height: bottom - top,
+        }
+    });
+    if clipped {
+        let id = context.ids.get() + 1;
+        context.ids.set(id);
+        write!(svg, r#"<clipPath id="clip-{id}">"#).expect("a string");
+        for path in &filled {
+            write!(svg, r#"<path d="{}" clip-rule="evenodd"/>"#, path.d).expect("a string");
+        }
+        write!(svg, r#"</clipPath><g clip-path="url(#clip-{id})">"#).expect("a string");
+    }
     match &fill {
         // The background is painted over the whole page, seen through the
         // shape, so a gradient or picture lines up with the slide's.
@@ -330,18 +393,30 @@ fn draw(
             write!(
                 svg,
                 r#"<svg {} viewBox="{} {} {} {}">"#,
-                bounds(at),
-                number(at.x),
-                number(at.y),
-                number(at.width.max(0.0)),
-                number(at.height.max(0.0)),
+                bounds(area),
+                number(area.x),
+                number(area.y),
+                number(area.width.max(0.0)),
+                number(area.height.max(0.0)),
             )
             .expect("a string");
             paint(context, fill, context.page, svg);
             svg.push_str("</svg>");
         }
-        Some(fill) => paint(context, fill, at, svg),
+        Some(fill) => paint(context, fill, area, svg),
         None => {}
+    }
+    if !matches!(fill, None | Some(Fill::None)) {
+        for path in filled.iter().filter(|p| p.shade != 0.0) {
+            let color = if path.shade > 0.0 { "#fff" } else { "#000" };
+            write!(
+                svg,
+                r#"<path d="{}" fill="{color}" fill-opacity="{}"/>"#,
+                path.d,
+                number(path.shade.abs())
+            )
+            .expect("a string");
+        }
     }
     match shape.kind {
         ShapeKind::Picture => picture(base, shape, at, svg),
@@ -366,19 +441,70 @@ fn draw(
         }
         _ => {}
     }
+    if clipped {
+        svg.push_str("</g>");
+    }
     if let Some(line) = &line {
-        outline(context, line, at, svg);
+        let paths = outline_shape.as_ref().map(|o| o.paths.as_slice());
+        outline(context, line, at, paths, svg);
+    }
+    if mirrored.is_some() {
+        svg.push_str("</g>");
     }
     if let Some(body) = &shape.text {
         let styles = Styles::of(context, origin);
-        text(&styles, body, at, svg);
+        let box_at = match &outline_shape {
+            Some(o) => {
+                let [x, y, width, height] = o.text;
+                // The text box is mirrored with the outline, though the text
+                // in it is not.
+                let x = if turn.flip[0] {
+                    2.0 * at.x + at.width - x - width
+                } else {
+                    x
+                };
+                let y = if turn.flip[1] {
+                    2.0 * at.y + at.height - y - height
+                } else {
+                    y
+                };
+                Place {
+                    x,
+                    y,
+                    width,
+                    height,
+                }
+            }
+            None => at,
+        };
+        // Text is never mirrored, though the groups the shape is in mirror
+        // it with the rest of the shape. Undoing their mirror, and turning
+        // the text upside down when the shape and its groups flip it down an
+        // odd number of times, leaves only turns.
+        let undone = layer.flips.map(|f| if f { -1 } else { 1 });
+        let [x, y] = match turn.flip[1] != layer.flips[1] {
+            true => undone.map(|s| -s),
+            false => undone,
+        };
+        let turned = match [x, y] {
+            [1, 1] => None,
+            [-1, -1] => rotate(180.0, box_at),
+            _ => mirror([x < 0, y < 0], box_at),
+        };
+        if let Some(turned) = &turned {
+            write!(svg, r#"<g transform="{turned}">"#).expect("a string");
+        }
+        text(&styles, body, box_at, svg);
+        if turned.is_some() {
+            svg.push_str("</g>");
+        }
     }
     svg.push_str("</g>");
 }
 
-/// A shape's fill and outline: what it states, then what its layout and
-/// master placeholders state, then its theme style references.
-fn look(context: &Context, shape: &Shape, origin: Origin) -> (Option<Fill>, Option<Line>) {
+/// A shape's fill, outline, geometry and turn: what it states, then what its
+/// layout and master placeholders state, then its theme style references.
+fn look(context: &Context, shape: &Shape, origin: Origin) -> Appearance {
     let (own, placeholder) = match origin {
         Origin::Own(source) => (Some(source), source.placeholder.as_ref()),
         Origin::Layout(source) => (None, source.placeholder.as_ref()),
@@ -394,18 +520,17 @@ fn look(context: &Context, shape: &Shape, origin: Origin) -> (Option<Fill>, Opti
         .flatten()
         .map(|s| &s.look)
         .collect();
-    let geometry = looks.iter().find_map(|l| l.geometry.as_deref());
-    let drawn = match (shape.kind, geometry) {
-        (ShapeKind::Group, _) => true,
-        // A rendered PDF fills and outlines nothing that states no
-        // geometry, here or on its layout or master.
-        (_, None) => false,
-        // A line or connector waits until geometry is drawn.
-        (ShapeKind::Connector, _) => false,
-        (_, Some(g)) => g != "line" && !g.contains("Connector"),
-    };
-    if !drawn {
-        return (None, None);
+    let geometry = looks.iter().find_map(|l| l.geometry.clone());
+    let turn = looks.iter().find_map(|l| l.turn).unwrap_or_default();
+    // A rendered PDF fills and outlines nothing that states no geometry,
+    // here or on its layout or master.
+    if shape.kind != ShapeKind::Group && geometry.is_none() {
+        return Appearance {
+            fill: None,
+            line: None,
+            geometry,
+            turn,
+        };
     }
     let formats = context.formats;
     let fill = (looks.iter().find_map(|l| l.fill.clone())).or_else(|| {
@@ -424,7 +549,61 @@ fn look(context: &Context, shape: &Shape, origin: Origin) -> (Option<Fill>, Opti
         (Some(stated), Some(referred)) => Some(stated.over(&referred)),
         (stated, referred) => stated.or(referred),
     };
-    (fill, line)
+    Appearance {
+        fill,
+        line,
+        geometry,
+        turn,
+    }
+}
+
+/// How a shape is drawn, from itself and its layout and master
+/// placeholders.
+struct Appearance {
+    fill: Option<Fill>,
+    line: Option<Line>,
+    geometry: Option<Geometry>,
+    turn: Turn,
+}
+
+/// A shape's geometry at its place, unless it is a rectangle, which is
+/// drawn as one. A preset the standard does not define is drawn as a
+/// rectangle too.
+fn shaped(geometry: Option<&Geometry>, at: Place) -> Option<Outline> {
+    let (definition, adjust) = match geometry? {
+        Geometry::Preset { name, .. } if name == "rect" => return None,
+        Geometry::Preset { name, adjust } => (Definition::preset(name)?, adjust.as_slice()),
+        Geometry::Custom(definition) => (definition, &[][..]),
+    };
+    Some(definition.outline(adjust, [at.x, at.y, at.width, at.height]))
+}
+
+/// The transform that mirrors a place across and down, about its centre.
+fn mirror(flip: [bool; 2], at: Place) -> Option<String> {
+    if flip == [false, false] {
+        return None;
+    }
+    let [cx, cy] = [at.x + at.width / 2.0, at.y + at.height / 2.0];
+    let [sx, sy] = flip.map(|f| if f { -1 } else { 1 });
+    Some(format!(
+        "translate({} {}) scale({sx} {sy}) translate({} {})",
+        number(cx),
+        number(cy),
+        number(-cx),
+        number(-cy)
+    ))
+}
+
+/// The transform that turns a place about its centre, clockwise.
+fn rotate(degrees: f64, at: Place) -> Option<String> {
+    (degrees != 0.0).then(|| {
+        format!(
+            "rotate({} {} {})",
+            number(degrees),
+            number(at.x + at.width / 2.0),
+            number(at.y + at.height / 2.0)
+        )
+    })
 }
 
 /// Fills a rectangle.
@@ -532,8 +711,9 @@ fn blend(stops: &[(f64, ([u8; 3], f64))]) -> Vec<(f64, ([u8; 3], f64))> {
     out
 }
 
-/// Strokes a rectangle's edge, centred on it.
-fn outline(context: &Context, line: &Line, at: Place, svg: &mut String) {
+/// Strokes the edge of a shape's paths, or of its rectangle, centred on it,
+/// with the arrowheads its line states.
+fn outline(context: &Context, line: &Line, at: Place, paths: Option<&[Drawn]>, svg: &mut String) {
     let color = match &line.fill {
         Some(Fill::Solid(color)) => context.rgba(color),
         Some(Fill::Gradient(gradient)) => gradient.stops.first().and_then(|(_, c)| context.rgba(c)),
@@ -568,14 +748,157 @@ fn outline(context: &Context, line: &Line, at: Place, svg: &mut String) {
             format!(r#" stroke-dasharray="{}""#, lengths.join(" "))
         }
     };
-    write!(
-        svg,
-        r#"<rect {} fill="none" stroke="{}" stroke-width="{}"{dasharray}/>"#,
-        bounds(at),
+    let stroke = format!(
+        r#"fill="none" stroke="{}" stroke-width="{}"{dasharray}"#,
         css_color(color),
         number(width),
-    )
-    .expect("a string");
+    );
+    let Some(paths) = paths else {
+        write!(svg, r#"<rect {} {stroke}/>"#, bounds(at)).expect("a string");
+        return;
+    };
+    let stroked: Vec<&Drawn> = paths.iter().filter(|p| p.stroked).collect();
+    let color = css_color(color);
+    // The line starts at the first stroked path and ends at the last.
+    let heads: Vec<(usize, Head)> = [stroked.first(), stroked.last()]
+        .into_iter()
+        .enumerate()
+        .filter_map(|(i, path)| {
+            let at = path?.ends?[i];
+            let head = arrowhead(line.ends[i].as_ref()?, at, width, &color)?;
+            Some((if i == 0 { 0 } else { stroked.len() - 1 }, head))
+        })
+        .collect();
+    for (i, path) in stroked.iter().enumerate() {
+        let cuts: String = (heads.iter())
+            .filter(|(at, _)| *at == i)
+            .filter_map(|(_, head)| head.cut.as_deref())
+            .map(|d| format!(r##"<path d="{d}" fill="#000"/>"##))
+            .collect();
+        if cuts.is_empty() {
+            write!(svg, r#"<path d="{}" {stroke}/>"#, path.d).expect("a string");
+            continue;
+        }
+        // A line stops short of a pointed head's tip, which is narrower
+        // than the line.
+        let id = context.ids.get() + 1;
+        context.ids.set(id);
+        write!(
+            svg,
+            r##"<mask id="cut-{id}" maskUnits="userSpaceOnUse" x="-100000" y="-100000" width="200000" height="200000"><rect x="-100000" y="-100000" width="200000" height="200000" fill="#fff"/>{cuts}</mask><path d="{}" {stroke} mask="url(#cut-{id})"/>"##,
+            path.d
+        )
+        .expect("a string");
+    }
+    for (_, head) in heads {
+        svg.push_str(&head.drawn);
+    }
+}
+
+/// An arrowhead, and the area ahead of where the line under it stops.
+struct Head {
+    drawn: String,
+    cut: Option<String>,
+}
+
+/// An arrowhead at a path's end: `at` is the end's x and y, and the
+/// direction the path points out of it.
+fn arrowhead(end: &End, at: [f64; 4], width: f64, color: &str) -> Option<Head> {
+    let [x, y, dx, dy] = at;
+    let length = dx.hypot(dy);
+    if length == 0.0 {
+        return None;
+    }
+    let [ux, uy] = [dx / length, dy / length];
+    let [nx, ny] = [-uy, ux];
+    if end.kind == "none" {
+        return None;
+    }
+    // A rendered PDF sizes a head 2, 3 or 5 times the line's width, and
+    // a line thinner than 2 points as if it were 2 points wide.
+    let size = |s: &str| match s {
+        "sm" => 2.0,
+        "lg" => 5.0,
+        _ => 3.0,
+    } * width.max(2.0);
+    let [half, long] = [size(&end.width) / 2.0, size(&end.length)];
+    let point = |along: f64, across: f64| {
+        format!(
+            "{} {}",
+            number(x + ux * along + nx * across),
+            number(y + uy * along + ny * across)
+        )
+    };
+    let fill = format!(r#"fill="{color}""#);
+    // Ahead of `from` back from the tip, wider than the head.
+    let ahead = |from: f64| {
+        let across = half + width;
+        Some(format!(
+            "M{}L{}L{}L{}Z",
+            point(-from, -across),
+            point(width, -across),
+            point(width, across),
+            point(-from, across)
+        ))
+    };
+    let (drawn, cut) = match end.kind.as_str() {
+        "oval" => (
+            format!(
+                r#"<ellipse cx="{}" cy="{}" rx="{}" ry="{}" transform="rotate({} {} {})" {fill}/>"#,
+                number(x),
+                number(y),
+                number(long / 2.0),
+                number(half),
+                number(uy.atan2(ux).to_degrees()),
+                number(x),
+                number(y),
+            ),
+            None,
+        ),
+        "diamond" => (
+            format!(
+                r#"<path d="M{}L{}L{}L{}Z" {fill}/>"#,
+                point(long / 2.0, 0.0),
+                point(0.0, half),
+                point(-long / 2.0, 0.0),
+                point(0.0, -half),
+            ),
+            None,
+        ),
+        // The line reaches the notch.
+        "stealth" => (
+            format!(
+                r#"<path d="M{}L{}L{}L{}Z" {fill}/>"#,
+                point(0.0, 0.0),
+                point(-long, half),
+                point(-long / 2.0, 0.0),
+                point(-long, -half),
+            ),
+            ahead(long / 2.0),
+        ),
+        // Rounded, its point reaching the end.
+        "arrow" => (
+            format!(
+                r#"<path d="M{}L{}L{}" fill="none" stroke="{color}" stroke-width="{}" stroke-linecap="round" stroke-linejoin="round"/>"#,
+                point(-long, half),
+                point(-width / 2.0, 0.0),
+                point(-long, -half),
+                number(width),
+            ),
+            ahead(width / 2.0),
+        ),
+        // The line stops inside the head where the head is wider than it.
+        _ => (
+            format!(
+                r#"<path d="M{}L{}L{}Z" {fill}/>"#,
+                point(0.0, 0.0),
+                point(-long, half),
+                point(-long, -half),
+            ),
+            ahead(long * 0.75),
+        ),
+    };
+    Some(Head { drawn, cut })
 }
 
 fn picture(base: &Base, shape: &Shape, at: Place, svg: &mut String) {
