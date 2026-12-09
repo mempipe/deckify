@@ -16,6 +16,7 @@ These are not the builder's to change.
 - 2026-12-06, decisions: the operator approved D1 to D11.
 - 2026-12-06, the PowerPoint check: it compares a table's offset and not its size. A deck written by Google Slides states a size for each table that its grid does not have. What the inspection should report for a table is [issue 5](https://github.com/mempipe/deckify/issues/5).
 - 2026-12-06, embedded objects: moving or resizing one leaves a second picture in PowerPoint. The operator asked for it to be filed and fixed later, as [issue 4](https://github.com/mempipe/deckify/issues/4).
+- 2026-12-09, done: the operator confirmed the outcome, with issue 4 tolerated.
 
 ## The repository
 

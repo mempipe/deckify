@@ -1,5 +1,5 @@
 ---
-status: in-progress
+status: done
 ---
 
 # Shape geometry
