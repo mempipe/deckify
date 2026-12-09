@@ -335,13 +335,20 @@ fn draw(
         return;
     }
     let at = space.place(frame);
+    let grid = match origin {
+        Origin::Own(SourceShape {
+            grid: Some(grid), ..
+        }) if shape.kind == ShapeKind::Table => Some(grid),
+        _ => None,
+    };
     let outline_shape = shaped(geometry.as_ref(), at);
     write!(svg, r#"<g data-shape="{}""#, escape_attr(shape.id.as_str())).expect("a string");
     if let Some(rotation) = rotate(turn.rotation, at) {
         write!(svg, r#" transform="{rotation}""#).expect("a string");
     }
     svg.push('>');
-    if layer.framed {
+    // A table outlines itself, at the size the browser lays it out.
+    if layer.framed && grid.is_none() {
         write!(
             svg,
             r##"<rect {} fill="none" stroke="#4a7fc1" stroke-width="0.75" stroke-dasharray="3 2"/>"##,
@@ -424,11 +431,8 @@ fn draw(
     match shape.kind {
         ShapeKind::Picture => picture(base, shape, at, svg),
         ShapeKind::Table => {
-            if let Origin::Own(SourceShape {
-                grid: Some(grid), ..
-            }) = origin
-            {
-                table(context, shape, grid, at, svg);
+            if let Some(grid) = grid {
+                table(context, shape, grid, at, layer.framed, svg);
             }
         }
         ShapeKind::Graphic => {
@@ -933,7 +937,14 @@ fn image(base: &Base, part: &str, at: Place, svg: &mut String) {
 
 /// A table in its grid, from the frame's offset. The browser lays out the
 /// cells' text, and a row grows to fit it, as a rendered PDF's does.
-fn table(context: &Context, shape: &Shape, grid: &SourceTable, at: Place, svg: &mut String) {
+fn table(
+    context: &Context,
+    shape: &Shape,
+    grid: &SourceTable,
+    at: Place,
+    framed: bool,
+    svg: &mut String,
+) {
     let style = (grid.style.as_deref()).and_then(|id| context.base.table_style(id));
     let master = context
         .layout
@@ -950,6 +961,11 @@ fn table(context: &Context, shape: &Shape, grid: &SourceTable, at: Place, svg: &
         },
     };
     let mut html = format!(r#"<table style="width:{}px"#, css(width));
+    // PowerPoint frames a table at its grid's width and its rows' grown
+    // height, which only the browser's layout knows.
+    if framed {
+        html.push_str(";outline:0.75px dashed #4a7fc1");
+    }
     if let Some(css_fill) = background.as_ref().and_then(|f| background_css(context, f)) {
         write!(html, ";background:{css_fill}").expect("a string");
     }

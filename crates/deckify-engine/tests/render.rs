@@ -1361,6 +1361,16 @@ fn a_table_is_drawn_in_its_grid_with_its_merged_cells() {
         .map(|n| css(n.attribute("style").unwrap())["width"].clone())
         .collect();
     assert_eq!(widths, ["157.48px", "157.48px"]);
+    // PowerPoint frames a table at the size it is drawn, its rows grown to
+    // fit, so the table outlines itself rather than its stated frame.
+    assert!(!table.children().any(|n| n.has_tag_name("rect")));
+    let drawn = (table.descendants())
+        .find(|n| n.has_tag_name("table"))
+        .unwrap();
+    assert_eq!(
+        css(drawn.attribute("style").unwrap())["outline"],
+        "0.75px dashed #4a7fc1"
+    );
     let shown: Vec<(String, Option<String>)> = (cells(table).into_iter())
         .map(|(text, _, span)| (text, span))
         .collect();
