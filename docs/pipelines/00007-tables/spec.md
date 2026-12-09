@@ -7,6 +7,10 @@ These are not the builder's to change.
 - 2026-12-09, approval: the operator approved the intent.
 - 2026-12-09, the default style: the intent asked, "A table names its style by an ID. A file usually carries the definition of each style it uses, but 5 slides in 3 decks name the default style, Medium Style 2 - Accent 1, without its definition. The standard names built-in styles but does not define them. Should the engine carry a definition of that one style, or draw those tables with only the cells' own properties? A definition is in `opc-PB001-Input1.pptx`, a Microsoft test file under the MIT license, and in two public-domain fixture decks." The operator ruled that the engine carries the definition if its license allows that, and does not copy it otherwise.
 - 2026-12-10, decisions: the operator approved D1 to D7.
+- 2026-12-10, after review: the operator ruled on three findings.
+  - Reword D2 and D3 to match what the probe showed. The code already did.
+  - Follow PowerPoint where the cell after an edge states its own line and the style states one before it.
+  - Check how PowerPoint frames a table, and outline the drawing to match.
 
 ## Styles
 
@@ -41,7 +45,7 @@ A table style states its parts: the whole table, two row bands, two column bands
   6. the corner cells.
 - **A corner cell's part applies where its row and its column both apply.** The top-left part applies when the table turns on its first row and its first column.
 - **A part covers only what it states.** A band that states no fill leaves the fill of the part under it.
-- **Bands are counted after the header row and the first column.** With `firstRow` on, the second row is the first row band. The first and last rows and columns, when on, take no band.
+- **Bands are counted after the header row and the first column.** With `firstRow` on, the second row is the first row band. The first and last rows, when on, take no row band, and the first and last columns take no column band. A header row still takes its column's band.
 - **A cell's own properties cover every part.** That holds for its fill, its borders and its text runs.
 - **A merged cell takes the parts of the place it starts at.**
 
@@ -56,15 +60,17 @@ A table style states its parts: the whole table, two row bands, two column bands
 
 A second probe turned on the first and last rows and columns of a style with no corner parts. Each corner cell showed its row's fill, not its column's.
 
+A third probe, on 2026-12-10, turned on `firstRow` and `bandCol` in a style whose header part stated bold text and no fill. The header cells showed their columns' band fills.
+
 The engine's drawing of the same decks, rasterised in headless Chrome, shows the same fills in each cell.
 
 ### D3 — Each edge between cells takes one line
 
-A cell states its left, top, right and bottom lines in `a:tcPr`, as `a:lnL`, `a:lnT`, `a:lnR` and `a:lnB`. A style part states its outer lines and the lines inside it, `a:insideH` and `a:insideV`. Two cells meet at each inner edge. The edge takes one line, from the first of these that states one:
+A cell states its left, top, right and bottom lines in `a:tcPr`, as `a:lnL`, `a:lnT`, `a:lnR` and `a:lnB`. A style part states its outer lines and the lines inside it, `a:insideH` and `a:insideV`. Two cells meet at each inner edge. Each side of the edge takes its cell's own line there, else the style's. On the style's side, the highest part that states a line there gives it. A part states its outer line at its own edge and its inside line elsewhere. The edge then takes one line:
 
-1. **The cell before the edge,** the one to its left or above it. It wins even with a thinner line. A line it turns off, with `a:noFill`, leaves the edge empty.
-2. **The cell after the edge.**
-3. **The style.** Each side takes the highest part that states a line there. A part states its outer line at its own edge and its inside line elsewhere. Of the two sides, the higher part wins, and the cell before wins a tie.
+1. **The side before the edge wins,** the side to its left or above it. It wins even with a thinner line. A line the cell before turns off, with `a:noFill`, leaves the edge empty.
+2. **When both sides are the style's, the later part wins,** in D2's order. Within one level of that order, the second band is later than the first, the last column or row later than the first, and the corners run top left, top right, bottom left, bottom right.
+3. **The side after wins only when the side before has nothing.** So on the table's left and top edges, a cell's own line covers its style's.
 4. **Nothing.** A rendered PDF draws a black line one point wide.
 
 An edge inside a merged cell is not drawn.
@@ -83,6 +89,11 @@ An edge inside a merged cell is not drawn.
 | The whole table's inside line 3 pt orange, the first row band's top 2 pt cyan | Cyan above each first-band row, orange above each second-band row |
 | A cell's bottom off, over a cell whose style top is 3 pt orange | No line |
 | Nothing stated, in a table with or without a style | Black, 4 pixels wide |
+| The first column band's left and right lines 2 pt red, the second's 5 pt blue | Blue on each edge between the bands, with either band before it |
+| The whole table's inside line 6 pt black, the right cell's own left line 1 pt green | Black, 6 pt |
+| On the table's left edge, the first cell's own line green, the style's left line grey | Green, in `zenodo-5118798-google-slides.pptx` slides 4 and 5 |
+
+The last three rows are from 2026-12-10. The first two are from a probe rendered at 144 pixels an inch.
 
 ### D4 — A table is drawn in its grid, and its rows grow to fit their text
 
@@ -91,12 +102,14 @@ An edge inside a merged cell is not drawn.
 - **The table is an HTML table, and the browser lays it out,** as it lays out text in a shape (00002). The browser measures the text, so it grows rows as the text it draws needs. Drawing the cells as SVG rectangles would need the row heights before layout, and the engine does not measure text.
 - **Each edge is drawn once.** Each cell draws the edges on its left and top as D3 resolves them. A cell at the table's right or bottom also draws those edges. Its other edges are `none`, which loses to any line in the browser's collapsed borders.
 - **The table's own fill is drawn behind its cells.** That fill is `a:tblPr`'s, else the style's `a:tblBg`.
+- **The dashed outline of a slide's table is drawn around the table as laid out,** not at its stated frame. PowerPoint reports a table's shape at its grid's width and its grown rows' height. Only the browser knows that height, so the outline is a CSS outline on the HTML table.
 
 **The evidence, from 2026-12-09.** In the probe deck of D2:
 
 - A table whose frame was 1,000,000 by 300,000 EMU was drawn at its grid's 3,600,000 by 700,000. Its yellow table fill showed behind its cells, and a cell's own blue fill covered it.
 - Rows stating 300,000 EMU grew to fit 18-point text. A row stating 0 grew to fit eight lines.
 - `zenodo-5118798-google-slides.pptx` states a frame of 3,000,000 EMU for tables whose grids are 7,239,000 to 8,809,475 EMU wide. Its PDF draws them at their grids. This is the frame [issue 5](https://github.com/mempipe/deckify/issues/5) is about.
+- On 2026-12-10, PowerPoint opened that deck and reported the shape of slide 2's table as 570 by 343.17 points. Its frame states 236.22 by 236.22, and its rows state 330 points in all.
 
 ### D5 — Merged cells
 
@@ -160,14 +173,13 @@ The fixtures were looked at again on 2026-12-09, after this build. `scripts/rend
 | Some cell text wraps where the PDF's does not. Examples are "add-ons" and "PDF & often web-based" in `zenodo-5118798-google-slides.pptx`, "17.2 ± 1.3" in `zenodo-5007775-ole-figures.pptx`, and "IQ=77 to 89" in `zenodo-904801-vertical-text.pptx` | 4 | 3 | Not measured. In the first deck the text is Arial in both drawings |
 | Rows are a little taller when the font is present. `zenodo-5118798-google-slides.pptx` slide 2 draws rows 32.4 points apart against 31.2 in the PDF | Most slides with a table | | Probably that lines are 1.2 times the text size, not the font's own line spacing, as in shapes. Not confirmed |
 
-A probe deck made on 2026-12-10, rendered as in D2, showed four more differences. No fixture slide shows them:
+A probe deck made on 2026-12-10, rendered as in D2, showed three more differences. No fixture slide shows them:
 
 - **A merged cell's top or left edge takes one line.** The engine draws the line it resolves at the cell's first column or row across the whole span. Under a cell merged across two columns, whose cells above stated red and green bottom lines, the PDF drew red and green segments, and the engine drew red across both.
-- **A cell's own line on the side after an edge loses to the style's line on the side before.** With the whole table's inside line 6 pt black, and the right cell's own left line 1 pt green, the PDF drew black and the engine draws green.
 - **A row merged across the table changes the last column.** Under a first row merged across three columns, with `firstCol` and `lastCol` on, the PDF gave the second row's last cell neither the last column's fill nor its right line. The engine gives it both. The merged row itself took the first column's fill and right line in both.
 - **A merged row in the first column is outlined along its bottom.** In the same table, the PDF also drew the first column's right line under the merged row, over the second and third cells. The engine draws the thin black line of an edge nothing states there, as D3 says.
 
-The same probe agreed with the engine on three rules: between the two column bands, the second band's line won on either side of the edge; a header row that states no fill showed its column bands' fills; and a cell merged down through two row bands took the first band's fill.
+The same probe agreed with the engine on a cell merged down through two row bands, which took the first band's fill. It also set D2's and D3's rules on header bands, band lines and the cell after an edge.
 
 A table in a group that doubles its children's size was drawn by its PDF at its grid's own size, at the group's offset, as the engine draws it.
 
