@@ -1,23 +1,26 @@
 //! Drawing a deck's slides as SVG: each slide on its background, with its
 //! layout's and master's shapes behind its own. Each shape is drawn with its
-//! fill and outline, and its text, its picture, or a label naming what it
-//! holds. The slide's own shapes are also outlined at their frames. The
-//! browser that shows the SVG lays out the text.
+//! fill and outline, and its text, its picture, its table, or a label naming
+//! what it holds. The slide's own shapes are also outlined at their frames.
+//! The browser that shows the SVG lays out the text.
 
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::fmt::Write;
 
 use crate::deck::{Deck, Frame, InlineKind, Paragraph, Rect, Shape, ShapeKind, TextBody};
-use crate::fill::{Background, End, Fill, FormatScheme, Geometry, GradientKind, Line, Turn};
+use crate::fill::{
+    Background, End, Fill, FormatScheme, Geometry, Gradient, GradientKind, Line, Turn,
+};
 use crate::geometry::{Definition, Drawn, Outline};
 use crate::import::{Backdrop, Base, Body, SourceShape};
-use crate::read::{created_placeholders, placeholder_sources};
+use crate::read::{created_placeholders, placeholder_sources, text_body};
 use crate::state::Basis;
 use crate::style::{
     Align, Anchor, Bullet, Caps, Color, ColorBase, Levels, ParagraphStyle, Placement, RunStyle,
     Spacing, ThemeStyle, decode, encode,
 };
+use crate::table::{Border, SourceTable, Styled};
 use crate::xml::{escape_attr, escape_text};
 
 const EMU_PER_POINT: f64 = 12700.0;
@@ -42,7 +45,7 @@ const LINE: f64 = 1.2;
 const DEFAULT_SIZE: f64 = 18.0;
 
 /// The left and right, and the top and bottom, inset of text whose body
-/// states none, in EMU.
+/// states none, in EMU. A table cell's margins default to the same.
 const DEFAULT_INSETS: [i64; 2] = [91440, 45720];
 
 /// The width of an outline that states none, in EMU: three quarters of a
@@ -54,8 +57,8 @@ const STYLE: &str = "p{margin:0;white-space:pre-wrap;overflow-wrap:break-word}\
 div.text{box-sizing:border-box;width:100%;height:100%;display:flex;flex-direction:column;padding:3.6px 7.2px;font-size:18px;line-height:1.2;font-family:Arial,sans-serif}\
 div.nowrap p{white-space:pre}\
 span.bullet{display:inline-block;line-height:0;text-indent:0;white-space:pre}\
-table{width:100%;height:100%;border-collapse:collapse;font-size:18px;line-height:1.2}\
-td{border:0.75px solid #888;padding:3.6px 7.2px;vertical-align:top}";
+table{border-collapse:collapse;table-layout:fixed;font-size:18px;line-height:1.2}\
+td{padding:0;vertical-align:top}";
 
 /// One SVG for each slide the deck shows, in order, in points. Text is in
 /// HTML, so a browser shows it and wraps it to its shape.
@@ -421,19 +424,12 @@ fn draw(
     match shape.kind {
         ShapeKind::Picture => picture(base, shape, at, svg),
         ShapeKind::Table => {
-            let rows = shape.table.iter().flat_map(|t| &t.rows);
-            let mut html = String::from("<table>");
-            for row in rows {
-                html.push_str("<tr>");
-                for cell in &row.cells {
-                    html.push_str("<td>");
-                    paragraphs(cell.paragraphs.iter().map(String::as_str), &mut html);
-                    html.push_str("</td>");
-                }
-                html.push_str("</tr>");
+            if let Origin::Own(SourceShape {
+                grid: Some(grid), ..
+            }) = origin
+            {
+                table(context, shape, grid, at, svg);
             }
-            html.push_str("</table>");
-            foreign(at, &html, svg);
         }
         ShapeKind::Graphic => {
             let uri = shape.graphic.as_deref().unwrap_or("graphic");
@@ -616,29 +612,14 @@ fn paint(context: &Context, fill: &Fill, at: Place, svg: &mut String) {
             }
             return;
         }
-        Fill::Solid(color) => match context.rgba(color) {
-            Some(rgba) => css_color(rgba),
+        Fill::Solid(_) | Fill::Pattern { .. } => match flat(context, fill) {
+            Some(color) => color,
             None => return,
-        },
-        Fill::Pattern {
-            foreground,
-            background,
-            share,
-        } => match (context.rgba(foreground), context.rgba(background)) {
-            (Some((fg, alpha)), Some((bg, _))) => {
-                let mix =
-                    |i: usize| (fg[i] as f64 * share + bg[i] as f64 * (1.0 - share)).round() as u8;
-                css_color(([mix(0), mix(1), mix(2)], alpha))
-            }
-            _ => return,
         },
         Fill::Gradient(gradient) => {
             let id = context.ids.get() + 1;
             context.ids.set(id);
-            let stops: Vec<(f64, ([u8; 3], f64))> = (gradient.stops.iter())
-                .filter_map(|(position, color)| Some((*position, context.rgba(color)?)))
-                .collect();
-            let stops: String = blend(&stops)
+            let stops: String = blend(&gradient_stops(context, gradient))
                 .into_iter()
                 .map(|(position, (rgb, alpha))| {
                     format!(
@@ -687,6 +668,30 @@ fn paint(context: &Context, fill: &Fill, at: Place, svg: &mut String) {
         }
     };
     write!(svg, r#"<rect {} fill="{paint}"/>"#, bounds(at)).expect("a string");
+}
+
+/// The colour of a solid fill, or of a pattern as its two colours mixed.
+fn flat(context: &Context, fill: &Fill) -> Option<String> {
+    match fill {
+        Fill::Solid(color) => context.rgba(color).map(css_color),
+        Fill::Pattern {
+            foreground,
+            background,
+            share,
+        } => {
+            let ((fg, alpha), (bg, _)) = (context.rgba(foreground)?, context.rgba(background)?);
+            let mix =
+                |i: usize| (fg[i] as f64 * share + bg[i] as f64 * (1.0 - share)).round() as u8;
+            Some(css_color(([mix(0), mix(1), mix(2)], alpha)))
+        }
+        _ => None,
+    }
+}
+
+fn gradient_stops(context: &Context, gradient: &Gradient) -> Vec<(f64, ([u8; 3], f64))> {
+    (gradient.stops.iter())
+        .filter_map(|(position, color)| Some((*position, context.rgba(color)?)))
+        .collect()
 }
 
 /// A gradient's stops, with stops between each pair so the browser's sRGB
@@ -926,16 +931,190 @@ fn image(base: &Base, part: &str, at: Place, svg: &mut String) {
     }
 }
 
+/// A table in its grid, from the frame's offset. The browser lays out the
+/// cells' text, and a row grows to fit it, as a rendered PDF's does.
+fn table(context: &Context, shape: &Shape, grid: &SourceTable, at: Place, svg: &mut String) {
+    let style = (grid.style.as_deref()).and_then(|id| context.base.table_style(id));
+    let master = context
+        .layout
+        .and_then(|l| context.base.masters.get(l.master?));
+    let [rows, columns] = [grid.rows.len(), grid.columns.len()];
+    let width: f64 = grid.columns.iter().map(|w| points(*w)).sum();
+    let height: f64 = grid.rows.iter().map(|r| points(r.height)).sum();
+    let background = match &grid.fill {
+        Some(fill) => Some(fill.clone()),
+        None => match style.and_then(|s| s.background.as_ref()) {
+            Some(Styled::Own(fill)) => Some(fill.clone()),
+            Some(Styled::Ref(reference)) => context.formats.and_then(|f| f.fill(reference)),
+            None => None,
+        },
+    };
+    let mut html = format!(r#"<table style="width:{}px"#, css(width));
+    if let Some(css_fill) = background.as_ref().and_then(|f| background_css(context, f)) {
+        write!(html, ";background:{css_fill}").expect("a string");
+    }
+    html.push_str(r#""><colgroup>"#);
+    for column in &grid.columns {
+        write!(html, r#"<col style="width:{}px"/>"#, css(points(*column))).expect("a string");
+    }
+    html.push_str("</colgroup>");
+    // Each cell draws the edges on its left and top, and on its right and
+    // bottom at the table's edge, so every edge is drawn once, as the
+    // table resolves it.
+    let edge = |across: bool, line: usize, at: usize| {
+        border_css(context, grid.edge(style, across, line, at))
+    };
+    for (r, row) in grid.rows.iter().enumerate() {
+        write!(html, r#"<tr style="height:{}px">"#, css(points(row.height))).expect("a string");
+        for (c, cell) in row.cells.iter().enumerate().take(columns) {
+            if cell.covered {
+                continue;
+            }
+            let [across, down] = [cell.span[0].min(columns - c), cell.span[1].min(rows - r)];
+            let margin = |i: usize| css(points(cell.margins[i].unwrap_or(DEFAULT_INSETS[i % 2])));
+            let mut td = format!(
+                "padding:{}px {}px {}px {}px",
+                margin(1),
+                margin(2),
+                margin(3),
+                margin(0)
+            );
+            match cell.anchor {
+                Some(Anchor::Middle) => td.push_str(";vertical-align:middle"),
+                Some(Anchor::Bottom) => td.push_str(";vertical-align:bottom"),
+                Some(Anchor::Top) | None => {}
+            }
+            let fill = match grid.fill(style, (r, c)) {
+                Some(Styled::Own(fill)) => Some(fill.clone()),
+                Some(Styled::Ref(reference)) => context.formats.and_then(|f| f.fill(&reference)),
+                None => None,
+            };
+            if let Some(css_fill) = fill.as_ref().and_then(|f| background_css(context, f)) {
+                write!(td, ";background:{css_fill}").expect("a string");
+            }
+            let right = match c + across == columns {
+                true => edge(false, columns, r),
+                false => "none".to_string(),
+            };
+            let bottom = match r + down == rows {
+                true => edge(true, rows, c),
+                false => "none".to_string(),
+            };
+            write!(
+                td,
+                ";border-left:{};border-top:{};border-right:{right};border-bottom:{bottom}",
+                edge(false, c, r),
+                edge(true, r, c),
+            )
+            .expect("a string");
+            html.push_str("<td");
+            if across > 1 {
+                write!(html, r#" colspan="{across}""#).expect("a string");
+            }
+            if down > 1 {
+                write!(html, r#" rowspan="{down}""#).expect("a string");
+            }
+            write!(html, r#" style="{}">"#, escape_attr(&td)).expect("a string");
+            if let Some(body) = &cell.body {
+                let text = grid.text(style, (r, c));
+                let styles = Styles {
+                    body: Some(body),
+                    lists: vec![&body.levels],
+                    font: Some(&text),
+                    fallback: master.map(|m| &m.text_styles.other),
+                    theme: context.theme,
+                    map: context.map,
+                    placement: Placement::default(),
+                    scale: 1.0,
+                };
+                paragraphs(
+                    &styles,
+                    &text_body(&shape.id, &body.seed, Some(body)),
+                    &mut html,
+                );
+            }
+            html.push_str("</td>");
+        }
+        html.push_str("</tr>");
+    }
+    html.push_str("</table>");
+    let grid_at = Place {
+        width,
+        height,
+        ..at
+    };
+    foreign(grid_at, &html, svg);
+}
+
+/// A cell's or table's fill as a CSS background. A picture is left out.
+fn background_css(context: &Context, fill: &Fill) -> Option<String> {
+    match fill {
+        Fill::Gradient(gradient) => {
+            let stops: Vec<String> = blend(&gradient_stops(context, gradient))
+                .into_iter()
+                .map(|(position, color)| format!("{} {}%", css_color(color), css(position * 100.0)))
+                .collect();
+            match (gradient.kind, stops.first()) {
+                // CSS measures a direction from pointing up, the file from
+                // pointing right.
+                (GradientKind::Linear(degrees), _) => Some(format!(
+                    "linear-gradient({}deg,{})",
+                    css(degrees + 90.0),
+                    stops.join(",")
+                )),
+                (GradientKind::Path(_), Some(first)) => {
+                    Some(first.split(' ').next().unwrap_or_default().to_string())
+                }
+                (GradientKind::Path(_), None) => None,
+            }
+        }
+        fill => flat(context, fill),
+    }
+}
+
+/// An edge of a table cell as a CSS border. A rendered PDF draws an edge
+/// that nothing states as a thin black line.
+fn border_css(context: &Context, border: Border) -> String {
+    let line = match border {
+        Border::Own(line) | Border::Style(Styled::Own(line)) => line.clone(),
+        Border::Style(Styled::Ref(reference)) => {
+            match context.formats.and_then(|f| f.line(reference)) {
+                Some(line) => line,
+                None => return "none".to_string(),
+            }
+        }
+        Border::Unstated => return "1px solid #000".to_string(),
+    };
+    let color = match &line.fill {
+        Some(Fill::Solid(color)) => context.rgba(color),
+        Some(Fill::Gradient(gradient)) => gradient.stops.first().and_then(|(_, c)| context.rgba(c)),
+        Some(Fill::Pattern { foreground, .. }) => context.rgba(foreground),
+        _ => None,
+    };
+    let width = points(line.width.unwrap_or(DEFAULT_LINE));
+    let Some(color) = color.filter(|_| width > 0.0) else {
+        return "none".to_string();
+    };
+    let kind = match line.dash.as_deref() {
+        None | Some("solid") => "solid",
+        Some("dot" | "sysDot") => "dotted",
+        Some(_) => "dashed",
+    };
+    format!("{}px {kind} {}", css(width), css_color(color))
+}
+
 /// Where a shape's text takes what it does not state, nearest first.
 struct Styles<'a> {
     body: Option<&'a Body>,
     /// The shape's own list style, then its layout placeholder's and its
     /// master placeholder's.
     lists: Vec<&'a Levels>,
-    /// The font and colour of the shape's theme style reference.
+    /// The font and colour of the shape's theme style reference, or a table
+    /// cell's text properties from its table.
     font: Option<&'a RunStyle>,
-    /// The master's text style for the placeholder's kind, or for text
-    /// outside a placeholder the presentation's default.
+    /// The master's text style for the placeholder's kind, its other style
+    /// for a table cell, or for other text outside a placeholder the
+    /// presentation's default.
     fallback: Option<&'a Levels>,
     theme: Option<&'a ThemeStyle>,
     map: Option<&'a HashMap<String, String>>,
@@ -980,8 +1159,8 @@ impl<'a> Styles<'a> {
                 match kind {
                     "title" | "ctrTitle" => master.map(|m| &m.text_styles.title),
                     // A footer, date or slide number takes the presentation's
-                    // default, as text outside a placeholder does. No text
-                    // was seen to take the master's other style.
+                    // default, as text outside a placeholder does. Only a
+                    // table cell was seen to take the master's other style.
                     "dt" | "ftr" | "sldNum" => Some(&context.base.default_style),
                     _ => master.map(|m| &m.text_styles.body),
                 }
@@ -1118,10 +1297,7 @@ impl<'a> Styles<'a> {
 
 fn text(styles: &Styles, body: &TextBody, at: Place, svg: &mut String) {
     let placement = styles.placement;
-    let reduction = placement.shrink.map_or(0.0, |[_, reduction]| reduction);
     let nowrap = placement.wrap == Some(false);
-    let edge_spacing = placement.edge_spacing == Some(true);
-    let last = body.paragraphs.len().saturating_sub(1);
     let mut frame = String::new();
     if placement.insets.iter().any(Option::is_some) {
         let inset = |i: usize, default: i64| css(points(placement.insets[i].unwrap_or(default)));
@@ -1155,6 +1331,18 @@ fn text(styles: &Styles, body: &TextBody, at: Place, svg: &mut String) {
         .expect("a string");
     }
     html.push('>');
+    paragraphs(styles, body, &mut html);
+    html.push_str("</div>");
+    foreign(at, &html, svg);
+}
+
+/// A text body's paragraphs as HTML.
+fn paragraphs(styles: &Styles, body: &TextBody, html: &mut String) {
+    let placement = styles.placement;
+    let reduction = placement.shrink.map_or(0.0, |[_, reduction]| reduction);
+    let nowrap = placement.wrap == Some(false);
+    let edge_spacing = placement.edge_spacing == Some(true);
+    let last = body.paragraphs.len().saturating_sub(1);
     // The scheme, start and number each list level is at.
     let mut numbers: [Option<(String, u32, u32)>; 9] = Default::default();
     for (index, paragraph) in body.paragraphs.iter().enumerate() {
@@ -1256,7 +1444,7 @@ fn text(styles: &Styles, body: &TextBody, at: Place, svg: &mut String) {
                 }
             };
             if let Some(shown) = shown {
-                bullet(styles, &style, &lead, &shown, indent, &mut html);
+                bullet(styles, &style, &lead, &shown, indent, html);
             }
         }
 
@@ -1283,8 +1471,6 @@ fn text(styles: &Styles, body: &TextBody, at: Place, svg: &mut String) {
         }
         html.push_str("</p>");
     }
-    html.push_str("</div>");
-    foreign(at, &html, svg);
 }
 
 /// A paragraph's bullet, in the hanging indent before its first line. It
@@ -1383,15 +1569,6 @@ fn roman(mut n: u32) -> String {
         }
     }
     out
-}
-
-fn paragraphs<'a>(texts: impl Iterator<Item = &'a str>, html: &mut String) {
-    for text in texts {
-        match text.is_empty() {
-            true => html.push_str("<p><br/></p>"),
-            false => write!(html, "<p>{}</p>", escape_text(text)).expect("a string"),
-        }
-    }
 }
 
 fn foreign(at: Place, html: &str, svg: &mut String) {

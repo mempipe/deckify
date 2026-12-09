@@ -42,4 +42,4 @@ The outcome is true when:
 
 ## Open questions
 
-- A table names its style by an ID. A file usually carries the definition of each style it uses, but 5 slides in 3 decks name the default style, Medium Style 2 - Accent 1, without its definition. The standard names built-in styles but does not define them. Should the engine carry a definition of that one style, or draw those tables with only the cells' own properties? A definition is in `opc-PB001-Input1.pptx`, a Microsoft test file under the MIT license, and in two public-domain fixture decks.
+None.

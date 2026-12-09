@@ -10,9 +10,12 @@ use roxmltree::Node;
 use crate::deck::{Rect, ShapeKind, Size};
 use crate::error::OpenError;
 use crate::fill::{self, Background, FormatScheme, Look};
-use crate::package::{Package, REL_SLIDE, REL_SLIDE_LAYOUT, REL_SLIDE_MASTER, REL_THEME};
+use crate::package::{
+    Package, REL_SLIDE, REL_SLIDE_LAYOUT, REL_SLIDE_MASTER, REL_TABLE_STYLES, REL_THEME,
+};
 use crate::state::{Basis, Item};
 use crate::style::{self, Levels, ParagraphStyle, Placement, RunStyle, ThemeStyle};
+use crate::table::{self, SourceTable, TableStyle};
 use crate::xml::{self, A, P, P14, R};
 
 /// PowerPoint accepts slide IDs from 256 up to, but not including, 2^31.
@@ -46,6 +49,9 @@ pub struct Base {
     /// The presentation's default text style, which text outside a
     /// placeholder takes.
     pub(crate) default_style: Levels,
+    /// The table styles the deck defines, then those the engine carries
+    /// that it does not.
+    pub(crate) table_styles: Vec<TableStyle>,
 }
 
 /// How a name in a namespace is written at some place in a part: the prefix
@@ -105,6 +111,8 @@ pub(crate) struct SourceMaster {
 pub(crate) struct TextStyles {
     pub title: Levels,
     pub body: Levels,
+    /// Text in a table cell takes it; text outside a placeholder does not.
+    pub other: Levels,
 }
 
 pub(crate) struct SourceLayout {
@@ -145,6 +153,8 @@ pub(crate) struct SourceShape {
     pub graphic: Option<String>,
     /// A table's rows, each cell as the text of its paragraphs.
     pub table: Option<Vec<Vec<Vec<String>>>>,
+    /// A table's grid, cells and style.
+    pub grid: Option<SourceTable>,
     pub element: Option<String>,
     pub child_space: Option<Rect>,
     pub children: Vec<SourceShape>,
@@ -257,6 +267,7 @@ impl Base {
             default_style: xml::child(root, P, "defaultTextStyle")
                 .map(Levels::read)
                 .unwrap_or_default(),
+            table_styles: Vec::new(),
             presentation,
             package,
         };
@@ -275,6 +286,17 @@ impl Base {
                 && rel_type == REL_SLIDE_MASTER
             {
                 base.master(&part)?;
+            }
+        }
+
+        if let Some(part) = base.package.related_part(&main, REL_TABLE_STYLES) {
+            let text = base.package.read_text(&part)?;
+            let doc = xml::parse(&part, &text.text)?;
+            base.table_styles = table::styles(doc.root_element());
+        }
+        for style in table::carried() {
+            if !base.table_styles.iter().any(|s| s.id == style.id) {
+                base.table_styles.push(style);
             }
         }
 
@@ -380,6 +402,7 @@ impl Base {
             text_styles: TextStyles {
                 title: levels("titleStyle"),
                 body: levels("bodyStyle"),
+                other: levels("otherStyle"),
             },
             color_map: (xml::child(root, P, "clrMap"))
                 .map(style::color_map)
@@ -462,6 +485,10 @@ impl Base {
             formats,
         });
         Ok(self.themes.len() - 1)
+    }
+
+    pub(crate) fn table_style(&self, id: &str) -> Option<&TableStyle> {
+        self.table_styles.iter().find(|s| s.id == id)
     }
 
     /// The text every editable text body starts from, by shape. A replica
@@ -605,6 +632,7 @@ impl ShapeReader<'_> {
             image: None,
             graphic: None,
             table: None,
+            grid: None,
             element: None,
             child_space: None,
             children: Vec::new(),
@@ -691,6 +719,9 @@ impl ShapeReader<'_> {
                 if let Some(table) = data.and_then(|d| xml::child(d, A, "tbl")) {
                     shape.kind = ShapeKind::Table;
                     shape.table = Some(read_table(table));
+                    let picture = |rid: &str| picture_part(self.package, self.part, rid);
+                    let body = |tc: Node| Some(self.text_body(tc, xml::child(tc, A, "txBody")?));
+                    shape.grid = Some(table::read(table, &picture, &body));
                 }
             }
             _ => {}
@@ -699,7 +730,6 @@ impl ShapeReader<'_> {
     }
 
     fn body(&self, sp: Node) -> Option<Body> {
-        let text = sp.document().input_text();
         let Some(body) = xml::child(sp, P, "txBody") else {
             // A text body follows the properties and the style.
             let before = xml::elements(sp)
@@ -720,7 +750,13 @@ impl ShapeReader<'_> {
                 placement: Placement::default(),
             });
         };
+        Some(self.text_body(sp, body))
+    }
 
+    /// A text body's paragraphs, runs and properties, from `p:txBody` or a
+    /// table cell's `a:txBody`.
+    fn text_body(&self, sp: Node, body: Node) -> Body {
+        let text = sp.document().input_text();
         let mut paragraphs = Vec::new();
         let mut leaves = Vec::new();
         let mut seed = Vec::new();
@@ -801,7 +837,7 @@ impl ShapeReader<'_> {
             _ => body.range().end..body.range().end,
         };
         debug_assert!(text.len() >= site.end);
-        Some(Body {
+        Body {
             site: BodySite::Paragraphs(site),
             paragraphs,
             leaves,
@@ -815,7 +851,7 @@ impl ShapeReader<'_> {
             placement: (xml::child(body, A, "bodyPr"))
                 .map(Placement::read)
                 .unwrap_or_default(),
-        })
+        }
     }
 }
 

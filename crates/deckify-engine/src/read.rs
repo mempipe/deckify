@@ -319,7 +319,7 @@ fn created_shapes(base: &Base, state: &State, slide: &NodeId, layout: &SourceLay
         .collect()
 }
 
-fn text_body(shape: &NodeId, items: &[Item], body: Option<&Body>) -> TextBody {
+pub(crate) fn text_body(shape: &NodeId, items: &[Item], body: Option<&Body>) -> TextBody {
     let lock = body.and_then(|b| b.lock);
     let support = match lock {
         Some(_) => Support::ReadOnly,
