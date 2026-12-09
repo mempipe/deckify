@@ -24,10 +24,11 @@ pub(crate) struct Definition {
     paths: Vec<Path>,
 }
 
+/// A named formula, such as an adjust value a shape states.
 #[derive(Debug, Clone, PartialEq)]
-struct Guide {
-    name: String,
-    formula: String,
+pub(crate) struct Guide {
+    pub name: String,
+    pub formula: String,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -91,18 +92,6 @@ impl Definition {
 
     /// Reads an `a:custGeom`, or a preset's element in the definitions.
     pub fn read(geometry: Node) -> Definition {
-        let guides = |name: &str| -> Vec<Guide> {
-            (xml::child(geometry, A, name)
-                .into_iter()
-                .flat_map(xml::elements))
-            .filter_map(|gd| {
-                Some(Guide {
-                    name: gd.attribute("name")?.to_string(),
-                    formula: gd.attribute("fmla")?.to_string(),
-                })
-            })
-            .collect()
-        };
         let text = xml::child(geometry, A, "rect").and_then(|rect| {
             Some(["l", "t", "r", "b"].map(|side| rect.attribute(side).map(str::to_string)))
                 .and_then(|sides| {
@@ -131,22 +120,25 @@ impl Definition {
         })
         .collect();
         Definition {
-            adjust: guides("avLst"),
-            guides: guides("gdLst"),
+            adjust: guides(geometry, "avLst"),
+            guides: guides(geometry, "gdLst"),
             text,
             paths,
         }
     }
 
-    /// The geometry at a frame of `size` EMU, drawn at `at`: x, y, width
-    /// and height in points. `adjust` replaces the definition's adjust
-    /// values of the same name.
-    pub fn outline(&self, adjust: &[Guide2], size: [f64; 2], at: [f64; 4]) -> Outline {
-        let [w, h] = size;
+    /// The geometry at `at`: x, y, width and height in points. It is
+    /// evaluated at the size it is drawn, so a shape in a group that
+    /// stretches it unevenly keeps round corners round. `adjust` replaces
+    /// the definition's adjust values of the same name.
+    pub fn outline(&self, adjust: &[Guide], at: [f64; 4]) -> Outline {
+        // Formulas are in EMU, as the file states them.
+        let scale = 1.0 / 12700.0;
+        let [w, h] = [at[2] / scale, at[3] / scale];
         let mut values = builtins(w, h);
         for guide in &self.adjust {
-            let stated = adjust.iter().find(|a| a.0 == guide.name);
-            let formula = stated.map_or(guide.formula.as_str(), |a| a.1.as_str());
+            let stated = adjust.iter().find(|a| a.name == guide.name);
+            let formula = stated.map_or(guide.formula.as_str(), |a| a.formula.as_str());
             let value = evaluate(formula, &values);
             values.insert(guide.name.clone(), value);
         }
@@ -154,24 +146,18 @@ impl Definition {
             let value = evaluate(&guide.formula, &values);
             values.insert(guide.name.clone(), value);
         }
-        // Points per EMU across and down. A frame with no width or height,
-        // such as a straight line's, takes the other direction's scale.
-        let fallback = 1.0 / 12700.0;
-        let sx = if w > 0.0 { at[2] / w } else { 0.0 };
-        let sy = if h > 0.0 { at[3] / h } else { 0.0 };
-        let (sx, sy) = match (sx, sy) {
-            (0.0, 0.0) => (fallback, fallback),
-            (0.0, sy) => (sy, sy),
-            (sx, 0.0) => (sx, sx),
-            both => both,
-        };
         let paths = (self.paths.iter())
-            .map(|path| path.draw(&values, [w, h], [at[0], at[1], sx, sy]))
+            .map(|path| path.draw(&values, [w, h], [at[0], at[1], scale]))
             .collect();
         let text = match &self.text {
             Some(sides) => {
                 let [l, t, r, b] = sides.each_ref().map(|s| value(s, &values));
-                [at[0] + l * sx, at[1] + t * sy, (r - l) * sx, (b - t) * sy]
+                [
+                    at[0] + l * scale,
+                    at[1] + t * scale,
+                    (r - l) * scale,
+                    (b - t) * scale,
+                ]
             }
             None => at,
         };
@@ -179,19 +165,21 @@ impl Definition {
     }
 }
 
-/// An adjust value a shape states: its name and formula.
-pub(crate) type Guide2 = (String, String);
-
 /// The adjust values an `a:prstGeom` states in its `a:avLst`.
-pub(crate) fn adjustments(geometry: Node) -> Vec<Guide2> {
-    (xml::child(geometry, A, "avLst")
+pub(crate) fn adjustments(geometry: Node) -> Vec<Guide> {
+    guides(geometry, "avLst")
+}
+
+/// The guides in a geometry's list, such as `a:gdLst`.
+fn guides(geometry: Node, list: &str) -> Vec<Guide> {
+    (xml::child(geometry, A, list)
         .into_iter()
         .flat_map(xml::elements))
     .filter_map(|gd| {
-        Some((
-            gd.attribute("name")?.to_string(),
-            gd.attribute("fmla")?.to_string(),
-        ))
+        Some(Guide {
+            name: gd.attribute("name")?.to_string(),
+            formula: gd.attribute("fmla")?.to_string(),
+        })
     })
     .collect()
 }
@@ -222,10 +210,10 @@ fn command(el: Node) -> Option<Command> {
 }
 
 impl Path {
-    /// The path in points. `place` is the frame's x and y in points, and the
-    /// points per EMU across and down.
-    fn draw(&self, values: &HashMap<String, f64>, size: [f64; 2], place: [f64; 4]) -> Drawn {
-        let [x0, y0, sx, sy] = place;
+    /// The path in points. `size` is the frame's in EMU, and `place` its
+    /// x and y in points and the points per EMU.
+    fn draw(&self, values: &HashMap<String, f64>, size: [f64; 2], place: [f64; 3]) -> Drawn {
+        let [x0, y0, scale] = place;
         // A path that states its own size is stretched to the frame.
         let stretch = [0, 1].map(|i| match self.size[i] {
             Some(own) if own > 0.0 => size[i] / own,
@@ -233,8 +221,8 @@ impl Path {
         });
         let at = |p: &[String; 2]| -> [f64; 2] {
             [
-                x0 + value(&p[0], values) * stretch[0] * sx,
-                y0 + value(&p[1], values) * stretch[1] * sy,
+                x0 + value(&p[0], values) * stretch[0] * scale,
+                y0 + value(&p[1], values) * stretch[1] * scale,
             ]
         };
         let mut d = String::new();
@@ -281,12 +269,16 @@ impl Path {
                 }
                 Command::Arc(arc) => {
                     let [wr, hr, start_angle, swing] = arc.each_ref().map(|v| value(v, values));
-                    let [rx, ry] = [wr * stretch[0] * sx, hr * stretch[1] * sy];
+                    let [rx, ry] = [wr * stretch[0] * scale, hr * stretch[1] * scale];
                     let from = current;
-                    current = arc_to(&mut d, &mut trail, current, [rx, ry], start_angle, swing);
+                    let ellipse = Ellipse {
+                        own: [wr, hr],
+                        drawn: [rx, ry],
+                    };
+                    current = arc_to(&mut d, &mut trail, current, ellipse, start_angle, swing);
                     // The arc stays on its ellipse, so the ellipse's box
                     // bounds it.
-                    let t = parameter([rx, ry], start_angle);
+                    let t = parameter([wr, hr], start_angle);
                     let centre = [from[0] - rx * t.cos(), from[1] - ry * t.sin()];
                     reach.extend([
                         [centre[0] - rx, centre[1] - ry],
@@ -333,20 +325,31 @@ impl Path {
     }
 }
 
-/// Draws an arc of the ellipse with radii `r` from `from`, which sits on it
-/// at `start` 60000ths of a degree, through `swing`. Returns the end.
+/// An arc's radii in its path's own space, and drawn in points.
+struct Ellipse {
+    own: [f64; 2],
+    drawn: [f64; 2],
+}
+
+/// Draws an arc of `ellipse` from `from`, which sits on it at `start`
+/// 60000ths of a degree, through `swing`. Returns the end.
+///
+/// The angles are in the path's own space. Stretching a path to its frame
+/// scales each axis on its own, which keeps an ellipse's parameter, so the
+/// parameter is found there and drawn at the stretched radii.
 fn arc_to(
     d: &mut String,
     trail: &mut Vec<[f64; 2]>,
     from: [f64; 2],
-    r: [f64; 2],
+    ellipse: Ellipse,
     start: f64,
     swing: f64,
 ) -> [f64; 2] {
-    let [rx, ry] = r;
+    let [rx, ry] = ellipse.drawn;
     if rx <= 0.0 || ry <= 0.0 {
         return from;
     }
+    let r = ellipse.own;
     let t0 = parameter(r, start);
     let centre = [from[0] - rx * t0.cos(), from[1] - ry * t0.sin()];
     // SVG cannot draw a whole turn as one arc, so a swing over half a turn
@@ -414,7 +417,8 @@ fn builtins(w: f64, h: f64) -> HashMap<String, f64> {
 
 fn value(token: &str, values: &HashMap<String, f64>) -> f64 {
     match token.parse::<f64>() {
-        Ok(number) => number,
+        Ok(number) if number.is_finite() => number,
+        Ok(_) => 0.0,
         Err(_) => values.get(token).copied().unwrap_or(0.0),
     }
 }
@@ -429,7 +433,7 @@ fn evaluate(formula: &str, values: &HashMap<String, f64>) -> f64 {
     let (x, y, z) = (arg(0), arg(1), arg(2));
     let radians = |a: f64| a / 60000.0 * PI / 180.0;
     let angle = |r: f64| r * 180.0 / PI * 60000.0;
-    match op {
+    let result = match op {
         "*/" => {
             if z == 0.0 {
                 0.0
@@ -465,7 +469,9 @@ fn evaluate(formula: &str, values: &HashMap<String, f64>) -> f64 {
         "pin" => y.clamp(x.min(z), z.max(x)),
         "sqrt" => x.max(0.0).sqrt(),
         _ => x,
-    }
+    };
+    // A guide that is no number, such as one divided by 0, is drawn as 0.
+    if result.is_finite() { result } else { 0.0 }
 }
 
 /// A coordinate in an SVG path, to a thousandth of a point.
@@ -478,49 +484,80 @@ fn n(value: f64) -> String {
 mod tests {
     use super::*;
 
+    /// A preset drawn at 10, 20 points, `size` points wide and high.
     fn draw(name: &str, adjust: &[(&str, &str)], size: [f64; 2]) -> Outline {
-        let adjust: Vec<Guide2> = (adjust.iter())
-            .map(|(k, v)| (k.to_string(), v.to_string()))
+        let adjust: Vec<Guide> = (adjust.iter())
+            .map(|(name, formula)| Guide {
+                name: name.to_string(),
+                formula: formula.to_string(),
+            })
             .collect();
-        let at = [10.0, 20.0, size[0] / 12700.0, size[1] / 12700.0];
-        Definition::preset(name).unwrap().outline(&adjust, size, at)
+        let at = [10.0, 20.0, size[0], size[1]];
+        Definition::preset(name).unwrap().outline(&adjust, at)
+    }
+
+    /// The numbers in a path's data, in order.
+    fn numbers(d: &str) -> Vec<f64> {
+        d.split(|c: char| c.is_ascii_alphabetic() || c == ' ')
+            .filter(|t| !t.is_empty())
+            .map(|t| t.parse().unwrap())
+            .collect()
     }
 
     #[test]
-    fn every_preset_in_the_standard_is_read() {
-        let names = [
-            "rect",
-            "ellipse",
-            "roundRect",
-            "rightArrow",
-            "line",
-            "straightConnector1",
-            "bentConnector3",
-            "triangle",
-            "cloudCallout",
-            "leftBrace",
-            "leftBracket",
-            "flowChartTerminator",
-            "flowChartProcess",
-            "flowChartDelay",
-        ];
+    fn every_preset_in_the_standard_is_drawn() {
+        let text = PRESETS.trim_start_matches('\u{feff}');
+        let document = roxmltree::Document::parse(text).unwrap();
+        let names: Vec<&str> = (xml::elements(document.root_element()))
+            .map(|shape| shape.tag_name().name())
+            .collect();
+        assert_eq!(names.len(), 187);
         for name in names {
-            let definition = Definition::preset(name).unwrap_or_else(|| panic!("{name}"));
-            assert!(!definition.paths.is_empty(), "{name}");
+            for size in [[100.0, 100.0], [200.0, 50.0], [30.0, 120.0]] {
+                let outline = draw(name, &[], size);
+                assert!(!outline.paths.is_empty(), "{name}");
+                for path in &outline.paths {
+                    let finite = numbers(&path.d).iter().all(|v| v.is_finite());
+                    assert!(finite, "{name} at {size:?}: {}", path.d);
+                }
+                assert!(outline.text.iter().all(|v| v.is_finite()), "{name}");
+            }
         }
         assert!(Definition::preset("notAShape").is_none());
     }
 
     #[test]
+    fn an_arc_keeps_its_curve_when_its_path_is_stretched() {
+        // A quarter of a circle in a square path space, from 45 to 135
+        // degrees, stretched twice as wide.
+        let xml = r#"<a:custGeom xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:pathLst><a:path w="200" h="200"><a:moveTo><a:pt x="170.710678" y="170.710678"/></a:moveTo><a:arcTo wR="100" hR="100" stAng="2700000" swAng="5400000"/></a:path></a:pathLst></a:custGeom>"#;
+        let document = roxmltree::Document::parse(xml).unwrap();
+        let definition = Definition::read(document.root_element());
+        let d = &definition.outline(&[], [0.0, 0.0, 400.0, 200.0]).paths[0].d;
+        assert!(d.ends_with("58.579 170.711"), "{d}");
+        // A cloud closes about where it starts at any shape of frame. Its
+        // definition leaves a gap of about 0.3 points in 100.
+        for size in [[100.0, 100.0], [200.0, 100.0], [50.0, 100.0]] {
+            let body = &draw("cloud", &[], size).paths[0].d;
+            let values = numbers(body.trim_end_matches('Z'));
+            let (start, end) = (&values[..2], &values[values.len() - 2..]);
+            assert!(
+                (start[0] - end[0]).abs() < 0.5 && (start[1] - end[1]).abs() < 0.5,
+                "{size:?}: {body}"
+            );
+        }
+    }
+
+    #[test]
     fn a_rectangle_is_its_frame_and_its_text_box() {
-        let outline = draw("rect", &[], [1270000.0, 635000.0]);
+        let outline = draw("rect", &[], [100.0, 50.0]);
         assert_eq!(outline.paths[0].d, "M10 20L110 20L110 70L10 70Z");
         assert_eq!(outline.text, [10.0, 20.0, 100.0, 50.0]);
     }
 
     #[test]
     fn an_ellipse_is_four_quarter_arcs_and_its_text_box_sits_inside() {
-        let outline = draw("ellipse", &[], [1270000.0, 635000.0]);
+        let outline = draw("ellipse", &[], [100.0, 50.0]);
         let d = &outline.paths[0].d;
         assert!(d.starts_with("M10 45A50 25 0 0 1 60 20A50 25"), "{d}");
         // The text box is the square inscribed at 45 degrees.
@@ -531,7 +568,7 @@ mod tests {
     #[test]
     fn a_shape_states_its_own_adjust_values() {
         // The corner radius is the adjust value's share of the short side.
-        let rounded = |adjust: &[(&str, &str)]| draw("roundRect", adjust, [1270000.0, 635000.0]);
+        let rounded = |adjust: &[(&str, &str)]| draw("roundRect", adjust, [100.0, 50.0]);
         assert!(rounded(&[]).paths[0].d.starts_with("M10 28.33"));
         assert!(
             rounded(&[("adj", "val 50000")]).paths[0]
@@ -542,7 +579,7 @@ mod tests {
 
     #[test]
     fn a_line_reports_its_ends() {
-        let outline = draw("line", &[], [1270000.0, 0.0]);
+        let outline = draw("line", &[], [100.0, 0.0]);
         let path = &outline.paths[0];
         assert_eq!(path.d, "M10 20L110 20");
         assert!(path.stroked);
@@ -557,7 +594,7 @@ mod tests {
         let xml = r#"<a:custGeom xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:avLst/><a:gdLst/><a:rect l="0" t="0" r="r" b="b"/><a:pathLst><a:path w="2" h="2"><a:moveTo><a:pt x="1" y="0"/></a:moveTo><a:lnTo><a:pt x="2" y="2"/></a:lnTo><a:lnTo><a:pt x="0" y="2"/></a:lnTo><a:close/></a:path></a:pathLst></a:custGeom>"#;
         let document = roxmltree::Document::parse(xml).unwrap();
         let definition = Definition::read(document.root_element());
-        let outline = definition.outline(&[], [1270000.0, 635000.0], [0.0, 0.0, 100.0, 50.0]);
+        let outline = definition.outline(&[], [0.0, 0.0, 100.0, 50.0]);
         assert_eq!(outline.paths[0].d, "M50 0L100 50L0 50Z");
     }
 
@@ -571,5 +608,8 @@ mod tests {
         assert_eq!(evaluate("at2 1 1", &values).round(), 2_700_000.0);
         assert_eq!(evaluate("cos 100 cd2", &values).round(), -100.0);
         assert_eq!(evaluate("mod 3 4 0", &values), 5.0);
+        // A file can state what no number is, and draws it as 0.
+        assert_eq!(evaluate("pin NaN 1 NaN", &values), 0.0);
+        assert_eq!(evaluate("*/ 1 1 0", &values), 0.0);
     }
 }

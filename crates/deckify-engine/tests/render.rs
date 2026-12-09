@@ -1201,3 +1201,110 @@ fn text_sits_in_its_geometrys_text_box() {
         assert!((got - want).abs() < 0.01, "{got} vs {want}");
     }
 }
+
+/// How a node's ancestors scale it across and down, from their `scale`
+/// and half-turn transforms.
+fn mirrored(node: Node) -> [i32; 2] {
+    let mut signs = [1, 1];
+    for transform in node.ancestors().filter_map(|n| n.attribute("transform")) {
+        if transform.starts_with("rotate(180") {
+            signs = signs.map(|s| -s);
+        }
+        if let Some(scale) = transform.split("scale(").nth(1) {
+            let mut factors = scale.split([' ', ')']).map(|v| v.parse::<i32>().unwrap());
+            signs = [
+                signs[0] * factors.next().unwrap(),
+                signs[1] * factors.next().unwrap(),
+            ];
+        }
+    }
+    signs
+}
+
+#[test]
+fn a_flipped_group_mirrors_its_shapes_but_not_their_text() {
+    const GROUP: &str = r#"<a:xfrm><a:off x="8000000" y="5000000"/>"#;
+    let text_in = |flips: &str| {
+        let xfrm = format!(r#"<a:xfrm {flips}><a:off x="8000000" y="5000000"/>"#);
+        let (_, page) = patched_rectangle(GROUP, &xfrm);
+        let page = Document::parse(&page).unwrap();
+        let left = shape(&page, "slide:257/shape:7");
+        let text = (left.descendants())
+            .find(|n| n.has_tag_name("foreignObject"))
+            .unwrap();
+        let outline = left.descendants().find(|n| n.has_tag_name("rect")).unwrap();
+        (mirrored(outline), mirrored(text))
+    };
+    // Across: the outline is mirrored, and the text reads as before.
+    assert_eq!(text_in(r#"flipH="1""#), ([-1, 1], [1, 1]));
+    // Down: the text is turned upside down, not mirrored.
+    assert_eq!(text_in(r#"flipV="1""#), ([1, -1], [-1, -1]));
+    // Both: the same half turn.
+    assert_eq!(text_in(r#"flipH="1" flipV="1""#), ([-1, -1], [-1, -1]));
+}
+
+#[test]
+fn a_connector_draws_the_heads_it_states_and_none_it_turns_off() {
+    let (session, page) = patched_rectangle(
+        r#"<a:prstGeom prst="line"><a:avLst/></a:prstGeom></p:spPr></p:cxnSp>"#,
+        r#"<a:prstGeom prst="line"><a:avLst/></a:prstGeom><a:ln w="12700"><a:solidFill><a:srgbClr val="000000"/></a:solidFill><a:headEnd type="none"/><a:tailEnd type="triangle"/></a:ln></p:spPr></p:cxnSp>"#,
+    );
+    let page = Document::parse(&page).unwrap();
+    let connector = shape(&page, &named(&session, 1, "Connector 10"));
+    let stroked = (connector.descendants())
+        .find(|n| n.has_tag_name("path") && n.attribute("stroke").is_some())
+        .unwrap();
+    assert_eq!(
+        stroked.attribute("d"),
+        Some("M472.441 472.441L551.181 472.441")
+    );
+    let heads: Vec<_> = (connector.children())
+        .filter(|n| n.has_tag_name("path") && n.attribute("stroke").is_none())
+        .collect();
+    assert_eq!(heads.len(), 1, "only the tail");
+}
+
+#[test]
+fn a_shaded_face_is_drawn_only_over_a_fill() {
+    let shaded = |fill: &str| {
+        let (session, page) = patched_rectangle(
+            RECTANGLE,
+            &format!(r#"<a:prstGeom prst="can"><a:avLst/></a:prstGeom>{fill}</p:spPr><p:style>"#),
+        );
+        let page = Document::parse(&page).unwrap();
+        let can = rectangle(&session, &page);
+        (can.descendants())
+            .filter(|n| n.attribute("fill-opacity").is_some())
+            .count()
+    };
+    // A can's top is lighter than its side.
+    assert_eq!(shaded(""), 1);
+    assert_eq!(shaded("<a:noFill/>"), 0);
+}
+
+#[test]
+fn a_shape_in_a_stretched_group_is_evaluated_at_the_size_it_is_drawn() {
+    // The group draws its children half as wide as they state, and the
+    // left one is a round rectangle whose corners are half its short side.
+    let bytes = patched_all(
+        &fixture("basic.pptx"),
+        &[
+            (
+                SLIDE_2,
+                r#"<a:chExt cx="2000000" cy="1000000"/>"#,
+                r#"<a:chExt cx="4000000" cy="1000000"/>"#,
+            ),
+            (
+                SLIDE_2,
+                r#"<a:ext cx="900000" cy="1000000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr><p:txBody>"#,
+                r#"<a:ext cx="900000" cy="1000000"/></a:xfrm><a:prstGeom prst="roundRect"><a:avLst><a:gd name="adj" fmla="val 50000"/></a:avLst></a:prstGeom><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></p:spPr><p:txBody>"#,
+            ),
+        ],
+    );
+    let session = Session::open(&bytes);
+    let page = drawn(&session).swap_remove(1);
+    let page = Document::parse(&page).unwrap();
+    let d = &path_data(shape(&page, "slide:257/shape:7"))[0];
+    // Drawn 35.433 points wide, its corners are circles of half that.
+    assert!(d.contains("A17.717 17.717 "), "{d}");
+}

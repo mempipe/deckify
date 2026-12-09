@@ -130,6 +130,7 @@ pub fn render(base: &Base, deck: &Deck) -> Vec<String> {
                 let layer = Layer {
                     framed: true,
                     group: None,
+                    flips: [false, false],
                 };
                 draw(&context, shape, origin, &Space::slide(), layer, &mut svg);
             }
@@ -168,6 +169,9 @@ struct Layer<'a> {
     framed: bool,
     /// The fill of the group it is in.
     group: Option<&'a Fill>,
+    /// Whether the groups it is in mirror it across and down, an odd
+    /// number of times each.
+    flips: [bool; 2],
 }
 
 /// The source of a shape the deck shows.
@@ -257,6 +261,7 @@ fn behind(context: &Context, shapes: &[Shape], sources: &[SourceShape], svg: &mu
             let layer = Layer {
                 framed: false,
                 group: None,
+                flips: [false, false],
             };
             draw(
                 context,
@@ -303,6 +308,7 @@ fn draw(
         let inner = space.within(frame, shape.child_space);
         let layer = Layer {
             group: fill.as_ref(),
+            flips: [0, 1].map(|i| layer.flips[i] != turn.flip[i]),
             ..layer
         };
         // A turned group turns the shapes in it.
@@ -326,7 +332,7 @@ fn draw(
         return;
     }
     let at = space.place(frame);
-    let outline_shape = shaped(geometry.as_ref(), frame, at);
+    let outline_shape = shaped(geometry.as_ref(), at);
     write!(svg, r#"<g data-shape="{}""#, escape_attr(shape.id.as_str())).expect("a string");
     if let Some(rotation) = rotate(turn.rotation, at) {
         write!(svg, r#" transform="{rotation}""#).expect("a string");
@@ -400,7 +406,7 @@ fn draw(
         Some(fill) => paint(context, fill, area, svg),
         None => {}
     }
-    if fill.is_some() {
+    if !matches!(fill, None | Some(Fill::None)) {
         for path in filled.iter().filter(|p| p.shade != 0.0) {
             let color = if path.shade > 0.0 { "#fff" } else { "#000" };
             write!(
@@ -471,13 +477,25 @@ fn draw(
             }
             None => at,
         };
-        // A shape flipped down shows its text upside down.
-        if turn.flip[1] {
-            let rotation = rotate(180.0, box_at).expect("a turn");
-            write!(svg, r#"<g transform="{rotation}">"#).expect("a string");
+        // Text is never mirrored, though the groups the shape is in mirror
+        // it with the rest of the shape. Undoing their mirror, and turning
+        // the text upside down when the shape and its groups flip it down an
+        // odd number of times, leaves only turns.
+        let undone = layer.flips.map(|f| if f { -1 } else { 1 });
+        let [x, y] = match turn.flip[1] != layer.flips[1] {
+            true => undone.map(|s| -s),
+            false => undone,
+        };
+        let turned = match [x, y] {
+            [1, 1] => None,
+            [-1, -1] => rotate(180.0, box_at),
+            _ => mirror([x < 0, y < 0], box_at),
+        };
+        if let Some(turned) = &turned {
+            write!(svg, r#"<g transform="{turned}">"#).expect("a string");
         }
         text(&styles, body, box_at, svg);
-        if turn.flip[1] {
+        if turned.is_some() {
             svg.push_str("</g>");
         }
     }
@@ -551,14 +569,13 @@ struct Appearance {
 /// A shape's geometry at its place, unless it is a rectangle, which is
 /// drawn as one. A preset the standard does not define is drawn as a
 /// rectangle too.
-fn shaped(geometry: Option<&Geometry>, frame: &Frame, at: Place) -> Option<Outline> {
+fn shaped(geometry: Option<&Geometry>, at: Place) -> Option<Outline> {
     let (definition, adjust) = match geometry? {
         Geometry::Preset { name, .. } if name == "rect" => return None,
         Geometry::Preset { name, adjust } => (Definition::preset(name)?, adjust.as_slice()),
         Geometry::Custom(definition) => (definition, &[][..]),
     };
-    let size = [frame.width as f64, frame.height as f64];
-    Some(definition.outline(adjust, size, [at.x, at.y, at.width, at.height]))
+    Some(definition.outline(adjust, [at.x, at.y, at.width, at.height]))
 }
 
 /// The transform that mirrors a place across and down, about its centre.
@@ -794,6 +811,9 @@ fn arrowhead(end: &End, at: [f64; 4], width: f64, color: &str) -> Option<Head> {
     }
     let [ux, uy] = [dx / length, dy / length];
     let [nx, ny] = [-uy, ux];
+    if end.kind == "none" {
+        return None;
+    }
     // A rendered PDF sizes a head 2, 3 or 5 times the line's width, and
     // a line thinner than 2 points as if it were 2 points wide.
     let size = |s: &str| match s {

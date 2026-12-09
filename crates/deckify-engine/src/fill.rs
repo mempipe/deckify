@@ -4,7 +4,7 @@
 
 use roxmltree::Node;
 
-use crate::geometry::{self, Definition, Guide2};
+use crate::geometry::{self, Definition, Guide};
 use crate::style::{Color, ColorBase, color_in};
 use crate::xml::{self, A, P, R};
 
@@ -53,7 +53,8 @@ pub(crate) struct Line {
     /// A preset dash name, such as `dash` or `sysDot`.
     pub dash: Option<String>,
     /// The arrowheads at the path's start and end, `a:headEnd` and
-    /// `a:tailEnd`.
+    /// `a:tailEnd`. One of kind `none` is kept, so it hides a head the
+    /// line would otherwise take from its style.
     pub ends: [Option<End>; 2],
 }
 
@@ -72,7 +73,7 @@ pub(crate) enum Geometry {
     /// A preset, by name, with the adjust values the shape states.
     Preset {
         name: String,
-        adjust: Vec<Guide2>,
+        adjust: Vec<Guide>,
     },
     Custom(Definition),
 }
@@ -204,10 +205,9 @@ pub(crate) fn line(ln: Node, picture: &dyn Fn(&str) -> Option<String>) -> Line {
             .map(str::to_string),
         ends: ["headEnd", "tailEnd"].map(|name| {
             let end = xml::child(ln, A, name)?;
-            let kind = end.attribute("type").unwrap_or("none");
             let size = |name: &str| end.attribute(name).unwrap_or("med").to_string();
-            (kind != "none").then(|| End {
-                kind: kind.to_string(),
+            Some(End {
+                kind: end.attribute("type").unwrap_or("none").to_string(),
                 width: size("w"),
                 length: size("len"),
             })
@@ -381,6 +381,15 @@ mod tests {
             base: ColorBase::Scheme(name.into()),
             modifiers: modifiers.iter().map(|(n, v)| (n.to_string(), *v)).collect(),
         }
+    }
+
+    #[test]
+    fn a_line_can_turn_off_a_head_it_would_take_from_its_style() {
+        let ln = |xml: &str| with(xml, |n| line(n, &|_| None));
+        let styled = ln(r#"<a:ln><a:headEnd type="oval"/><a:tailEnd type="triangle"/></a:ln>"#);
+        let stated = ln(r#"<a:ln><a:tailEnd type="none"/></a:ln>"#);
+        let kinds = stated.over(&styled).ends.map(|end| end.map(|e| e.kind));
+        assert_eq!(kinds, [Some("oval".into()), Some("none".into())]);
     }
 
     #[test]
