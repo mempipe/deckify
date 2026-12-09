@@ -293,7 +293,9 @@ fn a_placeholder_takes_what_its_text_does_not_state_from_the_master_and_the_them
     let paragraphs = paragraph_styles(body);
     assert_eq!(paragraphs[0]["padding-left"], "18px");
     assert_eq!(paragraphs[0]["text-indent"], "-18px");
-    assert_eq!(paragraphs[0]["padding-top"], "10px");
+    // The master's 10 pt before is not drawn above the body's first
+    // paragraph.
+    assert!(!paragraphs[0].contains_key("padding-top"));
     assert_eq!(paragraphs[1]["padding-left"], "54px");
     assert_eq!(paragraphs[1]["line-height"], "1.08");
 }
@@ -519,6 +521,133 @@ fn painted(pairs: &[(&str, &str)]) -> std::collections::BTreeMap<String, String>
 
 const SLIDE_2: &str = "ppt/slides/slide2.xml";
 const RECTANGLE: &str = r#"<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr><p:style>"#;
+
+#[test]
+fn text_sits_where_its_body_places_it() {
+    const MASTER: &str = "ppt/slideMasters/slideMaster1.xml";
+    let text = |s: &str| format!(r#"<a:lstStyle/><a:p><a:r><a:rPr lang="en-US"/><a:t>{s}"#);
+    let bytes = patched_all(
+        &fixture("basic.pptx"),
+        &[
+            // The master's title anchors at the bottom, and its body is
+            // inset an inch on the left.
+            (
+                MASTER,
+                &format!("<a:bodyPr/>{}", text("Master title")),
+                &format!(r#"<a:bodyPr anchor="b"/>{}"#, text("Master title")),
+            ),
+            (
+                MASTER,
+                &format!("<a:bodyPr/>{}", text("Master text")),
+                &format!(r#"<a:bodyPr lIns="914400"/>{}"#, text("Master text")),
+            ),
+            // The subtitle is centred, does not wrap, and shrinks. Its
+            // second paragraph is aligned right, and both have space before
+            // and after.
+            (
+                "ppt/slides/slide1.xml",
+                &format!("<a:bodyPr/>{}</a:t></a:r></a:p>", text("By someone")),
+                r#"<a:bodyPr wrap="none" anchor="ctr"><a:normAutofit fontScale="50000" lnSpcReduction="20000"/></a:bodyPr><a:lstStyle/><a:p><a:pPr algn="ctr"><a:spcBef><a:spcPts val="1200"/></a:spcBef><a:spcAft><a:spcPts val="600"/></a:spcAft></a:pPr><a:r><a:rPr lang="en-US" sz="2400"/><a:t>By someone</a:t></a:r></a:p><a:p><a:pPr algn="r"><a:spcBef><a:spcPts val="1200"/></a:spcBef><a:spcAft><a:spcPts val="600"/></a:spcAft></a:pPr><a:r><a:rPr lang="en-US" sz="2400"/><a:t>On the right</a:t></a:r></a:p>"#,
+            ),
+        ],
+    );
+    let session = Session::open(&bytes);
+    let pages = drawn(&session);
+    let page = Document::parse(&pages[0]).unwrap();
+    let body = |name: &str| {
+        let shape = shape(&page, &named(&session, 0, name));
+        shape
+            .descendants()
+            .find(|n| {
+                n.has_tag_name("div") && n.attribute("class").is_some_and(|c| c.starts_with("text"))
+            })
+            .unwrap()
+    };
+    // The title takes its anchor from the master, through a layout that
+    // states none.
+    let title = body("Title 1");
+    assert_eq!(
+        css(title.attribute("style").unwrap_or_default()),
+        css("justify-content:flex-end")
+    );
+    // The subtitle takes its left inset from the master's body.
+    let subtitle = body("Subtitle 2");
+    assert_eq!(subtitle.attribute("class"), Some("text nowrap"));
+    assert_eq!(
+        css(subtitle.attribute("style").unwrap_or_default()),
+        css("padding:3.6px 7.2px 3.6px 72px;justify-content:center")
+    );
+    // A rendered PDF centres a line that does not wrap on its shape, and
+    // shrinks text by its scale and percentage line spacing by its
+    // reduction. It draws no space above a body's first paragraph, and
+    // none below its last.
+    let shown = shape(&page, &named(&session, 0, "Subtitle 2"));
+    let subtitle_styles = [
+        css(
+            "font-size:12px;text-align:center;align-self:center;padding-bottom:6px;line-height:0.96",
+        ),
+        css(
+            "font-size:12px;text-align:right;align-self:flex-end;padding-top:12px;line-height:0.96",
+        ),
+    ];
+    assert_eq!(paragraph_styles(shown), subtitle_styles);
+    assert_eq!(styles_of(shown, "By someone")[0]["font-size"], "12px");
+
+    // Typed text keeps its body's placement, and a new slide's title takes
+    // the master's anchor.
+    let subtitle = named(&session, 0, "Subtitle 2");
+    let mut session = session;
+    session.apply(&commands(json!([
+        {"type": "insert_text", "at": {"paragraph": format!("{subtitle}/p:0"), "offset": 0}, "text": "Typed "},
+        {"type": "add_slide", "layout": "layout:1"},
+    ])));
+    let pages = drawn(&session);
+    let deck = session.deck();
+    let first = (deck.slides.iter()).position(|s| subtitle.starts_with(&format!("{}/", s.id.0)));
+    let page = Document::parse(&pages[first.unwrap()]).unwrap();
+    let edited = shape(&page, &subtitle);
+    assert!(shown_text(edited).starts_with("Typed "));
+    assert_eq!(paragraph_styles(edited), subtitle_styles);
+    let created = deck.slides.iter().position(|s| s.part.is_none()).unwrap();
+    let page = Document::parse(&pages[created]).unwrap();
+    let title = shape(&page, deck.slides[created].shapes[0].id.as_str());
+    let frame = title
+        .descendants()
+        .find(|n| n.attribute("class").is_some_and(|c| c.starts_with("text")))
+        .unwrap();
+    assert_eq!(
+        css(frame.attribute("style").unwrap_or_default()),
+        css("justify-content:flex-end")
+    );
+}
+
+#[test]
+fn a_body_can_ask_for_its_first_and_last_paragraph_spacing() {
+    let bytes = patched_all(
+        &fixture("basic.pptx"),
+        &[
+            // The master's body asks, and the subtitle takes it through a
+            // layout that states nothing.
+            (
+                "ppt/slideMasters/slideMaster1.xml",
+                r#"<a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang="en-US"/><a:t>Master text"#,
+                r#"<a:bodyPr spcFirstLastPara="1"/><a:lstStyle/><a:p><a:r><a:rPr lang="en-US"/><a:t>Master text"#,
+            ),
+            (
+                "ppt/slides/slide1.xml",
+                r#"<a:p><a:r><a:rPr lang="en-US"/><a:t>By someone"#,
+                r#"<a:p><a:pPr><a:spcBef><a:spcPts val="1200"/></a:spcBef><a:spcAft><a:spcPts val="600"/></a:spcAft></a:pPr><a:r><a:rPr lang="en-US"/><a:t>By someone"#,
+            ),
+        ],
+    );
+    let session = Session::open(&bytes);
+    let pages = drawn(&session);
+    let page = Document::parse(&pages[0]).unwrap();
+    let subtitle = shape(&page, &named(&session, 0, "Subtitle 2"));
+    let style = &paragraph_styles(subtitle)[0];
+    assert_eq!(style["padding-top"], "12px");
+    assert_eq!(style["padding-bottom"], "6px");
+}
 
 #[test]
 fn a_shape_takes_its_fill_and_outline_from_itself_or_its_theme_style() {
