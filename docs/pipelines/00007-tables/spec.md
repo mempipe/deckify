@@ -160,11 +160,12 @@ The fixtures were looked at again on 2026-12-09, after this build. `scripts/rend
 | Some cell text wraps where the PDF's does not. Examples are "add-ons" and "PDF & often web-based" in `zenodo-5118798-google-slides.pptx`, "17.2 ± 1.3" in `zenodo-5007775-ole-figures.pptx`, and "IQ=77 to 89" in `zenodo-904801-vertical-text.pptx` | 4 | 3 | Not measured. In the first deck the text is Arial in both drawings |
 | Rows are a little taller when the font is present. `zenodo-5118798-google-slides.pptx` slide 2 draws rows 32.4 points apart against 31.2 in the PDF | Most slides with a table | | Probably that lines are 1.2 times the text size, not the font's own line spacing, as in shapes. Not confirmed |
 
-A probe deck made on 2026-12-10, rendered as in D2, showed three more differences. No fixture slide shows them:
+A probe deck made on 2026-12-10, rendered as in D2, showed four more differences. No fixture slide shows them:
 
 - **A merged cell's top or left edge takes one line.** The engine draws the line it resolves at the cell's first column or row across the whole span. Under a cell merged across two columns, whose cells above stated red and green bottom lines, the PDF drew red and green segments, and the engine drew red across both.
 - **A cell's own line on the side after an edge loses to the style's line on the side before.** With the whole table's inside line 6 pt black, and the right cell's own left line 1 pt green, the PDF drew black and the engine draws green.
 - **A row merged across the table changes the last column.** Under a first row merged across three columns, with `firstCol` and `lastCol` on, the PDF gave the second row's last cell neither the last column's fill nor its right line. The engine gives it both. The merged row itself took the first column's fill and right line in both.
+- **A merged row in the first column is outlined along its bottom.** In the same table, the PDF also drew the first column's right line under the merged row, over the second and third cells. The engine draws the whole table's line there.
 
 The same probe agreed with the engine on three rules: between the two column bands, the second band's line won on either side of the edge; a header row that states no fill showed its column bands' fills; and a cell merged down through two row bands took the first band's fill.
 
