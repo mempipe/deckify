@@ -6,12 +6,11 @@ These are not the builder's to change.
 
 - 2026-12-09, approval: the operator approved the intent.
 - 2026-12-09, presets: the intent asked, "The format defines 187 preset shapes, and the fixtures use 13 of them besides the rectangle. Should every preset be drawn, or only those the fixtures use, with the rest still drawn as rectangles?" The operator ruled that every preset is drawn, from the standard's own preset definitions, once their license is checked to allow it. If it does not, only the fixtures' presets are drawn, and the rest stay rectangles.
+- 2026-12-09, decisions: the operator approved D1 to D6.
 
 ## Geometry
 
 ### D1 — Geometry comes from the standard's own preset definitions
-
-Proposed: awaiting operator approval.
 
 `crates/deckify-engine/presets/presetShapeDefinitions.xml` is copied unchanged from ECMA-376 Part 1, 5th edition. `presets/ECMA-COPYRIGHT.md` beside it records:
 
@@ -30,8 +29,6 @@ Clause (iv) of the license allows works that implement the specification in conf
 - **The geometry is kept in the crate-private `Look`,** beside the fill and outline. No shared fact or command changes, so 00001 D7 is kept.
 
 ### D2 — The fill shows through the paths a geometry fills, and the outline strokes the paths it strokes
-
-Proposed: awaiting operator approval.
 
 - **The fill is clipped to the union of the filled paths.** The clip uses the even-odd rule, so a donut's hole stays empty. A picture is clipped the same way.
 - **The fill covers both the frame and everything the filled paths reach.** For example, a callout's pointer below its frame is filled, and a gradient spans the pointer too.
@@ -57,8 +54,6 @@ A third probe deck held shapes in a group that drew its children half as wide as
 The probe decks are made by scripts in the session's scratch space, not kept in the repository. The tables state what they held.
 
 ### D3 — Lines and connectors are drawn, with their arrowheads
-
-Proposed: awaiting operator approval.
 
 Lines and connectors were not drawn before this build. They are now drawn as their geometry's paths, with the arrowheads `a:headEnd` and `a:tailEnd` state.
 
@@ -92,8 +87,6 @@ The open arrow is the triangle's size plus its stroke. The drawing adds the stro
 
 ### D4 — A shape turns about its middle, and a flip mirrors its outline but not its text
 
-Proposed: awaiting operator approval.
-
 - **`rot` turns the shape about its frame's middle,** clockwise, with its text.
 - **A flip mirrors the outline, fill and picture about the frame's middle.** `flipH` mirrors across and `flipV` mirrors down. The text box is mirrored with them. For example, a triangle flipped down has its text box in its upper half.
 - **Flipped text is never mirrored.** A shape flipped down, alone or with `flipH`, turns its text upside down.
@@ -119,15 +112,11 @@ Proposed: awaiting operator approval.
 
 ### D5 — Text sits in its geometry's text box
 
-Proposed: awaiting operator approval.
-
 A shape that is not a rectangle places its text in the text box its definition's `a:rect` gives. A definition that states none uses the frame. 00005 then insets and anchors the text in that box. For example, an ellipse's text sits in the rectangle whose corners lie on the ellipse at 45°.
 
 ## What waits
 
 ### D6 — What this build does not draw
-
-Proposed: awaiting operator approval.
 
 - **Shadows, glow, reflection and 3-D,** as the intent sets out. So do vertical text and tables (#10).
 - **The lighting of a shaded path is approximated.** D2's overlays match the eye in the probe. The PDF's exact colours were not measured.
