@@ -165,7 +165,7 @@ A probe deck made on 2026-12-10, rendered as in D2, showed four more differences
 - **A merged cell's top or left edge takes one line.** The engine draws the line it resolves at the cell's first column or row across the whole span. Under a cell merged across two columns, whose cells above stated red and green bottom lines, the PDF drew red and green segments, and the engine drew red across both.
 - **A cell's own line on the side after an edge loses to the style's line on the side before.** With the whole table's inside line 6 pt black, and the right cell's own left line 1 pt green, the PDF drew black and the engine draws green.
 - **A row merged across the table changes the last column.** Under a first row merged across three columns, with `firstCol` and `lastCol` on, the PDF gave the second row's last cell neither the last column's fill nor its right line. The engine gives it both. The merged row itself took the first column's fill and right line in both.
-- **A merged row in the first column is outlined along its bottom.** In the same table, the PDF also drew the first column's right line under the merged row, over the second and third cells. The engine draws the whole table's line there.
+- **A merged row in the first column is outlined along its bottom.** In the same table, the PDF also drew the first column's right line under the merged row, over the second and third cells. The engine draws the thin black line of an edge nothing states there, as D3 says.
 
 The same probe agreed with the engine on three rules: between the two column bands, the second band's line won on either side of the edge; a header row that states no fill showed its column bands' fills; and a cell merged down through two row bands took the first band's fill.
 
