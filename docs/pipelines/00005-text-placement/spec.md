@@ -6,6 +6,7 @@ These are not the builder's to change.
 
 - 2026-12-09, approval: the operator approved the intent.
 - 2026-12-09, decisions: the operator approved D1 to D7.
+- 2026-12-09, decisions: the operator approved D8.
 
 ## Reading
 
@@ -99,8 +100,6 @@ The reduced boxes lost 0.2 of a 24 pt line, so the reduction applies to the line
 ### D8 — No space is drawn above a body's first paragraph or below its last, unless the body asks
 
 Overturns: 00003 D3, for the space before a body's first paragraph and after its last.
-
-Proposed: awaiting operator approval.
 
 A paragraph's space before, `a:spcBef`, is drawn above every paragraph of a body except its first. Its space after, `a:spcAft`, is drawn below every paragraph except its last. 00003 D3 drew both for every paragraph.
 
