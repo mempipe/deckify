@@ -26,7 +26,6 @@ The goal is the outcome in the [intent](intent.md). The decisions are in the [sp
 
 The render tests were seen failing against the engine before this build. `cell_text_takes_the_masters_other_style_under_the_tables_font_and_colour` was seen failing, at 18 px, before the master's other style was read. These checks were seen failing when their rule was taken out of the engine:
 
-- the cell before an edge winning a tie of style parts;
 - a cell's own line before the style's;
 - bands counted after the first row and column;
 - the parts' order, by reordering the `Part` enum.

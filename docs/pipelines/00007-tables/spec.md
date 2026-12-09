@@ -157,7 +157,17 @@ The fixtures were looked at again on 2026-12-09, after this build. `scripts/rend
 | Difference | Slides | Decks | Cause |
 | --- | --- | --- | --- |
 | Rows are taller where the cell text's font is missing. Each table on `zenodo-4989106-merged-tables.pptx` slide 1 is about 11% taller: rows about 14.5 points apart against 13 in the PDF | At least 9 | 1 | Fonts the browser lacks (#13). The runs name Calibri and fall back to another font, so each line mixes two fonts' baselines. With one font throughout, the rows were 13.5 points apart |
-| Some cell text wraps where the PDF's does not. Examples are "add-ons" and "PDF & often web-based" in `zenodo-5118798-google-slides.pptx`, and "17.2 ± 1.3" in `zenodo-5007775-ole-figures.pptx` | 3 | 2 | Not measured. In the first deck the text is Arial in both drawings |
+| Some cell text wraps where the PDF's does not. Examples are "add-ons" and "PDF & often web-based" in `zenodo-5118798-google-slides.pptx`, "17.2 ± 1.3" in `zenodo-5007775-ole-figures.pptx`, and "IQ=77 to 89" in `zenodo-904801-vertical-text.pptx` | 4 | 3 | Not measured. In the first deck the text is Arial in both drawings |
 | Rows are a little taller when the font is present. `zenodo-5118798-google-slides.pptx` slide 2 draws rows 32.4 points apart against 31.2 in the PDF | Most slides with a table | | Probably that lines are 1.2 times the text size, not the font's own line spacing, as in shapes. Not confirmed |
+
+A probe deck made on 2026-12-10, rendered as in D2, showed three more differences. No fixture slide shows them:
+
+- **A merged cell's top or left edge takes one line.** The engine draws the line it resolves at the cell's first column or row across the whole span. Under a cell merged across two columns, whose cells above stated red and green bottom lines, the PDF drew red and green segments, and the engine drew red across both.
+- **A cell's own line on the side after an edge loses to the style's line on the side before.** With the whole table's inside line 6 pt black, and the right cell's own left line 1 pt green, the PDF drew black and the engine draws green.
+- **A row merged across the table changes the last column.** Under a first row merged across three columns, with `firstCol` and `lastCol` on, the PDF gave the second row's last cell neither the last column's fill nor its right line. The engine gives it both. The merged row itself took the first column's fill and right line in both.
+
+The same probe agreed with the engine on three rules: between the two column bands, the second band's line won on either side of the edge; a header row that states no fill showed its column bands' fills; and a cell merged down through two row bands took the first band's fill.
+
+A table in a group that doubles its children's size was drawn by its PDF at its grid's own size, at the group's offset, as the engine draws it.
 
 Nothing D7 leaves out shows on a fixture slide. The diagonal lines the fixtures state are all turned off. The rows 00003, 00004, 00005 and 00006 list still hold, apart from tables.
