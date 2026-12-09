@@ -89,6 +89,27 @@ fn an_edit_is_drawn_where_it_put_the_shape_and_the_text() {
     let moved = shape(&page, "slide:257/shape:3");
     assert_eq!(outline(moved)[..2], [100.0, 200.0]);
     assert!(shown_text(moved).starts_with("<moved & typed> "));
+    // The box is turned 10 degrees about its new middle.
+    assert_eq!(
+        rounded(moved.attribute("transform").unwrap()),
+        "rotate(10 218.11 215.748)"
+    );
+
+    // A resized shape's geometry is drawn at its new size.
+    let mut session = Session::open(&patched(
+        &fixture("basic.pptx"),
+        SLIDE_2,
+        RECTANGLE,
+        r#"<a:prstGeom prst="ellipse"><a:avLst/></a:prstGeom></p:spPr><p:style>"#,
+    ));
+    let ellipse = named(&session, 1, "Rectangle 4");
+    session.apply(&commands(json!([
+        {"type": "resize_shape", "shape": ellipse, "width": 2540000, "height": 1270000},
+    ])));
+    let pages = drawn(&session);
+    let page = Document::parse(&pages[1]).unwrap();
+    let d = &path_data(shape(&page, &ellipse))[0];
+    assert!(d.starts_with("M393.701 443.701A100 50"), "{d}");
 }
 
 #[test]
@@ -954,5 +975,229 @@ fn a_gradient_blends_in_linear_light() {
     let expected = [5500000.0, 5250000.0, 500000f64.hypot(250000.0)].map(|emu| emu / 12700.0);
     for (number, expected) in numbers.iter().zip(expected) {
         assert!((number - expected).abs() < 1e-9, "{circle}");
+    }
+}
+
+/// The second page of basic.pptx with one patch, and Rectangle 4's group on
+/// it. The rectangle's frame is at 393.701 by 393.701 points, 78.74 wide
+/// and 39.37 high.
+fn patched_rectangle(from: &str, to: &str) -> (Session, String) {
+    let session = Session::open(&patched(&fixture("basic.pptx"), SLIDE_2, from, to));
+    let page = drawn(&session).swap_remove(1);
+    (session, page)
+}
+
+fn rectangle<'a>(session: &Session, page: &'a Document) -> Node<'a, 'a> {
+    shape(page, &named(session, 1, "Rectangle 4"))
+}
+
+/// Each number in `text` to three places.
+fn rounded(text: &str) -> String {
+    let mut out = String::new();
+    let mut number = String::new();
+    for c in text.chars().chain(std::iter::once(' ')) {
+        if c.is_ascii_digit() || c == '.' || (c == '-' && number.is_empty()) {
+            number.push(c);
+            continue;
+        }
+        if let Ok(value) = number.parse::<f64>() {
+            let value = (value * 1000.0).round() / 1000.0;
+            out.push_str(&value.to_string());
+        } else {
+            out.push_str(&number);
+        }
+        number.clear();
+        out.push(c);
+    }
+    out.pop();
+    out
+}
+
+fn path_data(node: Node) -> Vec<String> {
+    node.descendants()
+        .filter(|n| n.has_tag_name("path"))
+        .map(|n| n.attribute("d").unwrap().to_string())
+        .collect()
+}
+
+#[test]
+fn a_shape_is_filled_and_outlined_in_its_geometry() {
+    let (session, page) = patched_rectangle(
+        RECTANGLE,
+        r#"<a:prstGeom prst="ellipse"><a:avLst/></a:prstGeom></p:spPr><p:style>"#,
+    );
+    let page = Document::parse(&page).unwrap();
+    let ellipse = rectangle(&session, &page);
+    let clip = (ellipse.descendants())
+        .find(|n| n.has_tag_name("clipPath"))
+        .expect("a clip");
+    let d = &path_data(clip)[0];
+    // Four quarter arcs from the left middle.
+    assert!(d.starts_with("M393.701 413.386A39.37 19.685"), "{d}");
+    // The fill is clipped to it and the outline strokes it.
+    let filled = (ellipse.descendants())
+        .find(|n| n.attribute("clip-path").is_some())
+        .unwrap();
+    assert_eq!(
+        filled.first_element_child().unwrap().attribute("fill"),
+        Some("#4472c4")
+    );
+    let stroked = (ellipse.descendants())
+        .find(|n| n.has_tag_name("path") && n.attribute("stroke").is_some())
+        .unwrap();
+    assert_eq!(stroked.attribute("d"), Some(d.as_str()));
+
+    // A callout's pointer reaches below the frame, and so does its fill.
+    let (session, page) = patched_rectangle(
+        RECTANGLE,
+        r#"<a:prstGeom prst="wedgeRectCallout"><a:avLst/></a:prstGeom></p:spPr><p:style>"#,
+    );
+    let page = Document::parse(&page).unwrap();
+    let callout = rectangle(&session, &page);
+    let fill = (callout.descendants())
+        .find(|n| n.has_tag_name("rect") && n.attribute("fill") == Some("#4472c4"))
+        .unwrap();
+    // The default pointer ends 62.5% of the height below the middle.
+    assert_eq!(rounded(fill.attribute("height").unwrap()), "44.291");
+
+    // A rectangle is still drawn as one.
+    let (session, page) = patched_rectangle("</p:style></p:sp>", "</p:style></p:sp>");
+    let page = Document::parse(&page).unwrap();
+    assert!(path_data(rectangle(&session, &page)).is_empty());
+}
+
+#[test]
+fn a_line_is_drawn_with_its_arrowheads() {
+    let (session, page) = patched_rectangle(
+        RECTANGLE,
+        r#"<a:prstGeom prst="line"><a:avLst/></a:prstGeom><a:ln w="12700"><a:tailEnd type="triangle"/></a:ln></p:spPr><p:style>"#,
+    );
+    let page = Document::parse(&page).unwrap();
+    let line = rectangle(&session, &page);
+    let stroked = (line.descendants())
+        .find(|n| n.has_tag_name("path") && n.attribute("stroke").is_some())
+        .unwrap();
+    assert_eq!(
+        stroked.attribute("d"),
+        Some("M393.701 393.701L472.441 433.071")
+    );
+    // The line stops inside the head, whose point is at the line's end.
+    assert!(stroked.attribute("mask").is_some());
+    let head = &path_data(line).pop().unwrap();
+    let corners: Vec<Vec<f64>> = (head[1..].trim_end_matches('Z').split('L'))
+        .map(|point| point.split(' ').map(|v| v.parse().unwrap()).collect())
+        .collect();
+    let tip = &corners[0];
+    assert!(
+        (tip[0] - 472.441).abs() < 0.001 && (tip[1] - 433.071).abs() < 0.001,
+        "{head}"
+    );
+    // A medium head on a line thinner than 2 points is 6 points long and 6
+    // wide, as on a 2-point line.
+    let side = (corners[1][0] - tip[0]).hypot(corners[1][1] - tip[1]);
+    assert!((side - 6f64.hypot(3.0)).abs() < 0.001, "{head}");
+}
+
+#[test]
+fn a_turned_or_flipped_shape_turns_its_text_with_it() {
+    const FRAME: &str = r#"<a:xfrm><a:off x="5000000" y="5000000"/>"#;
+    let body = r#"</p:style><p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang="en-US"/><a:t>Turned</a:t></a:r></a:p></p:txBody></p:sp>"#;
+    let with_text = |xfrm: &str, geometry: &str| {
+        let bytes = patched_all(
+            &fixture("basic.pptx"),
+            &[
+                (SLIDE_2, FRAME, xfrm),
+                (SLIDE_2, RECTANGLE, geometry),
+                (SLIDE_2, "</p:style></p:sp>", body),
+            ],
+        );
+        let session = Session::open(&bytes);
+        let page = drawn(&session).swap_remove(1);
+        (session, page)
+    };
+    let geometry = |name: &str| {
+        format!(r#"<a:prstGeom prst="{name}"><a:avLst/></a:prstGeom></p:spPr><p:style>"#)
+    };
+    let transforms = |session: &Session, page: &str| -> Vec<String> {
+        let page = Document::parse(page).unwrap();
+        let shape = rectangle(session, &page);
+        (shape.descendants())
+            .filter_map(|n| n.attribute("transform"))
+            .map(rounded)
+            .collect()
+    };
+    // Turned about its middle, text and all.
+    let (session, page) = with_text(
+        r#"<a:xfrm rot="5400000"><a:off x="5000000" y="5000000"/>"#,
+        &geometry("rect"),
+    );
+    assert_eq!(transforms(&session, &page), ["rotate(90 433.071 413.386)"]);
+    // Flipped down: the outline is mirrored, and the text is upside down in
+    // the mirrored text box.
+    let (session, page) = with_text(
+        r#"<a:xfrm flipV="1"><a:off x="5000000" y="5000000"/>"#,
+        &geometry("triangle"),
+    );
+    let page_doc = Document::parse(&page).unwrap();
+    let shown = rectangle(&session, &page_doc);
+    assert_eq!(
+        transforms(&session, &page)[0],
+        "translate(433.071 413.386) scale(1 -1) translate(-433.071 -413.386)"
+    );
+    let upside_down = (shown.descendants())
+        .find(|n| {
+            n.attribute("transform")
+                .is_some_and(|t| t.starts_with("rotate(180"))
+        })
+        .expect("upside-down text");
+    let text_box = upside_down.first_element_child().unwrap();
+    // A triangle's text box is the lower half of its frame, mirrored to
+    // the upper half.
+    assert_eq!(rounded(text_box.attribute("y").unwrap()), "393.701");
+    assert_eq!(rounded(text_box.attribute("height").unwrap()), "19.685");
+    assert_eq!(shown_text(shown), "Turned");
+    // Flipped across: mirrored, and the text reads as before.
+    let (session, page) = with_text(
+        r#"<a:xfrm flipH="1"><a:off x="5000000" y="5000000"/>"#,
+        &geometry("rightArrow"),
+    );
+    assert_eq!(
+        transforms(&session, &page),
+        ["translate(433.071 413.386) scale(-1 1) translate(-433.071 -413.386)"]
+    );
+}
+
+#[test]
+fn text_sits_in_its_geometrys_text_box() {
+    let body = r#"</p:style><p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang="en-US"/><a:t>In</a:t></a:r></a:p></p:txBody></p:sp>"#;
+    let bytes = patched_all(
+        &fixture("basic.pptx"),
+        &[
+            (
+                SLIDE_2,
+                RECTANGLE,
+                r#"<a:prstGeom prst="ellipse"><a:avLst/></a:prstGeom></p:spPr><p:style>"#,
+            ),
+            (SLIDE_2, "</p:style></p:sp>", body),
+        ],
+    );
+    let session = Session::open(&bytes);
+    let page = drawn(&session).swap_remove(1);
+    let page = Document::parse(&page).unwrap();
+    let text_box = (rectangle(&session, &page).descendants())
+        .find(|n| n.has_tag_name("foreignObject"))
+        .unwrap();
+    // The square inside the ellipse: its corners are on it, at 45 degrees.
+    let [x, y, width, height] = ["x", "y", "width", "height"]
+        .map(|a| text_box.attribute(a).unwrap().parse::<f64>().unwrap());
+    let half = std::f64::consts::FRAC_1_SQRT_2;
+    let expected = [
+        433.071 - 39.37 * half,
+        413.386 - 19.685 * half,
+        78.74 * half,
+        39.37 * half,
+    ];
+    for (got, want) in [x, y, width, height].into_iter().zip(expected) {
+        assert!((got - want).abs() < 0.01, "{got} vs {want}");
     }
 }

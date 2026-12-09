@@ -11,6 +11,7 @@ mod deck;
 mod error;
 mod export;
 mod fill;
+mod geometry;
 mod import;
 mod package;
 mod read;
