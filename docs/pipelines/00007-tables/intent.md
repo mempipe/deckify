@@ -1,5 +1,5 @@
 ---
-status: draft
+status: in-progress
 ---
 
 # Tables
@@ -14,6 +14,8 @@ Pipeline 00002 draws a table as an HTML table that fills its frame, with the tex
 - **Columns, rows and merged cells.** Every table states its column widths and row heights. The browser sizes the columns instead. Cells merged across columns or rows, on 9 slides in 2 decks, are drawn as separate cells, which shifts the rest of their row.
 
 The 00002, 00003 and 00004 specs each list tables among the most visible differences left in the drawing. Issue #10 tracks them.
+
+On 2026-12-09 the operator approved this intent.
 
 ## Proposed outcome
 
