@@ -7,6 +7,7 @@ These are not the builder's to change.
 - 2026-12-09, approval: the operator approved the intent.
 - 2026-12-09, decisions: the operator approved D1 to D7.
 - 2026-12-09, decisions: the operator approved D8.
+- 2026-12-09, done: the operator confirmed the outcome.
 
 ## Reading
 
