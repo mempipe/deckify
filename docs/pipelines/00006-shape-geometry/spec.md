@@ -52,7 +52,7 @@ A third probe deck held shapes in a group that drew its children half as wide as
 | --- | --- | --- |
 | `roundRect` with `adj` 50000, 2:1 in the group's units, drawn square | A circle | A circle |
 | `cloud`, 2:1 in the group's units, drawn square | A square cloud | The same |
-| `cloud` at 2:1 and at 1:2, and `cloudCallout` at 2.5:1 | Each cloud whole, its inner arcs inside its body | The same. Before the arcs were found in their path's space, the body was drawn too narrow and its inner arcs fell outside it |
+| `cloud` at 2:1 and at 1:2, and `cloudCallout` at 2.5:1 | Each cloud whole, its inner arcs inside its body | The same |
 
 The probe decks are made by scripts in the session's scratch space, not kept in the repository. The tables state what they held.
 
@@ -144,7 +144,7 @@ The fixtures were looked at again on 2026-12-09, after this build. `scripts/rend
 - the custom curves of `zenodo-23193177-svg-guide.pptx`;
 - the turned arrows of `zenodo-15563088-lesson-with-math.pptx`.
 
-The cloud callouts of `zenodo-19727840-ink.pptx` slide 4 were drawn too narrow, with their inner arcs outside them, until D1's arcs were found in their path's own space. They were looked at again after that fix. What still differs, most visible first:
+The cloud callouts of `zenodo-19727840-ink.pptx` slide 4 agree with the PDF in outline. They were looked at again after D1's rule for arcs. What still differs, most visible first:
 
 | Difference | Slides | Decks | Cause |
 | --- | --- | --- | --- |
