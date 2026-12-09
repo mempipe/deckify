@@ -21,8 +21,10 @@ Proposed: awaiting operator approval.
 
 Clause (iv) of the license allows works that implement the specification in conforming products, "e.g. by copy and paste wholly or partly", when the notice and license are kept with them. The operator's preset ruling asked for that check.
 
-- **A preset is evaluated from its definition at the shape's size.** The definition gives the shape's adjust values, guides, text box and paths. Adjust values the shape states in its `a:avLst` replace the definition's.
-- **An `a:custGeom` is read and evaluated in the same way.**
+- **A preset is evaluated from its definition at the size the shape is drawn.** The definition gives the shape's adjust values, guides, text box and paths. Adjust values the shape states in its `a:avLst` replace the definition's.
+- **A shape in a group that stretches it unevenly is evaluated at its stretched size,** not at its size in the group's own units. A rounded rectangle's corners stay round, for example.
+- **An arc's angles are in its path's own space.** A path that states its own width and height is stretched to the frame, and its arcs are stretched with it. A cloud keeps its outline at any shape of frame.
+- **An `a:custGeom` is read and evaluated in the same way.** A guide that comes to no number, such as one divided by 0 or one stated as `NaN`, is taken as 0.
 - **A shape's geometry is taken from the first of these that states one:** the shape, then its layout placeholder, then its master placeholder. Fill and outline are taken the same way (00004).
 - **A rectangle is drawn as a rectangle,** as 00004 drew it. A preset name the definitions do not hold is drawn as a rectangle too.
 - **The geometry is kept in the crate-private `Look`,** beside the fill and outline. No shared fact or command changes, so 00001 D7 is kept.
@@ -34,7 +36,7 @@ Proposed: awaiting operator approval.
 - **The fill is clipped to the union of the filled paths.** The clip uses the even-odd rule, so a donut's hole stays empty. A picture is clipped the same way.
 - **The fill covers both the frame and everything the filled paths reach.** For example, a callout's pointer below its frame is filled, and a gradient spans the pointer too.
 - **The outline strokes each path that the definition does not mark `stroke="false"`.**
-- **A shaded path is painted over the fill.** These are paths marked `lighten`, `lightenLess`, `darken` or `darkenLess`, such as a cylinder's top or a cube's sides. They are painted white or black at 40% or 20% opacity.
+- **A shaded path is painted over the fill.** These are paths marked `lighten`, `lightenLess`, `darken` or `darkenLess`, such as a cylinder's top or a cube's sides. They are painted white or black at 40% or 20% opacity. A shape with no fill is not shaded.
 
 **The evidence, from 2026-12-09.** A probe deck was made from `fixtures/generated/basic.pptx`. PowerPoint rendered it to PDF through `scripts/render_compare.py`, at 288 pixels an inch. The engine's drawing was rasterised in headless Chrome at four pixels a point.
 
@@ -44,7 +46,15 @@ Proposed: awaiting operator approval.
 | `wedgeRectCallout`, with its pointer 150% of the height below the middle, and a gradient from white to red top to bottom | The pointer filled, red at its tip | The same |
 | `can` and `cube` | The can's top lighter; the cube's top lighter and its side darker | The same, to the eye |
 
-The probe deck is made by a script in the session's scratch space, not kept in the repository. The table states what it held.
+A third probe deck held shapes in a group that drew its children half as wide as they state, and clouds at 2:1 and 1:2:
+
+| What the deck stated | What the PDF showed | Drawn |
+| --- | --- | --- |
+| `roundRect` with `adj` 50000, 2:1 in the group's units, drawn square | A circle | A circle |
+| `cloud`, 2:1 in the group's units, drawn square | A square cloud | The same |
+| `cloud` at 2:1 and at 1:2, and `cloudCallout` at 2.5:1 | Each cloud whole, its inner arcs inside its body | The same. Before the arcs were found in their path's space, the body was drawn too narrow and its inner arcs fell outside it |
+
+The probe decks are made by scripts in the session's scratch space, not kept in the repository. The tables state what they held.
 
 ### D3 — Lines and connectors are drawn, with their arrowheads
 
@@ -59,6 +69,7 @@ Lines and connectors were not drawn before this build. They are now drawn as the
   - a quarter of the way into a triangle;
   - at a stealth head's notch;
   - at an open arrow's point.
+- **An end of type `none` hides the head the line would otherwise take** from its style or placeholder.
 - **The kinds are:**
   - triangle, stealth, diamond and oval, filled;
   - arrow, stroked with round ends at the line's width.
@@ -86,7 +97,7 @@ Proposed: awaiting operator approval.
 - **`rot` turns the shape about its frame's middle,** clockwise, with its text.
 - **A flip mirrors the outline, fill and picture about the frame's middle.** `flipH` mirrors across and `flipV` mirrors down. The text box is mirrored with them. For example, a triangle flipped down has its text box in its upper half.
 - **Flipped text is never mirrored.** A shape flipped down, alone or with `flipH`, turns its text upside down.
-- **A group's turn and flips apply to everything in it.**
+- **A group's turn and flips apply to everything in it, and its text follows the same rule.** A group flipped across mirrors its shapes, but their text reads as before. A group flipped down turns their text upside down. A shape flipped down in a group flipped down shows its text upright.
 - **An edit moves or resizes the frame, and the shape turns about the new middle.** Its geometry is drawn at the new size.
 
 **The evidence, from the same probe deck as D2.** It held shapes with text:
@@ -100,6 +111,9 @@ Proposed: awaiting operator approval.
 | A right arrow turned 45° and flipped down | Pointing down and right, text turned 225° | The same |
 | A callout turned 200°, and one flipped across | Turned, and mirrored | The same |
 | A group turned 20°, holding a rectangle and an arrow | Both turned about the group's middle | The same |
+| A group flipped across, holding a rectangle with left-aligned text (third probe) | The rectangle moved to the group's other side, its text reading left to right | The same |
+| A group flipped down, holding the same | Its text upside down | The same |
+| A group flipped down, holding a rectangle flipped down | Its text upright | The same |
 
 ## Text
 
@@ -119,6 +133,7 @@ Proposed: awaiting operator approval.
 - **The lighting of a shaded path is approximated.** D2's overlays match the eye in the probe. The PDF's exact colours were not measured.
 - **A picture in a shape that reaches past its frame** is stretched to the frame, not to everything the paths reach. No fixture or probe showed one.
 - **An arrowhead at the end of an arc** points along the arc's chord, not its tangent. No fixture ends a line in an arc.
+- **A shape that shows the slide's background through it** (`useBgFill`) shows it turned and mirrored with the shape. No probe checked whether a PDF shows it upright.
 
 ## What still differs in shapes
 
@@ -129,7 +144,7 @@ The fixtures were looked at again on 2026-12-09, after this build. `scripts/rend
 - the custom curves of `zenodo-23193177-svg-guide.pptx`;
 - the turned arrows of `zenodo-15563088-lesson-with-math.pptx`.
 
-What still differs, most visible first:
+The cloud callouts of `zenodo-19727840-ink.pptx` slide 4 were drawn too narrow, with their inner arcs outside them, until D1's arcs were found in their path's own space. They were looked at again after that fix. What still differs, most visible first:
 
 | Difference | Slides | Decks | Cause |
 | --- | --- | --- | --- |
