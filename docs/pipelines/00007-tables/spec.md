@@ -11,6 +11,7 @@ These are not the builder's to change.
   - Reword D2 and D3 to match what the probe showed. The code already did.
   - Follow PowerPoint where the cell after an edge states its own line and the style states one before it.
   - Check how PowerPoint frames a table, and outline the drawing to match.
+- 2026-12-10, merged cells: the operator asked the engine to follow PowerPoint on the two merged-cell differences this spec still listed, and to add a fixture that shows them.
 
 ## Styles
 
@@ -36,18 +37,22 @@ Shipping the notice with a distributed binary is tracked in #16.
 
 A table style states its parts: the whole table, two row bands, two column bands, the first and last columns, the first and last rows, and the four corner cells. A table turns parts on with `a:tblPr`'s `firstRow`, `lastRow`, `firstCol`, `lastCol`, `bandRow` and `bandCol`. The whole table's part always applies.
 
-- **Each part covers the ones before it,** in this order:
+- **Each part covers the ones before it,** in the order the schema lists them:
   1. the whole table;
-  2. the row bands;
-  3. the column bands;
-  4. the first and last columns;
-  5. the first and last rows;
-  6. the corner cells.
+  2. the first row band, then the second;
+  3. the first column band, then the second;
+  4. the last column, then the first;
+  5. the last row;
+  6. the bottom-right corner, then the bottom-left;
+  7. the first row;
+  8. the top-right corner, then the top-left.
 - **A corner cell's part applies where its row and its column both apply.** The top-left part applies when the table turns on its first row and its first column.
 - **A part covers only what it states.** A band that states no fill leaves the fill of the part under it.
 - **Bands are counted after the header row and the first column.** With `firstRow` on, the second row is the first row band. The first and last rows, when on, take no row band, and the first and last columns take no column band. A header row still takes its column's band.
 - **A cell's own properties cover every part.** That holds for its fill, its borders and its text runs.
-- **A merged cell takes the parts of the place it starts at.**
+- **A merged cell takes the first and last rows and columns it reaches,** and the corners they make. It takes the bands of the row and column it starts in.
+
+Proposed: awaiting operator approval. The order and the merged cell's parts changed on 2026-12-10, to follow PowerPoint as the operator asked. Before, the first column and row came before the last, the corners came after every row and column, and a merged cell took only the parts of the place it starts at. The new order differs from the old only between a first and a last part, and between corners. Such parts meet in one cell only through a merge, or in a table one row or column wide. They meet across an edge, where D3 lets the later part win, only through a merge, or in a table two rows or columns wide. No fixture drawing changed.
 
 **The evidence, from 2026-12-09.** A probe deck was made from `fixtures/generated/basic.pptx`. It defined a style whose 13 parts each state a different fill. PowerPoint rendered it to PDF through `scripts/render_compare.py`. Each table had four columns and five rows.
 
@@ -62,18 +67,46 @@ A second probe turned on the first and last rows and columns of a style with no 
 
 A third probe, on 2026-12-10, turned on `firstRow` and `bandCol` in a style whose header part stated bold text and no fill. The header cells showed their columns' band fills.
 
+Probes on 2026-12-10 merged cells in tables of three and four columns. Each part stated a fill of its own:
+
+| What the table merged | What the PDF showed |
+| --- | --- |
+| The first row across all three columns, with `firstCol` and `lastCol` on | The first column's fill, and the last column's left line on the row's left edge |
+| A cell across the second and third columns, with `lastCol` on | The last column's fill |
+| A cell down the second and third rows, with `lastRow` on | The last row's fill |
+| A cell down all three rows, with `firstRow` and `lastRow` on | The first row's fill, and the last row's top line on the table's top edge |
+| The first row's second and third cells, with `firstRow`, `firstCol` and `lastCol` on | The top-right corner's fill |
+| The whole first row, with the same flags | The top-left corner's fill |
+| A cell down from the second row into the third, with `bandRow` on | No band fill, as in the second row. The third row's cells showed the first band's fill |
+
+**A probe must write a style's parts and lines in the schema's order.** PowerPoint drops a part or a line that comes out of that order. A probe that wrote the first column's part before the last column's showed no last column at all. One that wrote a band's right line after its top and bottom lines showed no right line. Decks that PowerPoint and Google Slides write keep the order.
+
 The engine's drawing of the same decks, rasterised in headless Chrome, shows the same fills in each cell.
 
 ### D3 — Each edge between cells takes one line
 
-A cell states its left, top, right and bottom lines in `a:tcPr`, as `a:lnL`, `a:lnT`, `a:lnR` and `a:lnB`. A style part states its outer lines and the lines inside it, `a:insideH` and `a:insideV`. Two cells meet at each inner edge. Each side of the edge takes its cell's own line there, else the style's. On the style's side, the highest part that states a line there gives it. A part states its outer line at its own edge and its inside line elsewhere. The edge then takes one line:
+A cell states its left, top, right and bottom lines in `a:tcPr`, as `a:lnL`, `a:lnT`, `a:lnR` and `a:lnB`. A style part states its outer lines and the lines inside it, `a:insideH` and `a:insideV`. Two cells meet at each inner edge. Each side of the edge takes its cell's own line there, else the style's. On the style's side, the highest part that states a line there gives it. Which of the part's lines that is depends on the cell across the edge:
+
+- **The cell across is in the same part.** The part gives its inside line.
+- **There is no cell across.** On the table's own edge, the part gives the outer line on that side.
+- **The cell across is not in the part.** Most parts give the outer line on that side. The first and last rows and columns give the outer line that faces the rest of the table, whichever way the edge runs:
+  - the first column its right line;
+  - the last column its left line;
+  - the first row its bottom line;
+  - the last row its top line.
+
+  This shows where a merged cell reaches past its part's row or column. A first row merged across the table takes the first column's part, and the first column's right line runs along its bottom.
+
+The edge then takes one line:
 
 1. **The side before the edge wins,** the side to its left or above it. It wins even with a thinner line. A line the cell before turns off, with `a:noFill`, leaves the edge empty.
-2. **When both sides are the style's, the later part wins,** in D2's order. Within one level of that order, the second band is later than the first, the last column or row later than the first, and the corners run top left, top right, bottom left, bottom right.
+2. **When both sides are the style's, the later part wins,** in D2's order.
 3. **The side after wins only when the side before has nothing.** So on the table's left and top edges, a cell's own line covers its style's.
 4. **Nothing.** A rendered PDF draws a black line one point wide.
 
-An edge inside a merged cell is not drawn.
+Each row or column along a merged cell's side is an edge of its own, so one side can take several lines. An edge inside a merged cell is not drawn.
+
+Proposed: awaiting operator approval. The lines across from a cell in another part, and the edges along a merged cell's side, changed on 2026-12-10, to follow PowerPoint as the operator asked. Before, a part gave its outer line only along its own row or column, and a merged cell's side took the line of its first row or column. In a table without merged cells, the cell across an edge is in another part exactly where the old rule gave the outer line, so no fixture drawing changed.
 
 **The evidence, from 2026-12-09.** Probe decks were rendered as in D2, then rasterised at 288 pixels an inch, so 4 pixels to a point.
 
@@ -95,12 +128,29 @@ An edge inside a merged cell is not drawn.
 
 The last three rows are from 2026-12-10. The first two are from a probe rendered at 144 pixels an inch.
 
+Probes on 2026-12-10 drew these. Their styles' lines were 4 points wide:
+
+| What the cells or style stated | What the PDF drew |
+| --- | --- |
+| Two cells with red and green bottom lines, over a cell merged across both | Red under the first, green under the second |
+| The first row merged across three columns. The first column's right line green, bottom line blue and inside line orange | Orange under the merged row in the first column, green under it in the others, and green on its right |
+| The second row merged across three columns, in the same style | Green over and under it in the second and third columns, orange in the first |
+| A cell merged two down and two across from the top left, beside the last column, whose left line is magenta | Green on its right |
+| A header cell merged down two rows. The first row's bottom line green, inside line orange | Orange beside it in the first row, green beside it in the second row and under it |
+| A cell merged two by two from the top left, with `firstRow` and `firstCol` on. The first row's bottom line green, the first column's right line red | Red on its right in the first row, green on its right in the second row and under it |
+| A first column band's cell merged across into a second band column. The first band's bottom line orange, and no inside line | Orange under it beneath the second band's column, nothing beneath its own |
+| A first row band's cell merged down into a second band row. The first band's left line red, right line orange | Red and orange on its sides beside the second band's cells |
+| A cell merged across into the last column, whose left line is magenta, in `fixtures/generated/tables.pptx` with 3-point lines | Magenta over and under it beside the middle column's cells |
+
 ### D4 — A table is drawn in its grid, and its rows grow to fit their text
 
 - **The table is drawn at its frame's offset, in its grid.** Each column is as wide as its `a:gridCol` states, and the frame's size is not used. The table cannot be resized, because the engine does not edit columns or rows (00001 D6), so a move is the only edit that changes where it is drawn.
 - **Each row is at least as tall as its `a:tr` states.** A row whose text needs more room grows, and the rows below it move down. A row that states 0 is as tall as its text.
 - **The table is an HTML table, and the browser lays it out,** as it lays out text in a shape (00002). The browser measures the text, so it grows rows as the text it draws needs. Drawing the cells as SVG rectangles would need the row heights before layout, and the engine does not measure text.
 - **Each edge is drawn once.** Each cell draws the edges on its left and top as D3 resolves them. A cell at the table's right or bottom also draws those edges. Its other edges are `none`, which loses to any line in the browser's collapsed borders.
+- **A side whose edges take several lines is left to the cells beside it.** A CSS border draws one line along a cell's whole side, and the browser gives an edge to the wider of two lines. So where a merged cell's left or top takes several lines, it draws `none`, and the cells before it draw their right or bottom. They do that only when each of them takes one line along its side. Where the cells on both sides take several lines, the cell after draws its first line along its whole side. No fixture or probe merges cells that way.
+
+  Proposed: awaiting operator approval.
 - **The table's own fill is drawn behind its cells.** That fill is `a:tblPr`'s, else the style's `a:tblBg`.
 - **The dashed outline of a slide's table is drawn around the table as laid out,** not at its stated frame. PowerPoint reports a table's shape at its grid's width and its grown rows' height. Only the browser knows that height, so the outline is a CSS outline on the HTML table.
 
@@ -173,13 +223,12 @@ The fixtures were looked at again on 2026-12-09, after this build. `scripts/rend
 | Some cell text wraps where the PDF's does not. Examples are "add-ons" and "PDF & often web-based" in `zenodo-5118798-google-slides.pptx`, "17.2 ± 1.3" in `zenodo-5007775-ole-figures.pptx`, and "IQ=77 to 89" in `zenodo-904801-vertical-text.pptx` | 4 | 3 | Not measured. In the first deck the text is Arial in both drawings |
 | Rows are a little taller when the font is present. `zenodo-5118798-google-slides.pptx` slide 2 draws rows 32.4 points apart against 31.2 in the PDF | Most slides with a table | | Probably that lines are 1.2 times the text size, not the font's own line spacing, as in shapes. Not confirmed |
 
-A probe deck made on 2026-12-10, rendered as in D2, showed three more differences. No fixture slide shows them:
+Merged cells now meet the lines and parts around them as the PDFs draw them, by D2, D3 and D4. `fixtures/generated/tables.pptx` shows each case, and its PDF and the engine's drawing agree on every line and fill. The probe tables of D2 and D3 agree too. An earlier probe seemed to show that a first row merged across the table took the last column's part away from the rows below. It did not: that probe wrote the last column's part out of the schema's order, and PowerPoint dropped it.
 
-- **A merged cell's top or left edge takes one line.** The engine draws the line it resolves at the cell's first column or row across the whole span. Under a cell merged across two columns, whose cells above stated red and green bottom lines, the PDF drew red and green segments, and the engine drew red across both.
-- **A row merged across the table changes the last column.** Under a first row merged across three columns, with `firstCol` and `lastCol` on, the PDF gave the second row's last cell neither the last column's fill nor its right line. The engine gives it both. The merged row itself took the first column's fill and right line in both.
-- **A merged row in the first column is outlined along its bottom.** In the same table, the PDF also drew the first column's right line under the merged row, over the second and third cells. The engine draws the thin black line of an edge nothing states there, as D3 says.
+Not tested:
 
-The same probe agreed with the engine on a cell merged down through two row bands, which took the first band's fill. It also set D2's and D3's rules on header bands, band lines and the cell after an edge.
+- whether a cell that starts in a row band and reaches the last row keeps its band. The engine gives it none, as it gives the last row none;
+- the crossing merges D4 leaves to the cell after.
 
 A table in a group that doubles its children's size was drawn by its PDF at its grid's own size, at the group's offset, as the engine draws it.
 
