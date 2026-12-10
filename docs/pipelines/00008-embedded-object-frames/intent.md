@@ -1,5 +1,5 @@
 ---
-status: draft
+status: in-progress
 ---
 
 # Embedded object frames
