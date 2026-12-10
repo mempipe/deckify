@@ -1308,3 +1308,210 @@ fn a_shape_in_a_stretched_group_is_evaluated_at_the_size_it_is_drawn() {
     // Drawn 35.433 points wide, its corners are circles of half that.
     assert!(d.contains("A17.717 17.717 "), "{d}");
 }
+
+const A1: &str = "<a:tc><a:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:t>A1</a:t>";
+const B1: &str = "<a:tc><a:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:t>B1</a:t>";
+const A2_PROPERTIES: &str = "<a:t>A2</a:t></a:r></a:p></a:txBody><a:tcPr/>";
+const DEFAULT_STYLE: &str = "{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}";
+
+/// Each cell a table draws: its text, its CSS and its span across.
+fn cells(
+    table: Node,
+) -> Vec<(
+    String,
+    std::collections::BTreeMap<String, String>,
+    Option<String>,
+)> {
+    table
+        .descendants()
+        .filter(|n| n.has_tag_name("td"))
+        .map(|td| {
+            (
+                shown_text(td),
+                css(td.attribute("style").unwrap_or_default()),
+                td.attribute("colspan").map(str::to_string),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn a_table_is_drawn_in_its_grid_with_its_merged_cells() {
+    let bytes = patched_all(
+        &fixture("basic.pptx"),
+        &[
+            (SLIDE_2, A1, &A1.replace("<a:tc>", r#"<a:tc gridSpan="2">"#)),
+            (SLIDE_2, B1, &B1.replace("<a:tc>", r#"<a:tc hMerge="1">"#)),
+        ],
+    );
+    let mut session = Session::open(&bytes);
+    session.apply(&commands(json!([
+        {"type": "move_shape", "shape": "slide:257/shape:9", "x": 1270000, "y": 2540000},
+    ])));
+    let page = drawn(&session).swap_remove(1);
+    let page = Document::parse(&page).unwrap();
+    let table = shape(&page, "slide:257/shape:9");
+    let grid = (table.descendants())
+        .find(|n| n.has_tag_name("foreignObject"))
+        .unwrap();
+    let at = ["x", "y", "width", "height"].map(|a| rounded(grid.attribute(a).unwrap()));
+    assert_eq!(at, ["100", "200", "314.961", "58.268"]);
+    let widths: Vec<String> = (table.descendants())
+        .filter(|n| n.has_tag_name("col"))
+        .map(|n| css(n.attribute("style").unwrap())["width"].clone())
+        .collect();
+    assert_eq!(widths, ["157.48px", "157.48px"]);
+    // PowerPoint frames a table at the size it is drawn, its rows grown to
+    // fit, so the table outlines itself rather than its stated frame.
+    assert!(!table.children().any(|n| n.has_tag_name("rect")));
+    let drawn = (table.descendants())
+        .find(|n| n.has_tag_name("table"))
+        .unwrap();
+    assert_eq!(
+        css(drawn.attribute("style").unwrap())["outline"],
+        "0.75px dashed #4a7fc1"
+    );
+    let shown: Vec<(String, Option<String>)> = (cells(table).into_iter())
+        .map(|(text, _, span)| (text, span))
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            ("A1".into(), Some("2".into())),
+            ("A2".into(), None),
+            ("".into(), None)
+        ]
+    );
+}
+
+#[test]
+fn a_table_takes_its_style_and_a_cell_its_own_properties() {
+    let own = r#"<a:t>A2</a:t></a:r></a:p></a:txBody><a:tcPr marL="0" anchor="ctr"><a:lnR w="25400"><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></a:lnR><a:solidFill><a:srgbClr val="00FF00"/></a:solidFill></a:tcPr>"#;
+    let bytes = patched_all(
+        &fixture("basic.pptx"),
+        &[
+            (
+                SLIDE_2,
+                r#"<a:tblPr firstRow="1"/>"#,
+                &format!(
+                    r#"<a:tblPr firstRow="1"><a:tableStyleId>{DEFAULT_STYLE}</a:tableStyleId></a:tblPr>"#
+                ),
+            ),
+            (SLIDE_2, A2_PROPERTIES, own),
+            (
+                SLIDE_2,
+                "<a:t>A1</a:t>",
+                r#"<a:rPr lang="en-US" sz="1000"/><a:t>A1</a:t>"#,
+            ),
+        ],
+    );
+    let session = Session::open(&bytes);
+    let page = drawn(&session).swap_remove(1);
+    let page = Document::parse(&page).unwrap();
+    let table = shape(&page, "slide:257/shape:9");
+    let drawn = cells(table);
+    let [a1, b1, a2, b2] = [0, 1, 2, 3].map(|i| &drawn[i].1);
+
+    // The deck does not define the style it names, so the engine's own
+    // definition draws it: a header in the first accent over light rows.
+    assert_eq!(a1["background"], "#4472c4");
+    assert_eq!(b2["background"], "#e9ebf5");
+    assert_eq!(b1["border-left"], "1px solid #ffffff");
+    assert_eq!(b2["border-top"], "3px solid #ffffff");
+    let header = &styles_of(table, "A1")[0];
+    assert_eq!(header["font-weight"], "bold");
+    assert_eq!(header["color"], "#ffffff");
+    assert_eq!(header["font-size"], "10px");
+    assert_eq!(header["font-family"], r#""Carlito",sans-serif"#);
+
+    // A cell's own fill, margin, anchoring and border cover the style's.
+    assert_eq!(a2["background"], "#00ff00");
+    assert_eq!(a2["padding"], "3.6px 7.2px 3.6px 0px");
+    assert_eq!(a2["vertical-align"], "middle");
+    assert_eq!(b2["border-left"], "2px solid #ff0000");
+}
+
+#[test]
+fn an_edge_nothing_states_is_a_thin_black_line() {
+    let session = Session::fixture("basic.pptx");
+    let page = drawn(&session).swap_remove(1);
+    let page = Document::parse(&page).unwrap();
+    let table = shape(&page, "slide:257/shape:9");
+    let a1 = &cells(table)[0].1;
+    assert_eq!(a1["border-left"], "1px solid #000");
+    assert_eq!(
+        a1["border-right"], "none",
+        "the cell after draws the edge between"
+    );
+    assert_eq!(a1["padding"], "3.6px 7.2px 3.6px 7.2px");
+    assert!(!a1.contains_key("background"));
+}
+
+#[test]
+fn merged_cells_meet_the_lines_and_parts_around_them_as_a_rendered_pdf_draws_them() {
+    let session = Session::fixture("tables.pptx");
+    let page = drawn(&session).swap_remove(0);
+    let page = Document::parse(&page).unwrap();
+    let table = |id: &str| -> Vec<_> {
+        let drawn = cells(shape(&page, &format!("slide:256/shape:{id}")));
+        drawn.into_iter().map(|(_, css, _)| css).collect()
+    };
+    let [red, green, orange, blue, magenta] =
+        ["ff0000", "00aa00", "ff8800", "0000ff", "ff00ff"].map(|rgb| format!("3px solid #{rgb}"));
+
+    // Each stretch of a merged cell's side takes its own line, so the cells
+    // beside it draw them.
+    let lines = table("1");
+    let [red_above, green_above, across, down, green_left] = [0, 1, 3, 4, 6].map(|i| &lines[i]);
+    assert_eq!(across["border-top"], "none");
+    assert_eq!(red_above["border-bottom"], red);
+    assert_eq!(green_above["border-bottom"], green);
+    assert_eq!(down["border-left"], "none");
+    assert_eq!(across["border-right"], red);
+    assert_eq!(green_left["border-right"], green);
+
+    // A first row merged across the table reaches the last column too, and
+    // the first column's right line runs along its bottom.
+    let first = table("2");
+    assert_eq!(first[0]["background"], "#ffff00");
+    assert_eq!(first[0]["border-left"], magenta);
+    assert_eq!(first[1]["border-top"], orange);
+    assert_eq!(first[2]["border-top"], green);
+    assert_eq!(first[3]["border-top"], green);
+
+    // A header cell merged down draws the header's bottom line on its sides.
+    let header = table("3");
+    assert_eq!(header[1]["border-left"], "none");
+    assert_eq!(header[0]["border-right"], orange);
+    assert_eq!(header[3]["border-right"], blue);
+    assert_eq!(header[4]["border-left"], blue);
+
+    // A cell merged into the last column is part of it.
+    let end = table("4");
+    assert_eq!(end[4]["background"], "#00ffff");
+    assert_eq!(end[4]["border-top"], "none");
+    assert_eq!(end[1]["border-bottom"], magenta);
+    assert_eq!(end[6]["border-top"], magenta);
+}
+
+#[test]
+fn cell_text_takes_the_masters_other_style_under_the_tables_font_and_colour() {
+    let bytes = patched(
+        &styled(),
+        "ppt/slideMasters/slideMaster1.xml",
+        r#"<p:otherStyle><a:lvl1pPr><a:defRPr sz="4000"/></a:lvl1pPr></p:otherStyle>"#,
+        r#"<p:otherStyle><a:lvl1pPr algn="ctr"><a:defRPr sz="4000" b="1"><a:solidFill><a:srgbClr val="8800CC"/></a:solidFill><a:latin typeface="Courier New"/></a:defRPr></a:lvl1pPr></p:otherStyle>"#,
+    );
+    let session = Session::open(&bytes);
+    let page = drawn(&session).swap_remove(1);
+    let page = Document::parse(&page).unwrap();
+    let table = shape(&page, "slide:257/shape:9");
+    // Not the presentation's default of 10 px green, right-aligned.
+    let text = &styles_of(table, "A2")[0];
+    assert_eq!(text["font-size"], "40px");
+    assert_eq!(text["font-weight"], "bold");
+    assert_eq!(paragraph_styles(table)[0]["text-align"], "center");
+    // The table's own minor font and text colour cover the style's.
+    assert_eq!(text["color"], "#000000");
+    assert_eq!(text["font-family"], r#""Carlito",sans-serif"#);
+}

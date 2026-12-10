@@ -26,6 +26,8 @@ pub const REL_SLIDE_MASTER: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideMaster";
 pub const REL_THEME: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme";
+pub const REL_TABLE_STYLES: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/tableStyles";
 
 pub const SLIDE_CONTENT_TYPE: &str =
     "application/vnd.openxmlformats-officedocument.presentationml.slide+xml";

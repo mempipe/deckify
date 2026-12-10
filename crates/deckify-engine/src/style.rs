@@ -346,7 +346,11 @@ pub(crate) fn paragraph(properties: Node) -> ParagraphStyle {
 
 /// The colour an element such as `a:solidFill` holds.
 pub(crate) fn color_in(parent: Node) -> Option<Color> {
-    let el = xml::elements(parent).next()?;
+    color(xml::elements(parent).next()?)
+}
+
+/// A colour element such as `a:srgbClr`.
+pub(crate) fn color(el: Node) -> Option<Color> {
     let base = match el.tag_name().name() {
         "srgbClr" => ColorBase::Rgb(hex(el.attribute("val")?)?),
         "sysClr" => ColorBase::Rgb(hex(el.attribute("lastClr")?)?),

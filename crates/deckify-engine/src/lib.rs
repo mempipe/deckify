@@ -18,6 +18,7 @@ mod read;
 mod render;
 pub mod state;
 mod style;
+mod table;
 mod validate;
 mod xml;
 
