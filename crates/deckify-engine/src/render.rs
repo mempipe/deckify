@@ -974,12 +974,6 @@ fn table(
         write!(html, r#"<col style="width:{}px"/>"#, css(points(*column))).expect("a string");
     }
     html.push_str("</colgroup>");
-    // Each cell draws the edges on its left and top, and on its right and
-    // bottom at the table's edge, so every edge is drawn once, as the
-    // table resolves it.
-    let edge = |across: bool, line: usize, at: usize| {
-        border_css(context, grid.edge(style, across, line, at))
-    };
     for (r, row) in grid.rows.iter().enumerate() {
         write!(html, r#"<tr style="height:{}px">"#, css(points(row.height))).expect("a string");
         for (c, cell) in row.cells.iter().enumerate().take(columns) {
@@ -1008,19 +1002,15 @@ fn table(
             if let Some(css_fill) = fill.as_ref().and_then(|f| background_css(context, f)) {
                 write!(td, ";background:{css_fill}").expect("a string");
             }
-            let right = match c + across == columns {
-                true => edge(false, columns, r),
-                false => "none".to_string(),
-            };
-            let bottom = match r + down == rows {
-                true => edge(true, rows, c),
-                false => "none".to_string(),
-            };
+            // The browser's collapsed borders give an edge to the wider line,
+            // so each edge is drawn by one cell, or by two in the same line.
+            let [left, top, right, bottom] = grid.sides(style, (r, c)).map(|side| match side {
+                Some(border) => border_css(context, border),
+                None => "none".to_string(),
+            });
             write!(
                 td,
-                ";border-left:{};border-top:{};border-right:{right};border-bottom:{bottom}",
-                edge(false, c, r),
-                edge(true, r, c),
+                ";border-left:{left};border-top:{top};border-right:{right};border-bottom:{bottom}"
             )
             .expect("a string");
             html.push_str("<td");

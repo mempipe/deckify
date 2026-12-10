@@ -249,6 +249,11 @@ fn zip(parts: Vec<(String, Vec<u8>)>) -> Vec<u8> {
 /// A deck of these slides over one master with two layouts. `extra` goes
 /// into the presentation part after the slide size.
 fn deck(slides: Vec<SlideSpec>, extra: &str) -> Vec<u8> {
+    package(slides, extra, None)
+}
+
+/// A deck as `deck` makes it, with a `ppt/tableStyles.xml` part when given.
+fn package(slides: Vec<SlideSpec>, extra: &str, table_styles: Option<String>) -> Vec<u8> {
     let notes = slides.iter().any(|s| s.notes);
     let mut types = format!(
         r#"{DECL}
@@ -347,6 +352,16 @@ fn deck(slides: Vec<SlideSpec>, extra: &str) -> Vec<u8> {
         parts.push((
             "ppt/theme/theme2.xml".to_string(),
             theme("Notes").into_bytes(),
+        ));
+    }
+    if let Some(styles) = table_styles {
+        types.push_str(&format!(
+            r#"<Override PartName="/ppt/tableStyles.xml" ContentType="{CT}.tableStyles+xml"/>"#
+        ));
+        presentation_rels.push(rel("rId91", "tableStyles", "tableStyles.xml"));
+        parts.push((
+            "ppt/tableStyles.xml".to_string(),
+            format!("{DECL}\n{styles}").into_bytes(),
         ));
     }
     types.push_str("</Types>");
@@ -604,6 +619,132 @@ fn contract() -> Vec<u8> {
     )
 }
 
+/// The ID of the table style `tables` defines.
+pub const MERGES_STYLE: &str = "{6E25F2C1-2B9D-4F5A-9C1E-3D7A0B5E4F01}";
+
+/// A table frame of 1,000,000 EMU columns and 370,000 EMU rows. Each cell
+/// is its `a:tc` attributes, its text and its `a:tcPr` children.
+fn table_frame(id: u32, x: i64, y: i64, flags: &str, rows: &[[(&str, &str, &str); 3]]) -> String {
+    let body: String = rows
+        .iter()
+        .map(|row| {
+            let cells: String = row
+                .iter()
+                .map(|(attributes, text, properties)| {
+                    let text = match text.is_empty() {
+                        true => "<a:p/>".to_string(),
+                        false => para(text),
+                    };
+                    format!(
+                        r#"<a:tc{attributes}><a:txBody><a:bodyPr/><a:lstStyle/>{text}</a:txBody><a:tcPr>{properties}</a:tcPr></a:tc>"#
+                    )
+                })
+                .collect();
+            format!(r#"<a:tr h="370000">{cells}</a:tr>"#)
+        })
+        .collect();
+    format!(
+        r#"<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="{id}" name="Table {id}"/><p:cNvGraphicFramePr><a:graphicFrameLocks noGrp="1"/></p:cNvGraphicFramePr><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x="{x}" y="{y}"/><a:ext cx="3000000" cy="1110000"/></p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table"><a:tbl><a:tblPr{flags}><a:tableStyleId>{MERGES_STYLE}</a:tableStyleId></a:tblPr><a:tblGrid><a:gridCol w="1000000"/><a:gridCol w="1000000"/><a:gridCol w="1000000"/></a:tblGrid>{body}</a:tbl></a:graphicData></a:graphic></p:graphicFrame>"#
+    )
+}
+
+/// One slide of tables whose merged cells meet the lines and parts of their
+/// style. The style's parts each state 3-point lines in their own colours.
+fn tables() -> Vec<u8> {
+    let line = |tag: &str, rgb: &str| {
+        format!(
+            r#"<a:{tag} w="38100"><a:solidFill><a:srgbClr val="{rgb}"/></a:solidFill></a:{tag}>"#
+        )
+    };
+    let side = |tag: &str, rgb: &str| format!("<a:{tag}>{}</a:{tag}>", line("ln", rgb));
+    let part = |name: &str, fill: &str, lines: String| {
+        format!(
+            r#"<a:{name}><a:tcStyle><a:tcBdr>{lines}</a:tcBdr><a:fill><a:solidFill><a:srgbClr val="{fill}"/></a:solidFill></a:fill></a:tcStyle></a:{name}>"#
+        )
+    };
+    let styles = format!(
+        r#"<a:tblStyleLst xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" def="{{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}}"><a:tblStyle styleId="{MERGES_STYLE}" styleName="Merges">{}{}{}{}</a:tblStyle></a:tblStyleLst>"#,
+        part("wholeTbl", "FFFFFF", String::new()),
+        part("lastCol", "00FFFF", side("left", "FF00FF")),
+        part(
+            "firstCol",
+            "FFFF00",
+            side("right", "00AA00") + &side("insideH", "FF8800")
+        ),
+        part(
+            "firstRow",
+            "99CCFF",
+            side("bottom", "0000FF") + &side("insideV", "FF8800")
+        ),
+    );
+    let [red_below, green_below] = [line("lnB", "FF0000"), line("lnB", "00AA00")];
+    let [red_right, green_right] = [line("lnR", "FF0000"), line("lnR", "00AA00")];
+    let plain = ("", "", "");
+    let shapes = [
+        table_frame(
+            2,
+            600000,
+            500000,
+            "",
+            &[
+                [("", "Red", &red_below), ("", "Green", &green_below), plain],
+                [
+                    (r#" gridSpan="2""#, "Across", &red_right),
+                    (r#" hMerge="1""#, "", ""),
+                    (r#" rowSpan="2""#, "Down", ""),
+                ],
+                [
+                    plain,
+                    ("", "Green", &green_right),
+                    (r#" vMerge="1""#, "", ""),
+                ],
+            ],
+        ),
+        table_frame(
+            3,
+            6600000,
+            500000,
+            r#" firstCol="1" lastCol="1""#,
+            &[
+                [
+                    (r#" gridSpan="3""#, "First row", ""),
+                    (r#" hMerge="1""#, "", ""),
+                    (r#" hMerge="1""#, "", ""),
+                ],
+                [plain; 3],
+                [plain; 3],
+            ],
+        ),
+        table_frame(
+            4,
+            600000,
+            3700000,
+            r#" firstRow="1""#,
+            &[
+                [plain, (r#" rowSpan="2""#, "Header", ""), plain],
+                [plain, (r#" vMerge="1""#, "", ""), plain],
+                [plain; 3],
+            ],
+        ),
+        table_frame(
+            5,
+            6600000,
+            3700000,
+            r#" firstCol="1" lastCol="1""#,
+            &[
+                [plain; 3],
+                [
+                    plain,
+                    (r#" gridSpan="2""#, "To the end", ""),
+                    (r#" hMerge="1""#, "", ""),
+                ],
+                [plain; 3],
+            ],
+        ),
+    ];
+    package(vec![slide(2, &shapes.concat())], "", Some(styles))
+}
+
 pub fn all() -> Vec<(&'static str, Vec<u8>)> {
     vec![
         ("basic.pptx", basic()),
@@ -612,5 +753,6 @@ pub fn all() -> Vec<(&'static str, Vec<u8>)> {
         ("empty.pptx", empty()),
         ("prefixes.pptx", prefixes()),
         ("contract.pptx", contract()),
+        ("tables.pptx", tables()),
     ]
 }

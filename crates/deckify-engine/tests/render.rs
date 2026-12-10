@@ -1448,6 +1448,53 @@ fn an_edge_nothing_states_is_a_thin_black_line() {
 }
 
 #[test]
+fn merged_cells_meet_the_lines_and_parts_around_them_as_a_rendered_pdf_draws_them() {
+    let session = Session::fixture("tables.pptx");
+    let page = drawn(&session).swap_remove(0);
+    let page = Document::parse(&page).unwrap();
+    let table = |id: &str| -> Vec<_> {
+        let drawn = cells(shape(&page, &format!("slide:256/shape:{id}")));
+        drawn.into_iter().map(|(_, css, _)| css).collect()
+    };
+    let [red, green, orange, blue, magenta] =
+        ["ff0000", "00aa00", "ff8800", "0000ff", "ff00ff"].map(|rgb| format!("3px solid #{rgb}"));
+
+    // Each stretch of a merged cell's side takes its own line, so the cells
+    // beside it draw them.
+    let lines = table("1");
+    let [red_above, green_above, across, down, green_left] = [0, 1, 3, 4, 6].map(|i| &lines[i]);
+    assert_eq!(across["border-top"], "none");
+    assert_eq!(red_above["border-bottom"], red);
+    assert_eq!(green_above["border-bottom"], green);
+    assert_eq!(down["border-left"], "none");
+    assert_eq!(across["border-right"], red);
+    assert_eq!(green_left["border-right"], green);
+
+    // A first row merged across the table reaches the last column too, and
+    // the first column's right line runs along its bottom.
+    let first = table("2");
+    assert_eq!(first[0]["background"], "#ffff00");
+    assert_eq!(first[0]["border-left"], magenta);
+    assert_eq!(first[1]["border-top"], orange);
+    assert_eq!(first[2]["border-top"], green);
+    assert_eq!(first[3]["border-top"], green);
+
+    // A header cell merged down draws the header's bottom line on its sides.
+    let header = table("3");
+    assert_eq!(header[1]["border-left"], "none");
+    assert_eq!(header[0]["border-right"], orange);
+    assert_eq!(header[3]["border-right"], blue);
+    assert_eq!(header[4]["border-left"], blue);
+
+    // A cell merged into the last column is part of it.
+    let end = table("4");
+    assert_eq!(end[4]["background"], "#00ffff");
+    assert_eq!(end[4]["border-top"], "none");
+    assert_eq!(end[1]["border-bottom"], magenta);
+    assert_eq!(end[6]["border-top"], magenta);
+}
+
+#[test]
 fn cell_text_takes_the_masters_other_style_under_the_tables_font_and_colour() {
     let bytes = patched(
         &styled(),

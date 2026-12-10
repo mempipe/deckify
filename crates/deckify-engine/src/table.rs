@@ -56,7 +56,8 @@ pub(crate) struct Flags {
 }
 
 /// A part of a table style, in the order a rendered PDF lets one cover
-/// another: each part is drawn over those before it.
+/// another: each part is drawn over those before it. It is the order the
+/// schema lists them in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Part {
     Whole,
@@ -64,14 +65,14 @@ pub(crate) enum Part {
     Band2H,
     Band1V,
     Band2V,
-    FirstCol,
     LastCol,
-    FirstRow,
+    FirstCol,
     LastRow,
-    NwCell,
-    NeCell,
-    SwCell,
     SeCell,
+    SwCell,
+    FirstRow,
+    NeCell,
+    NwCell,
 }
 
 impl Part {
@@ -323,15 +324,18 @@ impl SourceTable {
         self.rows.get(r)?.cells.get(c)
     }
 
-    /// The parts of the style that apply to the cell at row `r` and column
-    /// `c`, lowest first.
+    /// The parts of the style that apply to the cell starting at row `r`
+    /// and column `c`, lowest first. A merged cell takes the first and last
+    /// rows and columns it reaches, and the bands of the row and column it
+    /// starts in.
     pub fn parts(&self, r: usize, c: usize) -> Vec<Part> {
         let f = self.flags;
         let [rows, columns] = [self.rows.len(), self.columns.len()];
+        let [across, down] = self.cell((r, c)).map_or([1, 1], |cell| cell.span);
         let first_row = f.first_row && r == 0;
-        let last_row = f.last_row && r + 1 == rows;
+        let last_row = f.last_row && r + down >= rows;
         let first_col = f.first_col && c == 0;
-        let last_col = f.last_col && c + 1 == columns;
+        let last_col = f.last_col && c + across >= columns;
         let mut parts = vec![Part::Whole];
         // Bands are counted from the first row and column the header and
         // first column leave.
@@ -445,12 +449,17 @@ impl SourceTable {
         if let Some(line) = own(before, before_side) {
             return Border::Own(line);
         }
-        let styled = |cell: Option<((usize, usize), (usize, usize))>, side: Side| {
-            let (at, origin) = cell?;
-            self.style_border(style?, origin, at, side)
+        let styled = |cell: Option<((usize, usize), (usize, usize))>,
+                      beside: Option<((usize, usize), (usize, usize))>,
+                      side: Side| {
+            let (_, origin) = cell?;
+            self.style_border(style?, origin, beside.map(|(_, o)| o), side)
         };
         let after_own = own(after, after_side);
-        match (styled(before, before_side), styled(after, after_side)) {
+        match (
+            styled(before, after, before_side),
+            styled(after, before, after_side),
+        ) {
             (Some((p, line)), Some((q, other))) if after_own.is_none() => {
                 Border::Style(if q > p { other } else { line })
             }
@@ -463,47 +472,149 @@ impl SourceTable {
         }
     }
 
+    /// The lines the cell starting at `at` draws on its left, top, right
+    /// and bottom, so that each edge is drawn once. `None` leaves that side
+    /// to the cells beside it.
+    ///
+    /// A cell draws its left and top. A side can draw only one line, but a
+    /// merged cell's side may meet several cells and so several lines. The
+    /// cell then leaves that side to the cells before it, if each of them
+    /// meets it with one line, and they draw their right or bottom. A cell
+    /// also draws its right and bottom at the table's edge. Where the cells
+    /// on both sides meet several lines, the cell after draws its first
+    /// line along its whole side.
+    pub fn sides<'a>(
+        &'a self,
+        style: Option<&'a TableStyle>,
+        at: (usize, usize),
+    ) -> [Option<Border<'a>>; 4] {
+        [Side::Left, Side::Top, Side::Right, Side::Bottom].map(|side| {
+            let draws = match side {
+                Side::Left | Side::Top => !self.leaves(style, at, side),
+                Side::Right | Side::Bottom => {
+                    let after = self.beside(at, side);
+                    let facing = facing(side);
+                    after.is_empty() || after.iter().any(|&cell| self.leaves(style, cell, facing))
+                }
+            };
+            draws.then(|| self.segments(style, at, side)[0])
+        })
+    }
+
+    /// Whether the cell starting at `at` leaves its left or top side to the
+    /// cells before it.
+    fn leaves(&self, style: Option<&TableStyle>, at: (usize, usize), side: Side) -> bool {
+        let one_line = |cell, side| {
+            let segments = self.segments(style, cell, side);
+            segments.iter().all(|s| *s == segments[0])
+        };
+        let before = self.beside(at, side);
+        !before.is_empty()
+            && !one_line(at, side)
+            && before.iter().all(|&cell| one_line(cell, facing(side)))
+    }
+
+    /// The line on each row or column along one side of the cell starting
+    /// at `at`.
+    fn segments<'a>(
+        &'a self,
+        style: Option<&'a TableStyle>,
+        at: (usize, usize),
+        side: Side,
+    ) -> Vec<Border<'a>> {
+        let [rows, columns] = self.extent(at);
+        match side {
+            Side::Left => (rows.map(|r| self.edge(style, false, columns.start, r))).collect(),
+            Side::Right => (rows.map(|r| self.edge(style, false, columns.end, r))).collect(),
+            Side::Top => (columns.map(|c| self.edge(style, true, rows.start, c))).collect(),
+            Side::Bottom => (columns.map(|c| self.edge(style, true, rows.end, c))).collect(),
+        }
+    }
+
+    /// The cells across one side of the cell starting at `at`, each by
+    /// where it starts.
+    fn beside(&self, at: (usize, usize), side: Side) -> Vec<(usize, usize)> {
+        let [rows, columns] = self.extent(at);
+        let places: Vec<(usize, usize)> = match side {
+            Side::Left => match columns.start.checked_sub(1) {
+                Some(c) => rows.map(|r| (r, c)).collect(),
+                None => Vec::new(),
+            },
+            Side::Top => match rows.start.checked_sub(1) {
+                Some(r) => columns.map(|c| (r, c)).collect(),
+                None => Vec::new(),
+            },
+            Side::Right if columns.end < self.columns.len() => {
+                rows.map(|r| (r, columns.end)).collect()
+            }
+            Side::Bottom if rows.end < self.rows.len() => columns.map(|c| (rows.end, c)).collect(),
+            Side::Right | Side::Bottom => Vec::new(),
+        };
+        let mut cells: Vec<(usize, usize)> = (places.into_iter())
+            .filter_map(|(r, c)| self.origin(r, c))
+            .collect();
+        cells.dedup();
+        cells
+    }
+
+    /// The rows and columns the cell starting at `at` spans, cut at the
+    /// grid's edge.
+    fn extent(&self, (r, c): (usize, usize)) -> [std::ops::Range<usize>; 2] {
+        let [across, down] = self.cell((r, c)).map_or([1, 1], |cell| cell.span);
+        [
+            r..(r + down).min(self.rows.len()),
+            c..(c + across).min(self.columns.len()),
+        ]
+    }
+
     /// The highest part of the style that states a line on one side of the
-    /// cell whose origin is `origin`, at grid position `at`. A part states
-    /// its outer lines at its own edges and its inside lines elsewhere.
+    /// cell starting at `origin`, where it meets the cell starting at
+    /// `beside`. A part states its inside line between two of its cells and
+    /// its outer line elsewhere. The first and last rows and columns state
+    /// the outer line that faces the rest of the table wherever they meet
+    /// another cell, whichever way the edge runs.
     fn style_border<'a>(
         &self,
         style: &'a TableStyle,
         origin: (usize, usize),
-        at: (usize, usize),
+        beside: Option<(usize, usize)>,
         side: Side,
     ) -> Option<(Part, &'a Styled<Line>)> {
-        let [rows, columns] = [self.rows.len(), self.columns.len()];
-        let (r, c) = at;
-        let outer = |part: Part| -> bool {
-            let whole_row = matches!(
-                part,
-                Part::Band1H | Part::Band2H | Part::FirstRow | Part::LastRow
-            );
-            let whole_column = matches!(
-                part,
-                Part::Band1V | Part::Band2V | Part::FirstCol | Part::LastCol
-            );
-            let cell = !whole_row && !whole_column && part != Part::Whole;
-            match side {
-                Side::Left => cell || whole_column || c == 0,
-                Side::Right => cell || whole_column || c + 1 == columns,
-                Side::Top => cell || whole_row || r == 0,
-                Side::Bottom => cell || whole_row || r + 1 == rows,
-            }
-        };
+        let theirs = beside.map(|(r, c)| self.parts(r, c));
         self.parts(origin.0, origin.1)
             .into_iter()
             .rev()
             .find_map(|part| {
                 let cell = style.part(part)?;
-                let index = match (outer(part), side) {
-                    (true, side) => side as usize,
-                    (false, Side::Left | Side::Right) => INSIDE_V,
-                    (false, Side::Top | Side::Bottom) => INSIDE_H,
+                let index = match &theirs {
+                    None => side as usize,
+                    Some(theirs) if theirs.contains(&part) => match side {
+                        Side::Left | Side::Right => INSIDE_V,
+                        Side::Top | Side::Bottom => INSIDE_H,
+                    },
+                    Some(_) => {
+                        let facing = match part {
+                            Part::FirstCol => Side::Right,
+                            Part::LastCol => Side::Left,
+                            Part::FirstRow => Side::Bottom,
+                            Part::LastRow => Side::Top,
+                            _ => side,
+                        };
+                        facing as usize
+                    }
                 };
                 Some((part, cell.borders[index].as_ref()?))
             })
+    }
+}
+
+/// The side of the cell across an edge from this side.
+fn facing(side: Side) -> Side {
+    match side {
+        Side::Left => Side::Right,
+        Side::Top => Side::Bottom,
+        Side::Right => Side::Left,
+        Side::Bottom => Side::Top,
     }
 }
 
@@ -735,6 +846,157 @@ mod tests {
             })
         ));
         assert_eq!(t.edge(None, false, 2, 1), Border::Unstated);
+    }
+
+    /// A table of 100-EMU columns whose rows list each cell's `a:tc`
+    /// attributes and `a:tcPr` children.
+    fn merged(flags: &str, rows: &[&[(&str, &str)]]) -> SourceTable {
+        let cols: String = rows[0].iter().map(|_| r#"<a:gridCol w="100"/>"#).collect();
+        let rows: String = (rows.iter())
+            .map(|row| {
+                let cells: String = (row.iter())
+                    .map(|(attributes, properties)| {
+                        format!("<a:tc {attributes}><a:tcPr>{properties}</a:tcPr></a:tc>")
+                    })
+                    .collect();
+                format!(r#"<a:tr h="10">{cells}</a:tr>"#)
+            })
+            .collect();
+        table(&format!(
+            "<a:tblPr {flags}/><a:tblGrid>{cols}</a:tblGrid>{rows}"
+        ))
+    }
+
+    #[test]
+    fn a_merged_cell_takes_the_first_and_last_rows_and_columns_it_reaches() {
+        let all = r#"firstRow="1" lastRow="1" firstCol="1" lastCol="1" bandRow="1""#;
+        let t = merged(
+            all,
+            &[
+                &[
+                    (r#"gridSpan="3""#, ""),
+                    (r#"hMerge="1""#, ""),
+                    (r#"hMerge="1""#, ""),
+                ],
+                &[
+                    (r#"rowSpan="2""#, ""),
+                    (r#"gridSpan="2""#, ""),
+                    (r#"hMerge="1""#, ""),
+                ],
+                &[(r#"vMerge="1""#, ""), ("", ""), ("", "")],
+            ],
+        );
+        // The first of a pair covers the last, and a top corner the others.
+        assert_eq!(
+            t.parts(0, 0),
+            [
+                Part::Whole,
+                Part::LastCol,
+                Part::FirstCol,
+                Part::FirstRow,
+                Part::NeCell,
+                Part::NwCell
+            ]
+        );
+        assert_eq!(
+            t.parts(1, 0),
+            [Part::Whole, Part::FirstCol, Part::LastRow, Part::SwCell]
+        );
+        assert_eq!(
+            t.parts(1, 1),
+            [Part::Whole, Part::Band1H, Part::LastCol],
+            "a band is the row's the cell starts in"
+        );
+    }
+
+    #[test]
+    fn a_first_or_last_part_draws_the_line_facing_the_table_wherever_it_meets_other_cells() {
+        let border = |side: &str, w: i64| format!("<a:{side}>{}</a:{side}>", ln(w, "000000"));
+        let s = style(&format!(
+            "<a:lastCol><a:tcStyle><a:tcBdr>{}</a:tcBdr></a:tcStyle></a:lastCol><a:firstCol><a:tcStyle><a:tcBdr>{}{}{}</a:tcBdr></a:tcStyle></a:firstCol><a:firstRow><a:tcStyle><a:tcBdr>{}</a:tcBdr></a:tcStyle></a:firstRow>",
+            border("left", 4),
+            border("right", 1),
+            border("bottom", 3),
+            border("insideH", 2),
+            border("bottom", 5),
+        ));
+        let row = merged(
+            r#"firstCol="1" lastCol="1""#,
+            &[
+                &[
+                    (r#"gridSpan="3""#, ""),
+                    (r#"hMerge="1""#, ""),
+                    (r#"hMerge="1""#, ""),
+                ],
+                &[("", ""), ("", ""), ("", "")],
+            ],
+        );
+        let at = |across, line, at| width(row.edge(Some(&s), across, line, at));
+        assert_eq!(at(true, 1, 0), Some(2), "inside the first column");
+        assert_eq!(at(true, 1, 1), Some(1), "the first column's right line");
+        assert_eq!(at(true, 1, 2), Some(1), "the first column covers the last");
+        assert_eq!(at(false, 0, 0), Some(4), "the last column's left line");
+        assert_eq!(at(false, 3, 0), Some(1));
+        assert_eq!(at(true, 2, 0), Some(3), "the table's bottom");
+        let header = merged(
+            r#"firstRow="1""#,
+            &[
+                &[("", ""), (r#"rowSpan="2""#, ""), ("", "")],
+                &[("", ""), (r#"vMerge="1""#, ""), ("", "")],
+            ],
+        );
+        assert_eq!(width(header.edge(Some(&s), false, 1, 1)), Some(5));
+        assert_eq!(width(header.edge(Some(&s), false, 2, 1)), Some(5));
+    }
+
+    #[test]
+    fn a_side_that_meets_several_lines_is_left_to_the_cells_beside_it() {
+        let own = |tag: &str, w: i64| {
+            ln(w, "000000")
+                .replace("a:ln ", &format!("a:{tag} "))
+                .replace("</a:ln>", &format!("</a:{tag}>"))
+        };
+        let [first, second] = [own("lnB", 1), own("lnB", 2)];
+        let t = merged(
+            "",
+            &[
+                &[("", &first), ("", &second)],
+                &[(r#"gridSpan="2""#, ""), (r#"hMerge="1""#, "")],
+            ],
+        );
+        let [left, top, right, bottom] = [0, 1, 2, 3];
+        assert_eq!(t.sides(None, (1, 0))[top], None);
+        assert_eq!(t.sides(None, (0, 0))[bottom].map(width), Some(Some(1)));
+        assert_eq!(t.sides(None, (0, 1))[bottom].map(width), Some(Some(2)));
+        let plain = grid("", 2, 2);
+        let sides = plain.sides(None, (0, 0));
+        assert!(sides[left].is_some() && sides[top].is_some());
+        assert_eq!([sides[right], sides[bottom]], [None, None]);
+        // Where the cells on both sides meet several lines, the cell after
+        // draws the first along its whole side.
+        let cross = merged(
+            "",
+            &[
+                &[
+                    (r#"gridSpan="2""#, ""),
+                    (r#"hMerge="1""#, ""),
+                    ("", &own("lnB", 2)),
+                ],
+                &[
+                    ("", &own("lnT", 1)),
+                    (r#"gridSpan="2""#, ""),
+                    (r#"hMerge="1""#, ""),
+                ],
+            ],
+        );
+        assert_eq!(cross.sides(None, (1, 1))[top], Some(Border::Unstated));
+        assert_eq!(cross.sides(None, (0, 0))[bottom], None);
+        let past = merged("", &[&[("", ""), (r#"gridSpan="2" rowSpan="2""#, "")]]);
+        let sides = past.sides(None, (0, 1));
+        assert!(
+            sides[right].is_some() && sides[bottom].is_some(),
+            "a span past the grid ends at the table's edge"
+        );
     }
 
     #[test]
