@@ -14,6 +14,7 @@ These are not the builder's to change.
 - 2026-12-10, merged cells: the operator asked the engine to follow PowerPoint on the two merged-cell differences this spec still listed, and to add a fixture that shows them.
 - 2026-12-10, merged cells: the operator approved the changes to D2, D3 and D4 that followed.
 - 2026-12-10, the cell after an edge: the operator asked the engine to follow PowerPoint and not draw the cell after's own line on an edge inside the table.
+- 2026-12-10, done: the operator confirmed the outcome.
 
 ## Styles
 
