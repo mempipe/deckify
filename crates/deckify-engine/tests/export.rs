@@ -215,3 +215,117 @@ fn validation_reports_what_an_export_could_break() {
     );
     assert_eq!(codes(&word), ["not_presentation"]);
 }
+
+/// A deck whose second slide holds one embedded object, `slide:257/shape:2`,
+/// with a fallback picture and a shape in the slide's legacy drawing.
+fn embedded() -> Vec<u8> {
+    let path = format!(
+        "{}/../../fixtures/real-world/zenodo-5007775-ole-figures.pptx",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    std::fs::read(&path).unwrap_or_else(|e| panic!("{path}: {e}"))
+}
+
+const SLIDE: &str = "ppt/slides/slide2.xml";
+const LEGACY: &str = "ppt/drawings/vmlDrawing1.vml";
+
+/// The legacy drawing's text without the object's shape.
+fn without_legacy_shape(legacy: &str) -> String {
+    let start = legacy.find(r#"<v:shape id="_x0000_s1041""#).unwrap();
+    let end = start + legacy[start..].find("</v:shape>").unwrap() + "</v:shape>".len();
+    format!("{}{}", &legacy[..start], &legacy[end..])
+}
+
+fn frame_markup(s: &Session, shape: &str) -> String {
+    let frame = s.deck().shape(&id(shape)).unwrap().frame.unwrap();
+    format!(
+        r#"<a:off x="{}" y="{}"/><a:ext cx="{}" cy="{}"/>"#,
+        frame.x, frame.y, frame.width, frame.height
+    )
+}
+
+#[test]
+fn a_moved_or_resized_embedded_object_leaves_no_legacy_shape_behind() {
+    let source = embedded();
+    let legacy = part_text(&source, LEGACY);
+    for edit in [
+        json!({"type": "move_shape", "shape": "slide:257/shape:2", "x": 1327138, "y": 1065274}),
+        json!({"type": "resize_shape", "shape": "slide:257/shape:2", "width": 4798950, "height": 2782063}),
+    ] {
+        let mut s = Session::open(&source);
+        s.apply(&commands(json!([edit])));
+        let exported = s.export();
+        let slide = part_text(&exported, SLIDE);
+        assert_eq!(
+            slide
+                .matches(&frame_markup(&s, "slide:257/shape:2"))
+                .count(),
+            2,
+            "the frame, and the fallback picture's: {slide}"
+        );
+        assert!(!slide.contains("spid="), "{slide}");
+        assert_eq!(part_text(&exported, LEGACY), without_legacy_shape(&legacy));
+    }
+}
+
+#[test]
+fn a_moved_group_holding_an_embedded_object_leaves_no_legacy_shape_behind() {
+    let source = embedded();
+    let slide = part_text(&source, SLIDE);
+    let start = slide.find("<p:graphicFrame>").unwrap();
+    let end = slide.find("</p:graphicFrame>").unwrap() + "</p:graphicFrame>".len();
+    let frame = r#"<a:off x="1227138" y="1015274"/><a:ext cx="4298950" cy="2532063"/>"#;
+    let group = format!(
+        r#"<p:grpSp><p:nvGrpSpPr><p:cNvPr id="90" name="Group"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm>{frame}<a:chOff x="1227138" y="1015274"/><a:chExt cx="4298950" cy="2532063"/></a:xfrm></p:grpSpPr>{}</p:grpSp>"#,
+        &slide[start..end]
+    );
+    let grouped = patched(&source, SLIDE, &slide[start..end], &group);
+    let mut s = Session::open(&grouped);
+    s.apply(&commands(json!([
+        {"type": "move_shape", "shape": "slide:257/shape:2", "x": 1327138, "y": 1065274},
+    ])));
+    let exported = s.export();
+    let slide = part_text(&exported, SLIDE);
+    // The object's own frame, in the group's child space, has not moved.
+    assert_eq!(slide.matches(frame).count(), 2, "{slide}");
+    assert!(!slide.contains("spid="), "{slide}");
+    assert_eq!(
+        part_text(&exported, LEGACY),
+        without_legacy_shape(&part_text(&source, LEGACY))
+    );
+}
+
+#[test]
+fn an_edit_that_does_not_move_an_embedded_object_leaves_its_legacy_shape() {
+    let source = embedded();
+    let mut s = Session::open(&source);
+    s.apply(&commands(json!([
+        {"type": "move_shape", "shape": "slide:257/shape:1", "x": 10, "y": 10},
+    ])));
+    let exported = s.export();
+    assert!(part_text(&exported, SLIDE).contains(r#"spid="_x0000_s1041""#));
+    assert_eq!(part_text(&exported, LEGACY), part_text(&source, LEGACY));
+}
+
+#[test]
+fn an_embedded_object_whose_legacy_drawing_cannot_be_read_cannot_be_moved() {
+    let broken = patched(&embedded(), LEGACY, "</xml>", "");
+    let mut s = Session::open(&broken);
+    let frame = s
+        .deck()
+        .shape(&id("slide:257/shape:2"))
+        .unwrap()
+        .frame
+        .unwrap();
+    let reason = "the object's legacy drawing is not well-formed XML";
+    assert_eq!(
+        (frame.move_locked, frame.resize_locked),
+        (Some(reason), Some(reason))
+    );
+    assert_eq!(
+        s.refusal(&commands(json!([
+            {"type": "move_shape", "shape": "slide:257/shape:2", "x": 1, "y": 1},
+        ])))["reason"],
+        reason
+    );
+}

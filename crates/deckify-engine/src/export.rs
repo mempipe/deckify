@@ -35,12 +35,24 @@ pub fn export(base: &Base, state: &State) -> Result<Vec<u8>, ExportError> {
         let Some(source) = slide.source.map(|i| &base.slides[i]) else {
             continue;
         };
-        let mut splices = Vec::new();
-        slide_splices(state, source, &source.shapes, &slide.shapes, &mut splices)?;
-        if !splices.is_empty() {
-            let text = spliced(&source.part.text, splices);
-            let bytes = with_bom(source.part.bom, text);
-            replaced.insert(source.part.name.to_ascii_lowercase(), bytes);
+        let mut splices = Splices {
+            slide: Vec::new(),
+            legacy: vec![Vec::new(); source.legacy.len()],
+        };
+        slide_splices(
+            state,
+            source,
+            &source.shapes,
+            &slide.shapes,
+            false,
+            &mut splices,
+        )?;
+        let parts = std::iter::once((&source.part, splices.slide));
+        for (part, splices) in parts.chain(source.legacy.iter().zip(splices.legacy)) {
+            if !splices.is_empty() {
+                let text = spliced(&part.text, splices);
+                replaced.insert(part.name.to_ascii_lowercase(), with_bom(part.bom, text));
+            }
         }
     }
 
@@ -118,18 +130,29 @@ fn damaged(key: &str, reason: &str) -> Corrupt {
     }
 }
 
-/// What the facts change in a source slide's part. `shapes` are the part's
-/// shapes, and `read` the same shapes as the deck shows them.
+/// What the facts change in a source slide's part, and in each of its
+/// legacy drawing parts.
+struct Splices {
+    slide: Vec<Splice>,
+    legacy: Vec<Vec<Splice>>,
+}
+
+/// What the facts change in a source slide's parts. `shapes` are the part's
+/// shapes, and `read` the same shapes as the deck shows them. `moved` says
+/// that a group holding them has a frame other than its source's.
 fn slide_splices(
     state: &State,
     slide: &SourceSlide,
     shapes: &[SourceShape],
     read: &[Shape],
-    out: &mut Vec<Splice>,
+    moved: bool,
+    splices: &mut Splices,
 ) -> Result<(), Corrupt> {
     let text = &slide.part.text;
     for (shape, read) in shapes.iter().zip(read) {
         let id = &read.id;
+        let out = &mut splices.slide;
+        let mut changed = moved;
         match (&shape.xfrm.site, read.frame) {
             (XfrmSite::Elements { off, ext }, Some(frame)) => {
                 let own = shape.xfrm.own.expect("a frame with elements states both");
@@ -138,6 +161,7 @@ fn slide_splices(
                 for ((now, was), at) in now.into_iter().zip(was).zip(off.iter().chain(ext)) {
                     if now != was {
                         out.push((at.clone(), now.to_string()));
+                        changed = true;
                     }
                 }
             }
@@ -145,9 +169,27 @@ fn slide_splices(
             (XfrmSite::Insert { properties, a }, Some(frame)) if !frame.inherited => {
                 let frame = frame_markup(&a.name, &a.declaration, frame);
                 out.push(first_child(text, properties, frame));
+                changed = true;
             }
             _ => {}
         }
+        if let Some((embedded, frame)) = shape.embedded.as_ref().zip(read.frame)
+            && changed
+        {
+            let now = [frame.x, frame.y, frame.width, frame.height];
+            for (at, was) in &embedded.fallbacks {
+                for ((now, was), at) in now.iter().zip(was).zip(at) {
+                    if now != was {
+                        out.push((at.clone(), now.to_string()));
+                    }
+                }
+            }
+            out.extend(embedded.spids.iter().map(|at| (at.clone(), String::new())));
+            for (part, at) in &embedded.legacy {
+                splices.legacy[*part].push((at.clone(), String::new()));
+            }
+        }
+        let out = &mut splices.slide;
 
         let items = state.text.get(id.as_str());
         if let Some((body, items)) = shape.body.as_ref().zip(items)
@@ -168,7 +210,14 @@ fn slide_splices(
                 }
             });
         }
-        slide_splices(state, slide, &shape.children, &read.children, out)?;
+        slide_splices(
+            state,
+            slide,
+            &shape.children,
+            &read.children,
+            changed,
+            splices,
+        )?;
     }
     Ok(())
 }
