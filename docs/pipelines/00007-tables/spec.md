@@ -12,6 +12,7 @@ These are not the builder's to change.
   - Follow PowerPoint where the cell after an edge states its own line and the style states one before it.
   - Check how PowerPoint frames a table, and outline the drawing to match.
 - 2026-12-10, merged cells: the operator asked the engine to follow PowerPoint on the two merged-cell differences this spec still listed, and to add a fixture that shows them.
+- 2026-12-10, merged cells: the operator approved the changes to D2, D3 and D4 that followed.
 
 ## Styles
 
@@ -52,7 +53,7 @@ A table style states its parts: the whole table, two row bands, two column bands
 - **A cell's own properties cover every part.** That holds for its fill, its borders and its text runs.
 - **A merged cell takes the first and last rows and columns it reaches,** and the corners they make. It takes the bands of the row and column it starts in.
 
-Proposed: awaiting operator approval. The order and the merged cell's parts changed on 2026-12-10, to follow PowerPoint as the operator asked. Before, the first column and row came before the last, the corners came after every row and column, and a merged cell took only the parts of the place it starts at. The new order differs from the old only between a first and a last part, and between corners. Such parts meet in one cell only through a merge, or in a table one row or column wide. They meet across an edge, where D3 lets the later part win, only through a merge, or in a table two rows or columns wide. No fixture drawing changed.
+The order and the merged cell's parts changed on 2026-12-10, to follow PowerPoint as the operator asked. Before, the first column and row came before the last, the corners came after every row and column, and a merged cell took only the parts of the place it starts at. The new order differs from the old only between a first and a last part, and between corners. Such parts meet in one cell only through a merge, or in a table one row or column wide. They meet across an edge, where D3 lets the later part win, only through a merge, or in a table two rows or columns wide. No fixture drawing changed.
 
 **The evidence, from 2026-12-09.** A probe deck was made from `fixtures/generated/basic.pptx`. It defined a style whose 13 parts each state a different fill. PowerPoint rendered it to PDF through `scripts/render_compare.py`. Each table had four columns and five rows.
 
@@ -106,7 +107,7 @@ The edge then takes one line:
 
 Each row or column along a merged cell's side is an edge of its own, so one side can take several lines. An edge inside a merged cell is not drawn.
 
-Proposed: awaiting operator approval. The lines across from a cell in another part, and the edges along a merged cell's side, changed on 2026-12-10, to follow PowerPoint as the operator asked. Before, a part gave its outer line only along its own row or column, and a merged cell's side took the line of its first row or column. In a table without merged cells, the cell across an edge is in another part exactly where the old rule gave the outer line, so no fixture drawing changed.
+The lines across from a cell in another part, and the edges along a merged cell's side, changed on 2026-12-10, to follow PowerPoint as the operator asked. Before, a part gave its outer line only along its own row or column, and a merged cell's side took the line of its first row or column. In a table without merged cells, the cell across an edge is in another part exactly where the old rule gave the outer line, so no fixture drawing changed.
 
 **The evidence, from 2026-12-09.** Probe decks were rendered as in D2, then rasterised at 288 pixels an inch, so 4 pixels to a point.
 
@@ -149,8 +150,6 @@ Probes on 2026-12-10 drew these. Their styles' lines were 4 points wide:
 - **The table is an HTML table, and the browser lays it out,** as it lays out text in a shape (00002). The browser measures the text, so it grows rows as the text it draws needs. Drawing the cells as SVG rectangles would need the row heights before layout, and the engine does not measure text.
 - **Each edge is drawn once.** Each cell draws the edges on its left and top as D3 resolves them. A cell at the table's right or bottom also draws those edges. Its other edges are `none`, which loses to any line in the browser's collapsed borders.
 - **A side whose edges take several lines is left to the cells beside it.** A CSS border draws one line along a cell's whole side, and the browser gives an edge to the wider of two lines. So where a merged cell's left or top takes several lines, it draws `none`, and the cells before it draw their right or bottom. They do that only when each of them takes one line along its side. Where the cells on both sides take several lines, the cell after draws its first line along its whole side. No fixture or probe merges cells that way.
-
-  Proposed: awaiting operator approval.
 - **The table's own fill is drawn behind its cells.** That fill is `a:tblPr`'s, else the style's `a:tblBg`.
 - **The dashed outline of a slide's table is drawn around the table as laid out,** not at its stated frame. PowerPoint reports a table's shape at its grid's width and its grown rows' height. Only the browser knows that height, so the outline is a CSS outline on the HTML table.
 
