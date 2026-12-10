@@ -13,6 +13,7 @@ These are not the builder's to change.
   - Check how PowerPoint frames a table, and outline the drawing to match.
 - 2026-12-10, merged cells: the operator asked the engine to follow PowerPoint on the two merged-cell differences this spec still listed, and to add a fixture that shows them.
 - 2026-12-10, merged cells: the operator approved the changes to D2, D3 and D4 that followed.
+- 2026-12-10, the cell after an edge: the operator asked the engine to follow PowerPoint and not draw the cell after's own line on an edge inside the table.
 
 ## Styles
 
@@ -104,14 +105,14 @@ The edge then takes one line:
 
 1. **The side before the edge wins,** the side to its left or above it. It wins even with a thinner line. A line the cell before turns off, with `a:noFill`, leaves the edge empty.
 2. **When both sides are the style's, the later part wins,** in D2's order.
-3. **The side after wins only when the side before has nothing.** So on the table's left and top edges, a cell's own line covers its style's.
-
-   On an edge inside the table, PowerPoint does not draw the cell after's own line at all. A probe on 2026-12-10 showed this, after the operator approved step 3. The engine still draws that line when nothing comes before it. This waits on the operator; "What still differs in tables" lists it.
+3. **The side after wins only when the side before has nothing.** On the table's left and top edges, no cell comes before, and a cell's own line covers its style's. On an edge inside the table, the cell after's own line is never drawn. Only its style's line can win there.
 4. **Nothing.** A rendered PDF draws a black line one point wide.
 
 Each row or column along a merged cell's side is an edge of its own, so one side can take several lines. An edge inside a merged cell is not drawn.
 
 The lines across from a cell in another part, and the edges along a merged cell's side, changed on 2026-12-10, to follow PowerPoint as the operator asked. Before, a part gave its outer line only along its own row or column, and a merged cell's side took the line of its first row or column. In a table without merged cells, the cell across an edge is in another part exactly where the old rule gave the outer line, so no fixture drawing changed.
+
+Step 3 changed on 2026-12-10 too, as the operator asked. Before, the cell after's own line won an edge inside the table when nothing came before it. No fixture drawing changed, because the fixtures' decks write such a line on both cells.
 
 **The evidence, from 2026-12-09.** Probe decks were rendered as in D2, then rasterised at 288 pixels an inch, so 4 pixels to a point.
 
@@ -230,9 +231,12 @@ The fixtures were looked at again on 2026-12-09, after this build. `scripts/rend
 
 Merged cells now meet the lines and parts around them as the PDFs draw them, by D2, D3 and D4. `fixtures/generated/tables.pptx` shows each case, and its PDF and the engine's drawing agree on every line and fill. The probe tables of D2 and D3 agree too. An earlier probe seemed to show that a first row merged across the table took the last column's part away from the rows below. It did not: that probe wrote the last column's part out of the schema's order, and PowerPoint dropped it.
 
-One difference remains, found on 2026-12-10 by the probe in D3's evidence. On an edge inside the table, the engine draws the cell after's own left or top line when nothing comes before it. PowerPoint draws a thin black line there. No fixture slide shows it, because decks write the line on both cells. Whether to follow PowerPoint waits on the operator, because D3's step 3 says otherwise.
+On an edge inside the table, the engine no longer draws the cell after's own left or top line, as D3's step 3 states. The probe tables of D3 agree.
 
-Not tested: the crossing merges D4 leaves to the cell after.
+Not tested:
+
+- the crossing merges D4 leaves to the cell after;
+- an edge inside the table where the cell after states its own line and its style states another, with nothing before it. The engine draws the style's line.
 
 A table in a group that doubles its children's size was drawn by its PDF at its grid's own size, at the group's offset, as the engine draws it.
 

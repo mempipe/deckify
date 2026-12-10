@@ -413,7 +413,8 @@ impl SourceTable {
     /// down, at the given row or column. Each side takes its cell's own
     /// line, else its style's. The side before wins, unless both sides are
     /// the style's, when the later part in `Part`'s order wins. The side
-    /// after wins only when the side before has nothing.
+    /// after wins only when the side before has nothing, and its cell's own
+    /// line only on the table's left and top edges.
     pub fn edge<'a>(
         &'a self,
         style: Option<&'a TableStyle>,
@@ -455,7 +456,7 @@ impl SourceTable {
             let (_, origin) = cell?;
             self.style_border(style?, origin, beside.map(|(_, o)| o), side)
         };
-        let after_own = own(after, after_side);
+        let after_own = own(after, after_side).filter(|_| before.is_none());
         match (
             styled(before, after, before_side),
             styled(after, before, after_side),
@@ -756,9 +757,9 @@ mod tests {
             "the cell before wins, though narrower"
         );
         assert_eq!(
-            width(t.edge(None, false, 1, 1)),
-            Some(76200),
-            "the cell after states the only line"
+            t.edge(None, false, 1, 1),
+            Border::Unstated,
+            "inside the table, the cell after's own line is not drawn"
         );
         assert!(matches!(
             t.edge(None, true, 2, 0),
@@ -811,9 +812,9 @@ mod tests {
         ));
         assert_eq!(width(t.edge(Some(&s), false, 1, 0)), Some(76200));
         assert_eq!(
-            width(t.edge(Some(&style("")), false, 1, 0)),
-            Some(12700),
-            "with no style line, the cell after's own line is drawn"
+            t.edge(Some(&style("")), false, 1, 0),
+            Border::Unstated,
+            "with no style line, the cell after's own line is still not drawn"
         );
         let outer = style(&format!(
             "<a:wholeTbl><a:tcStyle><a:tcBdr><a:left>{}</a:left></a:tcBdr></a:tcStyle></a:wholeTbl>",
@@ -974,23 +975,27 @@ mod tests {
         assert_eq!([sides[right], sides[bottom]], [None, None]);
         // Where the cells on both sides meet several lines, the cell after
         // draws the first along its whole side.
+        let first_col = style(&format!(
+            "<a:firstCol><a:tcStyle><a:tcBdr><a:right>{}</a:right><a:insideH>{}</a:insideH></a:tcBdr></a:tcStyle></a:firstCol>",
+            ln(3, "000000"),
+            ln(1, "000000"),
+        ));
         let cross = merged(
-            "",
+            r#"firstCol="1""#,
             &[
                 &[
                     (r#"gridSpan="2""#, ""),
                     (r#"hMerge="1""#, ""),
                     ("", &own("lnB", 2)),
                 ],
-                &[
-                    ("", &own("lnT", 1)),
-                    (r#"gridSpan="2""#, ""),
-                    (r#"hMerge="1""#, ""),
-                ],
+                &[("", ""), (r#"gridSpan="2""#, ""), (r#"hMerge="1""#, "")],
             ],
         );
-        assert_eq!(cross.sides(None, (1, 1))[top], Some(Border::Unstated));
-        assert_eq!(cross.sides(None, (0, 0))[bottom], None);
+        assert_eq!(
+            cross.sides(Some(&first_col), (1, 1))[top].map(width),
+            Some(Some(3))
+        );
+        assert_eq!(cross.sides(Some(&first_col), (0, 0))[bottom], None);
         let past = merged("", &[&[("", ""), (r#"gridSpan="2" rowSpan="2""#, "")]]);
         let sides = past.sides(None, (0, 1));
         assert!(
