@@ -79,6 +79,8 @@ Probes on 2026-12-10 merged cells in tables of three and four columns. Each part
 | The first row's second and third cells, with `firstRow`, `firstCol` and `lastCol` on | The top-right corner's fill |
 | The whole first row, with the same flags | The top-left corner's fill |
 | A cell down from the second row into the third, with `bandRow` on | No band fill, as in the second row. The third row's cells showed the first band's fill |
+| A cell that starts in a first band column and is merged into the last column, with `bandCol` and `lastCol` on and the last column stating no fill | No band fill |
+| A cell that starts in a first band row and is merged down into the last row, with `bandRow` and `lastRow` on and the last row stating no fill | No band fill |
 
 **A probe must write a style's parts and lines in the schema's order.** PowerPoint drops a part or a line that comes out of that order. A probe that wrote the first column's part before the last column's showed no last column at all. One that wrote a band's right line after its top and bottom lines showed no right line. Decks that PowerPoint and Google Slides write keep the order.
 
@@ -103,6 +105,8 @@ The edge then takes one line:
 1. **The side before the edge wins,** the side to its left or above it. It wins even with a thinner line. A line the cell before turns off, with `a:noFill`, leaves the edge empty.
 2. **When both sides are the style's, the later part wins,** in D2's order.
 3. **The side after wins only when the side before has nothing.** So on the table's left and top edges, a cell's own line covers its style's.
+
+   On an edge inside the table, PowerPoint does not draw the cell after's own line at all. A probe on 2026-12-10 showed this, after the operator approved step 3. The engine still draws that line when nothing comes before it. This waits on the operator; "What still differs in tables" lists it.
 4. **Nothing.** A rendered PDF draws a black line one point wide.
 
 Each row or column along a merged cell's side is an edge of its own, so one side can take several lines. An edge inside a merged cell is not drawn.
@@ -125,9 +129,11 @@ The lines across from a cell in another part, and the edges along a merged cell'
 | Nothing stated, in a table with or without a style | Black, 4 pixels wide |
 | The first column band's left and right lines 2 pt red, the second's 5 pt blue | Blue on each edge between the bands, with either band before it |
 | The whole table's inside line 6 pt black, the right cell's own left line 1 pt green | Black, 6 pt |
+| The whole table's inside line 1 pt red, the right cell's own left line 6 pt green | Red, 1 pt |
+| No line before the edge, the right cell's own left line or the lower cell's own top line 6 pt green, with a style stating no lines or no style | Black, 1 pt |
 | On the table's left edge, the first cell's own line green, the style's left line grey | Green, in `zenodo-5118798-google-slides.pptx` slides 4 and 5 |
 
-The last three rows are from 2026-12-10. The first two are from a probe rendered at 144 pixels an inch.
+The last five rows are from 2026-12-10. The first two are from a probe rendered at 144 pixels an inch.
 
 Probes on 2026-12-10 drew these. Their styles' lines were 4 points wide:
 
@@ -224,10 +230,9 @@ The fixtures were looked at again on 2026-12-09, after this build. `scripts/rend
 
 Merged cells now meet the lines and parts around them as the PDFs draw them, by D2, D3 and D4. `fixtures/generated/tables.pptx` shows each case, and its PDF and the engine's drawing agree on every line and fill. The probe tables of D2 and D3 agree too. An earlier probe seemed to show that a first row merged across the table took the last column's part away from the rows below. It did not: that probe wrote the last column's part out of the schema's order, and PowerPoint dropped it.
 
-Not tested:
+One difference remains, found on 2026-12-10 by the probe in D3's evidence. On an edge inside the table, the engine draws the cell after's own left or top line when nothing comes before it. PowerPoint draws a thin black line there. No fixture slide shows it, because decks write the line on both cells. Whether to follow PowerPoint waits on the operator, because D3's step 3 says otherwise.
 
-- whether a cell that starts in a row band and reaches the last row keeps its band. The engine gives it none, as it gives the last row none;
-- the crossing merges D4 leaves to the cell after.
+Not tested: the crossing merges D4 leaves to the cell after.
 
 A table in a group that doubles its children's size was drawn by its PDF at its grid's own size, at the group's offset, as the engine draws it.
 
