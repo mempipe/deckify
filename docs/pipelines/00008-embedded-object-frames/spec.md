@@ -63,7 +63,7 @@ D1 needs to remove the object's legacy shape. Where it cannot, the object's fram
 
 The group is locked because moving it moves the object too, and the probe of D1 shows the same second picture.
 
-The inspection's reason says how to clear each lock: open the deck in PowerPoint and save it. PowerPoint then writes no legacy drawing part, and gives an object without a fallback picture one. Whether a save clears a part that is missing or not UTF-8 is not tested.
+The inspection's reason says how to clear each lock: open the deck in PowerPoint and save it. PowerPoint then writes no legacy drawing part, and gives an object without a fallback picture one. That fails for a missing part: PowerPoint wrote an empty file. The reason does not say so, because such a deck is already broken in PowerPoint before any edit.
 
 **Why not follow PowerPoint for an object with no fallback picture.** When PowerPoint moves such an object and saves, it writes the object in the newer form: an `mc:AlternateContent` with a fallback `p:pic`, a new relationship from the slide to the picture's image, and no legacy drawing part. Doing the same means writing a picture element and a relationship. No fixture holds such an object, so the lock is the smaller change. It refuses the edit instead of writing a deck PowerPoint must repair.
 
@@ -77,10 +77,10 @@ The inspection's reason says how to clear each lock: open the deck in PowerPoint
 | The `mc:AlternateContent` replaced by its Choice's `p:oleObj`, which has a `spid` and no `p:pic` | Drew the object once, as the engine reads it |
 | That copy, moved by the engine before this decision | Asked to repair the deck |
 | That copy, with the legacy shape removed and the `spid` kept, as the export writes now, moved or not | Could not show slide 2 |
-| The picture-holding `p:oleObj` in a Choice that requires an unknown namespace, and the legacy-only one in the Fallback | Drew the object once. Moved by the engine before this decision, it asked to repair the deck |
-| The legacy drawing part deleted, its relationship kept, unedited | Could not show slide 2 |
 | That copy, moved by PowerPoint and saved | Wrote the newer form, described above |
-| The copies with the part not well-formed, with no fallback picture, and with the picture only in the Choice, each saved by PowerPoint unedited | The engine no longer locks them |
+| The picture-holding `p:oleObj` in a Choice that requires an unknown namespace, and the legacy-only one in the Fallback | Drew the object once. Moved by the engine before this decision, it asked to repair the deck |
+| The legacy drawing part deleted, its relationship kept, unedited | Could not show slide 2. Saved by PowerPoint, it wrote an empty file |
+| The copies with the part not well-formed, with a Latin-1 byte, with no fallback picture, and with the picture only in the Choice, each saved by PowerPoint unedited | The engine no longer locks them |
 
 ## Where PowerPoint and the standard differ
 
