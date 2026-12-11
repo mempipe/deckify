@@ -6,12 +6,11 @@ These are not the builder's to change.
 
 - 2026-12-11, approval: the operator approved the intent.
 - 2026-12-11, refuse or rewrite: the intent asked, "Should `move_shape` and `resize_shape` refuse an embedded object, or rewrite all three places the file states it? Refusing is the small change: the inspection marks the frame `move_locked` and `resize_locked`, as a table is marked `resize_locked`. Rewriting needs a probe to learn which place PowerPoint draws the extra picture from. It then rewrites the fallback picture's frame, and the legacy drawing shape's position, which VML states in points in a CSS `style` attribute." The operator leaned to rewriting, and asked for a PowerPoint probe first, and for the engine to follow what PowerPoint does. D1 records the result.
+- 2026-12-11, decisions: the operator approved D1.
 
 ## Frames
 
 ### D1 — A moved embedded object leaves no legacy shape behind
-
-Proposed: awaiting operator approval.
 
 Overturns: 00001 D4, for an embedded object whose frame or group frame changed. D4 rewrites only the changed frame values.
 
