@@ -263,7 +263,7 @@ fn a_moved_or_resized_embedded_object_leaves_no_legacy_shape_behind() {
             2,
             "the frame, and the fallback picture's: {slide}"
         );
-        assert!(!slide.contains("spid="), "{slide}");
+        assert!(slide.contains(r#"spid="_x0000_s1041""#), "{slide}");
         assert_eq!(part_text(&exported, LEGACY), without_legacy_shape(&legacy));
     }
 }
@@ -294,7 +294,7 @@ fn a_moved_group_holding_an_embedded_object_leaves_no_legacy_shape_behind() {
     let slide = part_text(&exported, SLIDE);
     // The object's own frame, in the group's child space, has not moved.
     assert_eq!(slide.matches(OBJECT_FRAME).count(), 2, "{slide}");
-    assert!(!slide.contains("spid="), "{slide}");
+    assert!(slide.contains(r#"spid="_x0000_s1041""#), "{slide}");
     assert_eq!(
         part_text(&exported, LEGACY),
         without_legacy_shape(&part_text(&source, LEGACY))

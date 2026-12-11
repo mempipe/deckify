@@ -172,7 +172,6 @@ fn slide_splices(
             for fallback in &embedded.fallbacks {
                 frame_values(fallback, frame, out);
             }
-            out.extend(embedded.spids.iter().map(|at| (at.clone(), String::new())));
             for (part, at) in &embedded.legacy {
                 splices.legacy[*part].push((at.clone(), String::new()));
             }

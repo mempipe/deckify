@@ -179,10 +179,8 @@ pub(crate) struct SourceShape {
 pub(crate) struct Embedded {
     /// Each fallback picture's frame.
     pub fallbacks: Vec<Xfrm>,
-    /// Each `spid` attribute, with the space before it.
-    pub spids: Vec<Range<usize>>,
-    /// The shapes those name, as an index into the slide's legacy drawing
-    /// parts and a range there.
+    /// The shapes its `spid` attributes name, as an index into the slide's
+    /// legacy drawing parts and a range there.
     pub legacy: Vec<(usize, Range<usize>)>,
 }
 
@@ -812,7 +810,6 @@ impl ShapeReader<'_> {
     /// Where an embedded object states itself besides its frame. An error
     /// when its legacy shape cannot be removed, so its frame cannot be set.
     fn embedded(&self, data: Node) -> Result<Embedded, &'static str> {
-        let text = data.document().input_text();
         let objects: Vec<Node> = (data.descendants())
             .filter(|n| xml::is(*n, P, "oleObj"))
             .collect();
@@ -823,21 +820,15 @@ impl ShapeReader<'_> {
                 .and_then(|pic| xml::child(pic, P, "spPr"))
                 .and_then(|properties| xml::child(properties, A, "xfrm"));
             embedded.fallbacks.extend(frame.map(read_xfrm));
-            let Some(spid) = object
-                .attributes()
-                .find(|a| a.namespace().is_none() && a.name() == "spid")
-            else {
+            let Some(spid) = object.attribute("spid") else {
                 continue;
             };
             if !pictured {
                 return Err(PICTURELESS);
             }
             let legacy = self.legacy.ok_or(UNREADABLE)?;
-            let range = spid.range();
-            let start = text[..range.start].trim_end().len();
-            embedded.spids.push(start..range.end);
             for (i, shapes) in legacy.iter().enumerate() {
-                let found = shapes.get(spid.value()).map(|range| (i, range.clone()));
+                let found = shapes.get(spid).map(|range| (i, range.clone()));
                 if let Some(found) = found.filter(|found| !embedded.legacy.contains(found)) {
                     embedded.legacy.push(found);
                 }
