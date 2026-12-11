@@ -8,6 +8,7 @@ These are not the builder's to change.
 - 2026-12-11, refuse or rewrite: the intent asked, "Should `move_shape` and `resize_shape` refuse an embedded object, or rewrite all three places the file states it? Refusing is the small change: the inspection marks the frame `move_locked` and `resize_locked`, as a table is marked `resize_locked`. Rewriting needs a probe to learn which place PowerPoint draws the extra picture from. It then rewrites the fallback picture's frame, and the legacy drawing shape's position, which VML states in points in a CSS `style` attribute." The operator leaned to rewriting, and asked for a PowerPoint probe first, and for the engine to follow what PowerPoint does. D1 records the result.
 - 2026-12-11, decisions: the operator approved D1.
 - 2026-12-11, review: the operator approved D2, and ruled that the export keeps each `spid`. D1 changed to match.
+- 2026-12-11, done: the operator confirmed the outcome.
 
 ## Frames
 
