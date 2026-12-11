@@ -268,26 +268,32 @@ fn a_moved_or_resized_embedded_object_leaves_no_legacy_shape_behind() {
     }
 }
 
+const OBJECT_FRAME: &str = r#"<a:off x="1227138" y="1015274"/><a:ext cx="4298950" cy="2532063"/>"#;
+
+/// The deck with the embedded object in a group, `slide:257/shape:2`, whose
+/// child space is the object's frame. The object is `slide:257/shape:3`.
+fn grouped(source: &[u8]) -> Vec<u8> {
+    let slide = part_text(source, SLIDE);
+    let start = slide.find("<p:graphicFrame>").unwrap();
+    let end = slide.find("</p:graphicFrame>").unwrap() + "</p:graphicFrame>".len();
+    let group = format!(
+        r#"<p:grpSp><p:nvGrpSpPr><p:cNvPr id="90" name="Group"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm>{OBJECT_FRAME}<a:chOff x="1227138" y="1015274"/><a:chExt cx="4298950" cy="2532063"/></a:xfrm></p:grpSpPr>{}</p:grpSp>"#,
+        &slide[start..end]
+    );
+    patched(source, SLIDE, &slide[start..end], &group)
+}
+
 #[test]
 fn a_moved_group_holding_an_embedded_object_leaves_no_legacy_shape_behind() {
     let source = embedded();
-    let slide = part_text(&source, SLIDE);
-    let start = slide.find("<p:graphicFrame>").unwrap();
-    let end = slide.find("</p:graphicFrame>").unwrap() + "</p:graphicFrame>".len();
-    let frame = r#"<a:off x="1227138" y="1015274"/><a:ext cx="4298950" cy="2532063"/>"#;
-    let group = format!(
-        r#"<p:grpSp><p:nvGrpSpPr><p:cNvPr id="90" name="Group"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm>{frame}<a:chOff x="1227138" y="1015274"/><a:chExt cx="4298950" cy="2532063"/></a:xfrm></p:grpSpPr>{}</p:grpSp>"#,
-        &slide[start..end]
-    );
-    let grouped = patched(&source, SLIDE, &slide[start..end], &group);
-    let mut s = Session::open(&grouped);
+    let mut s = Session::open(&grouped(&source));
     s.apply(&commands(json!([
         {"type": "move_shape", "shape": "slide:257/shape:2", "x": 1327138, "y": 1065274},
     ])));
     let exported = s.export();
     let slide = part_text(&exported, SLIDE);
     // The object's own frame, in the group's child space, has not moved.
-    assert_eq!(slide.matches(frame).count(), 2, "{slide}");
+    assert_eq!(slide.matches(OBJECT_FRAME).count(), 2, "{slide}");
     assert!(!slide.contains("spid="), "{slide}");
     assert_eq!(
         part_text(&exported, LEGACY),
@@ -308,24 +314,52 @@ fn an_edit_that_does_not_move_an_embedded_object_leaves_its_legacy_shape() {
 }
 
 #[test]
-fn an_embedded_object_whose_legacy_drawing_cannot_be_read_cannot_be_moved() {
-    let broken = patched(&embedded(), LEGACY, "</xml>", "");
-    let mut s = Session::open(&broken);
-    let frame = s
-        .deck()
-        .shape(&id("slide:257/shape:2"))
-        .unwrap()
-        .frame
-        .unwrap();
-    let reason = "the object's legacy drawing is not well-formed XML";
-    assert_eq!(
-        (frame.move_locked, frame.resize_locked),
-        (Some(reason), Some(reason))
-    );
-    assert_eq!(
-        s.refusal(&commands(json!([
-            {"type": "move_shape", "shape": "slide:257/shape:2", "x": 1, "y": 1},
-        ])))["reason"],
-        reason
-    );
+fn an_embedded_object_whose_legacy_shape_cannot_be_removed_cannot_be_moved() {
+    let source = embedded();
+    let unreadable = "an embedded object here has a legacy drawing the engine cannot read";
+    // PowerPoint asks to repair an object left with neither a picture nor
+    // the legacy shape that stood for one.
+    let pictureless = "an embedded object here has no picture besides its legacy drawing";
+    let slide = part_text(&source, SLIDE);
+    let start = slide.find("<mc:AlternateContent").unwrap();
+    let end = slide.find("</mc:AlternateContent>").unwrap() + "</mc:AlternateContent>".len();
+    let choice = &slide[start..end];
+    let object = &choice[choice.find("<p:oleObj").unwrap()..choice.find("</mc:Choice>").unwrap()];
+    // One Latin-1 byte, which is not UTF-8.
+    let undecodable = rezip(&source, |name, data| {
+        if name != LEGACY {
+            return Some(data);
+        }
+        let text = String::from_utf8(data).unwrap();
+        let mut bytes = text
+            .replace(r#"o:title="""#, r#"o:title="caf?""#)
+            .into_bytes();
+        let at = bytes.iter().position(|b| *b == b'?').unwrap();
+        bytes[at] = 0xE9;
+        Some(bytes)
+    });
+    let cases = [
+        (patched(&source, LEGACY, "</xml>", ""), unreadable),
+        (undecodable, unreadable),
+        (patched(&source, SLIDE, choice, object), pictureless),
+    ];
+    for (deck, reason) in cases {
+        // The object, and then a group holding it.
+        for deck in [deck.clone(), grouped(&deck)] {
+            let shape = "slide:257/shape:2";
+            let mut s = Session::open(&deck);
+            let frame = s.deck().shape(&id(shape)).unwrap().frame.unwrap();
+            assert_eq!(
+                (frame.move_locked, frame.resize_locked),
+                (Some(reason), Some(reason)),
+                "{shape}"
+            );
+            assert_eq!(
+                s.refusal(&commands(json!([
+                    {"type": "move_shape", "shape": shape, "x": 1, "y": 1},
+                ])))["reason"],
+                reason
+            );
+        }
+    }
 }

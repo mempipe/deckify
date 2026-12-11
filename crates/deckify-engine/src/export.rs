@@ -16,7 +16,8 @@ use zip::{CompressionMethod, DateTime, ZipWriter};
 use crate::deck::{Deck, Frame, Shape, Slide};
 use crate::error::{Corrupt, ExportError};
 use crate::import::{
-    Base, Body, BodySite, LeafKind, SLIDE_IDS, SourceLayout, SourceShape, SourceSlide, XfrmSite,
+    Base, Body, BodySite, LeafKind, SLIDE_IDS, SourceLayout, SourceShape, SourceSlide, Xfrm,
+    XfrmSite,
 };
 use crate::package::{REL_SLIDE_LAYOUT, SLIDE_CONTENT_TYPE};
 use crate::read::{created_placeholders, read};
@@ -154,16 +155,8 @@ fn slide_splices(
         let out = &mut splices.slide;
         let mut changed = moved;
         match (&shape.xfrm.site, read.frame) {
-            (XfrmSite::Elements { off, ext }, Some(frame)) => {
-                let own = shape.xfrm.own.expect("a frame with elements states both");
-                let now = [frame.x, frame.y, frame.width, frame.height];
-                let was = own.0.into_iter().chain(own.1);
-                for ((now, was), at) in now.into_iter().zip(was).zip(off.iter().chain(ext)) {
-                    if now != was {
-                        out.push((at.clone(), now.to_string()));
-                        changed = true;
-                    }
-                }
+            (XfrmSite::Elements { .. }, Some(frame)) => {
+                changed |= frame_values(&shape.xfrm, frame, out);
             }
             // The shape states no frame until a command gives it one.
             (XfrmSite::Insert { properties, a }, Some(frame)) if !frame.inherited => {
@@ -176,13 +169,8 @@ fn slide_splices(
         if let Some((embedded, frame)) = shape.embedded.as_ref().zip(read.frame)
             && changed
         {
-            let now = [frame.x, frame.y, frame.width, frame.height];
-            for (at, was) in &embedded.fallbacks {
-                for ((now, was), at) in now.iter().zip(was).zip(at) {
-                    if now != was {
-                        out.push((at.clone(), now.to_string()));
-                    }
-                }
+            for fallback in &embedded.fallbacks {
+                frame_values(fallback, frame, out);
             }
             out.extend(embedded.spids.iter().map(|at| (at.clone(), String::new())));
             for (part, at) in &embedded.legacy {
@@ -220,6 +208,24 @@ fn slide_splices(
         )?;
     }
     Ok(())
+}
+
+/// Splices that write `frame` over the values a frame's elements state.
+/// Whether any value changed.
+fn frame_values(xfrm: &Xfrm, frame: Frame, out: &mut Vec<Splice>) -> bool {
+    let (XfrmSite::Elements { off, ext }, Some((off_was, ext_was))) = (&xfrm.site, xfrm.own) else {
+        return false;
+    };
+    let now = [frame.x, frame.y, frame.width, frame.height];
+    let was = off_was.into_iter().chain(ext_was);
+    let mut changed = false;
+    for ((now, was), at) in now.into_iter().zip(was).zip(off.iter().chain(ext)) {
+        if now != was {
+            out.push((at.clone(), now.to_string()));
+            changed = true;
+        }
+    }
+    changed
 }
 
 fn frame_markup(a: &str, declaration: &str, frame: Frame) -> String {
