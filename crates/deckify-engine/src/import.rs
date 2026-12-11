@@ -23,6 +23,7 @@ use crate::xml::{self, A, P, P14, R};
 pub(crate) const SLIDE_IDS: RangeInclusive<u32> = 256..=2_147_483_647;
 
 const OLE: &str = "http://schemas.openxmlformats.org/presentationml/2006/ole";
+const MC: &str = "http://schemas.openxmlformats.org/markup-compatibility/2006";
 const VML: &str = "urn:schemas-microsoft-com:vml";
 const OFFICE: &str = "urn:schemas-microsoft-com:office:office";
 
@@ -634,10 +635,10 @@ struct ShapeReader<'a> {
 /// A legacy drawing part's shapes by ID.
 type LegacyShapes = HashMap<String, Range<usize>>;
 
-const UNREADABLE: &str = "an embedded object here has a legacy drawing the engine cannot read";
+const UNREADABLE: &str = "an embedded object here has a legacy drawing the engine cannot read; saving the deck in PowerPoint removes it";
 // PowerPoint asks to repair an object left with neither a picture nor the
 // legacy shape that stood for one.
-const PICTURELESS: &str = "an embedded object here has no picture besides its legacy drawing";
+const PICTURELESS: &str = "an embedded object here has no picture besides its legacy drawing; saving the deck in PowerPoint gives it one";
 
 /// The legacy drawing parts a slide relates to, and their shapes. `None`
 /// when one cannot be read as XML: PowerPoint still draws from such a part,
@@ -813,7 +814,11 @@ impl ShapeReader<'_> {
         let objects: Vec<Node> = (data.descendants())
             .filter(|n| xml::is(*n, P, "oleObj"))
             .collect();
-        let pictured = objects.iter().any(|o| xml::child(*o, P, "pic").is_some());
+        // Only a picture outside every Choice is one that a consumer that
+        // understands no Choice still has.
+        let pictured = (objects.iter())
+            .filter(|o| !o.ancestors().any(|a| xml::is(a, MC, "Choice")))
+            .any(|o| xml::child(*o, P, "pic").is_some());
         let mut embedded = Embedded::default();
         for object in objects {
             let frame = xml::child(object, P, "pic")

@@ -316,15 +316,22 @@ fn an_edit_that_does_not_move_an_embedded_object_leaves_its_legacy_shape() {
 #[test]
 fn an_embedded_object_whose_legacy_shape_cannot_be_removed_cannot_be_moved() {
     let source = embedded();
-    let unreadable = "an embedded object here has a legacy drawing the engine cannot read";
+    let unreadable = "an embedded object here has a legacy drawing the engine cannot read; saving the deck in PowerPoint removes it";
     // PowerPoint asks to repair an object left with neither a picture nor
     // the legacy shape that stood for one.
-    let pictureless = "an embedded object here has no picture besides its legacy drawing";
+    let pictureless = "an embedded object here has no picture besides its legacy drawing; saving the deck in PowerPoint gives it one";
     let slide = part_text(&source, SLIDE);
     let start = slide.find("<mc:AlternateContent").unwrap();
     let end = slide.find("</mc:AlternateContent>").unwrap() + "</mc:AlternateContent>".len();
     let choice = &slide[start..end];
     let object = &choice[choice.find("<p:oleObj").unwrap()..choice.find("</mc:Choice>").unwrap()];
+    let pictured = &choice[choice.find("<mc:Fallback>").unwrap() + "<mc:Fallback>".len()
+        ..choice.find("</mc:Fallback>").unwrap()];
+    // A consumer that does not understand a Choice takes the Fallback, so a
+    // picture in the Choice does not stand for the legacy shape.
+    let unselectable = format!(
+        r#"<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice xmlns:u="urn:deckify-test:unknown" Requires="u">{pictured}</mc:Choice><mc:Fallback>{object}</mc:Fallback></mc:AlternateContent>"#
+    );
     // One Latin-1 byte, which is not UTF-8.
     let undecodable = rezip(&source, |name, data| {
         if name != LEGACY {
@@ -342,6 +349,7 @@ fn an_embedded_object_whose_legacy_shape_cannot_be_removed_cannot_be_moved() {
         (patched(&source, LEGACY, "</xml>", ""), unreadable),
         (undecodable, unreadable),
         (patched(&source, SLIDE, choice, object), pictureless),
+        (patched(&source, SLIDE, choice, &unselectable), pictureless),
     ];
     for (deck, reason) in cases {
         // The object, and then a group holding it.
