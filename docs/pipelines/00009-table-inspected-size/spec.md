@@ -73,4 +73,6 @@ PowerPoint ignores the stated size, so leaving it costs nothing. The PowerPoint 
 
 Overturns: 00001 D11, for how the PowerPoint check compares a table. D11 compared a table's offset only.
 
+This records the operator's 2026-12-11 ruling on the check, above.
+
 `scripts/powerpoint_check.py` compares a table's offset and width as it compares any frame. It passes a table that PowerPoint shows taller than the inspection reads, as the operator ruled. It fails a table PowerPoint shows shorter, so a frame that reads too tall, as in the probes above, would fail it. No fixture has one.
