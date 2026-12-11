@@ -516,6 +516,51 @@ fn a_table_can_be_moved_and_not_resized() {
 }
 
 #[test]
+fn a_table_reads_as_wide_as_its_columns_and_at_least_as_tall_as_its_rows() {
+    let frame = |cx: i64, cy: i64| {
+        let bytes = patched(
+            &fixture("basic.pptx"),
+            "ppt/slides/slide2.xml",
+            r#"<a:ext cx="4000000" cy="740000"/></p:xfrm>"#,
+            &format!(r#"<a:ext cx="{cx}" cy="{cy}"/></p:xfrm>"#),
+        );
+        let s = Session::open(&bytes);
+        let frame = s
+            .deck()
+            .shape(&id("slide:257/shape:9"))
+            .unwrap()
+            .frame
+            .unwrap();
+        (frame.width, frame.height)
+    };
+    // The columns are 2,000,000 wide and the rows 370,000 tall. A frame
+    // PowerPoint wrote states the height its rows grew to.
+    assert_eq!(frame(4000000, 900000), (4000000, 900000));
+    assert_eq!(
+        frame(3000000, 300000),
+        (4000000, 740000),
+        "a frame smaller than the grid, as Google Slides writes"
+    );
+
+    // The file keeps the size it states, which no command can set.
+    let bytes = patched(
+        &fixture("basic.pptx"),
+        "ppt/slides/slide2.xml",
+        r#"<a:ext cx="4000000" cy="740000"/></p:xfrm>"#,
+        r#"<a:ext cx="3000000" cy="300000"/></p:xfrm>"#,
+    );
+    let mut s = Session::open(&bytes);
+    s.apply(&commands(json!([
+        {"type": "move_shape", "shape": "slide:257/shape:9", "x": 7, "y": 8},
+    ])));
+    let slide = part_text(&s.export(), "ppt/slides/slide2.xml");
+    assert!(
+        slide.contains(r#"<a:off x="7" y="8"/><a:ext cx="3000000" cy="300000"/>"#),
+        "{slide}"
+    );
+}
+
+#[test]
 fn a_refused_command_refuses_its_whole_batch() {
     let mut s = Session::fixture("basic.pptx");
     let refusal = s.refusal(&commands(json!([

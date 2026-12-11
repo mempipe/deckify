@@ -210,16 +210,28 @@ fn slide_splices(
 }
 
 /// Splices that write `frame` over the values a frame's elements state.
-/// Whether any value changed.
+/// Whether any value changed. A half no command can set is left as the file
+/// states it, though the reading may show another size, as for a table.
 fn frame_values(xfrm: &Xfrm, frame: Frame, out: &mut Vec<Splice>) -> bool {
     let (XfrmSite::Elements { off, ext }, Some((off_was, ext_was))) = (&xfrm.site, xfrm.own) else {
         return false;
     };
     let now = [frame.x, frame.y, frame.width, frame.height];
+    let settable = [
+        frame.move_locked,
+        frame.move_locked,
+        frame.resize_locked,
+        frame.resize_locked,
+    ];
     let was = off_was.into_iter().chain(ext_was);
     let mut changed = false;
-    for ((now, was), at) in now.into_iter().zip(was).zip(off.iter().chain(ext)) {
-        if now != was {
+    for (((now, was), at), lock) in now
+        .into_iter()
+        .zip(was)
+        .zip(off.iter().chain(ext))
+        .zip(settable)
+    {
+        if now != was && lock.is_none() {
             out.push((at.clone(), now.to_string()));
             changed = true;
         }
