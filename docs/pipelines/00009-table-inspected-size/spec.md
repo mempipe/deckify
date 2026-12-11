@@ -6,6 +6,8 @@ These are not the builder's to change.
 
 - 2026-12-11, approval: the operator approved the intent.
 - 2026-12-11, the height: the intent asked, "PowerPoint shows a table's height after its rows grow to fit their text, and the engine does not measure text (#13). For the 29 tables PowerPoint wrote, the stated height is the height PowerPoint shows. For the 4 Google Slides tables, the stated height is 3,000,000 EMU, and the rows' stated heights sum to as much as 4% less than PowerPoint shows. Should the inspection report the stated height, the larger of the stated height and the rows' sum, or no height for a table?" The operator first asked to follow PowerPoint, or the standard where PowerPoint cannot be followed. Shown that the standard's reading is often far from what PowerPoint shows, the operator chose the larger of the stated height and the rows' sum. D1 records it.
+- 2026-12-11, the check: the intent's outcome asks `scripts/powerpoint_check.py` to find no difference, but D1 leaves 2 heights short. The operator ruled that the check compares a table's height as a lower bound: it passes when PowerPoint's height is at least the inspection's.
+- 2026-12-11, decisions: the operator approved D2.
 
 ## Size
 
@@ -42,8 +44,6 @@ Their rows grow to fit their text. The reported heights are 3.8% short.
 The widths match PowerPoint on all 33.
 
 ### D2 — The export leaves a half of a frame no command can set as the file states it
-
-Proposed: awaiting operator approval.
 
 A table's size cannot be set (00001 D6), and D1 now reads it from the grid. The export used to write any frame value that read differently from the file. It would then have written the grid's size over every table's stated size on any edit to the slide. Now a value whose half is locked is left as the file states it. Only a table reads a locked half differently from its file, so nothing else changes.
 
