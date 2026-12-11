@@ -16,7 +16,8 @@ use zip::{CompressionMethod, DateTime, ZipWriter};
 use crate::deck::{Deck, Frame, Shape, Slide};
 use crate::error::{Corrupt, ExportError};
 use crate::import::{
-    Base, Body, BodySite, LeafKind, SLIDE_IDS, SourceLayout, SourceShape, SourceSlide, XfrmSite,
+    Base, Body, BodySite, LeafKind, SLIDE_IDS, SourceLayout, SourceShape, SourceSlide, Xfrm,
+    XfrmSite,
 };
 use crate::package::{REL_SLIDE_LAYOUT, SLIDE_CONTENT_TYPE};
 use crate::read::{created_placeholders, read};
@@ -35,12 +36,24 @@ pub fn export(base: &Base, state: &State) -> Result<Vec<u8>, ExportError> {
         let Some(source) = slide.source.map(|i| &base.slides[i]) else {
             continue;
         };
-        let mut splices = Vec::new();
-        slide_splices(state, source, &source.shapes, &slide.shapes, &mut splices)?;
-        if !splices.is_empty() {
-            let text = spliced(&source.part.text, splices);
-            let bytes = with_bom(source.part.bom, text);
-            replaced.insert(source.part.name.to_ascii_lowercase(), bytes);
+        let mut splices = Splices {
+            slide: Vec::new(),
+            legacy: vec![Vec::new(); source.legacy.len()],
+        };
+        slide_splices(
+            state,
+            source,
+            &source.shapes,
+            &slide.shapes,
+            false,
+            &mut splices,
+        )?;
+        let parts = std::iter::once((&source.part, splices.slide));
+        for (part, splices) in parts.chain(source.legacy.iter().zip(splices.legacy)) {
+            if !splices.is_empty() {
+                let text = spliced(&part.text, splices);
+                replaced.insert(part.name.to_ascii_lowercase(), with_bom(part.bom, text));
+            }
         }
     }
 
@@ -118,36 +131,52 @@ fn damaged(key: &str, reason: &str) -> Corrupt {
     }
 }
 
-/// What the facts change in a source slide's part. `shapes` are the part's
-/// shapes, and `read` the same shapes as the deck shows them.
+/// What the facts change in a source slide's part, and in each of its
+/// legacy drawing parts.
+struct Splices {
+    slide: Vec<Splice>,
+    legacy: Vec<Vec<Splice>>,
+}
+
+/// What the facts change in a source slide's parts. `shapes` are the part's
+/// shapes, and `read` the same shapes as the deck shows them. `moved` says
+/// that a group holding them has a frame other than its source's.
 fn slide_splices(
     state: &State,
     slide: &SourceSlide,
     shapes: &[SourceShape],
     read: &[Shape],
-    out: &mut Vec<Splice>,
+    moved: bool,
+    splices: &mut Splices,
 ) -> Result<(), Corrupt> {
     let text = &slide.part.text;
     for (shape, read) in shapes.iter().zip(read) {
         let id = &read.id;
+        let out = &mut splices.slide;
+        let mut changed = moved;
         match (&shape.xfrm.site, read.frame) {
-            (XfrmSite::Elements { off, ext }, Some(frame)) => {
-                let own = shape.xfrm.own.expect("a frame with elements states both");
-                let now = [frame.x, frame.y, frame.width, frame.height];
-                let was = own.0.into_iter().chain(own.1);
-                for ((now, was), at) in now.into_iter().zip(was).zip(off.iter().chain(ext)) {
-                    if now != was {
-                        out.push((at.clone(), now.to_string()));
-                    }
-                }
+            (XfrmSite::Elements { .. }, Some(frame)) => {
+                changed |= frame_values(&shape.xfrm, frame, out);
             }
             // The shape states no frame until a command gives it one.
             (XfrmSite::Insert { properties, a }, Some(frame)) if !frame.inherited => {
                 let frame = frame_markup(&a.name, &a.declaration, frame);
                 out.push(first_child(text, properties, frame));
+                changed = true;
             }
             _ => {}
         }
+        if let Some((embedded, frame)) = shape.embedded.as_ref().zip(read.frame)
+            && changed
+        {
+            for fallback in &embedded.fallbacks {
+                frame_values(fallback, frame, out);
+            }
+            for (part, at) in &embedded.legacy {
+                splices.legacy[*part].push((at.clone(), String::new()));
+            }
+        }
+        let out = &mut splices.slide;
 
         let items = state.text.get(id.as_str());
         if let Some((body, items)) = shape.body.as_ref().zip(items)
@@ -168,9 +197,34 @@ fn slide_splices(
                 }
             });
         }
-        slide_splices(state, slide, &shape.children, &read.children, out)?;
+        slide_splices(
+            state,
+            slide,
+            &shape.children,
+            &read.children,
+            changed,
+            splices,
+        )?;
     }
     Ok(())
+}
+
+/// Splices that write `frame` over the values a frame's elements state.
+/// Whether any value changed.
+fn frame_values(xfrm: &Xfrm, frame: Frame, out: &mut Vec<Splice>) -> bool {
+    let (XfrmSite::Elements { off, ext }, Some((off_was, ext_was))) = (&xfrm.site, xfrm.own) else {
+        return false;
+    };
+    let now = [frame.x, frame.y, frame.width, frame.height];
+    let was = off_was.into_iter().chain(ext_was);
+    let mut changed = false;
+    for ((now, was), at) in now.into_iter().zip(was).zip(off.iter().chain(ext)) {
+        if now != was {
+            out.push((at.clone(), now.to_string()));
+            changed = true;
+        }
+    }
+    changed
 }
 
 fn frame_markup(a: &str, declaration: &str, frame: Frame) -> String {

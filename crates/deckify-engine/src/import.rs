@@ -12,6 +12,7 @@ use crate::error::OpenError;
 use crate::fill::{self, Background, FormatScheme, Look};
 use crate::package::{
     Package, REL_SLIDE, REL_SLIDE_LAYOUT, REL_SLIDE_MASTER, REL_TABLE_STYLES, REL_THEME,
+    REL_VML_DRAWING,
 };
 use crate::state::{Basis, Item};
 use crate::style::{self, Levels, ParagraphStyle, Placement, RunStyle, ThemeStyle};
@@ -20,6 +21,11 @@ use crate::xml::{self, A, P, P14, R};
 
 /// PowerPoint accepts slide IDs from 256 up to, but not including, 2^31.
 pub(crate) const SLIDE_IDS: RangeInclusive<u32> = 256..=2_147_483_647;
+
+const OLE: &str = "http://schemas.openxmlformats.org/presentationml/2006/ole";
+const MC: &str = "http://schemas.openxmlformats.org/markup-compatibility/2006";
+const VML: &str = "urn:schemas-microsoft-com:vml";
+const OFFICE: &str = "urn:schemas-microsoft-com:office:office";
 
 /// The placeholders a new slide does not take from its layout.
 pub(crate) const LAYOUT_ONLY: [&str; 3] = ["dt", "ftr", "sldNum"];
@@ -93,6 +99,8 @@ pub(crate) struct SourceSlide {
     /// The slide's own names for its theme's colours.
     pub color_map: Option<HashMap<String, String>>,
     pub backdrop: Backdrop,
+    /// The legacy drawing parts the slide relates to.
+    pub legacy: Vec<PartXml>,
 }
 
 pub(crate) struct SourceMaster {
@@ -159,6 +167,22 @@ pub(crate) struct SourceShape {
     pub child_space: Option<Rect>,
     pub children: Vec<SourceShape>,
     pub look: Look,
+    pub embedded: Option<Embedded>,
+    /// Why neither this shape's frame nor that of a group holding it can be
+    /// set: it holds an embedded object whose legacy shape cannot be removed.
+    pub frame_lock: Option<&'static str>,
+}
+
+/// The places besides its frame where an embedded object states where it
+/// is. PowerPoint draws a legacy shape that disagrees with the frame as a
+/// second picture.
+#[derive(Default)]
+pub(crate) struct Embedded {
+    /// Each fallback picture's frame.
+    pub fallbacks: Vec<Xfrm>,
+    /// The shapes its `spid` attributes name, as an index into the slide's
+    /// legacy drawing parts and a range there.
+    pub legacy: Vec<(usize, Range<usize>)>,
 }
 
 pub(crate) struct SourcePlaceholder {
@@ -331,7 +355,9 @@ impl Base {
                 Some(layout) => Some(base.layout(&layout, None)?),
                 None => None,
             };
-            let shapes = shape_tree(&base.package, &part, true)?;
+            let legacy = legacy_parts(&base.package, &part.name);
+            let legacy_shapes = legacy.as_ref().map(|(_, shapes)| shapes.as_slice());
+            let shapes = shape_tree(&base.package, &part, true, legacy_shapes)?;
             let (color_map, backdrop) = {
                 let doc = xml::parse(&part.name, &part.text)?;
                 let root = doc.root_element();
@@ -351,6 +377,7 @@ impl Base {
                 links: Vec::new(),
                 color_map,
                 backdrop,
+                legacy: legacy.map(|(parts, _)| parts).unwrap_or_default(),
             });
         }
 
@@ -398,7 +425,7 @@ impl Base {
             part: part.to_string(),
             theme,
             layouts: Vec::new(),
-            shapes: shape_tree(&self.package, &xml_part, false)?,
+            shapes: shape_tree(&self.package, &xml_part, false, Some(&[]))?,
             text_styles: TextStyles {
                 title: levels("titleStyle"),
                 body: levels("bodyStyle"),
@@ -440,7 +467,7 @@ impl Base {
                 backdrop(&self.package, part, root),
             )
         };
-        let shapes = shape_tree(&self.package, &xml_part, false)?;
+        let shapes = shape_tree(&self.package, &xml_part, false, Some(&[]))?;
         // A layout that only a slide names still has a master of its own.
         let master = match master {
             Some(master) => Some(master),
@@ -581,6 +608,7 @@ fn shape_tree(
     package: &Package,
     part: &PartXml,
     slide: bool,
+    legacy: Option<&[LegacyShapes]>,
 ) -> Result<Vec<SourceShape>, OpenError> {
     let doc = xml::parse(&part.name, &part.text)?;
     let tree = xml::child(doc.root_element(), P, "cSld").and_then(|c| xml::child(c, P, "spTree"));
@@ -588,6 +616,7 @@ fn shape_tree(
         package,
         part: &part.name,
         slide,
+        legacy,
         ordinal: 0,
     };
     Ok(tree.map(|tree| reader.children(tree)).unwrap_or_default())
@@ -597,7 +626,44 @@ struct ShapeReader<'a> {
     package: &'a Package,
     part: &'a str,
     slide: bool,
+    /// The shapes of the slide's legacy drawing parts, or `None` when one
+    /// of them cannot be read.
+    legacy: Option<&'a [LegacyShapes]>,
     ordinal: usize,
+}
+
+/// A legacy drawing part's shapes by ID.
+type LegacyShapes = HashMap<String, Range<usize>>;
+
+const UNREADABLE: &str = "an embedded object here has a legacy drawing the engine cannot read; saving the deck in PowerPoint removes it";
+// PowerPoint asks to repair an object left with neither a picture nor the
+// legacy shape that stood for one.
+const PICTURELESS: &str = "an embedded object here has no picture besides its legacy drawing; saving the deck in PowerPoint gives it one";
+
+/// The legacy drawing parts a slide relates to, and their shapes. `None`
+/// when one cannot be read as XML: PowerPoint still draws from such a part,
+/// but the engine cannot splice it.
+fn legacy_parts(package: &Package, slide: &str) -> Option<(Vec<PartXml>, Vec<LegacyShapes>)> {
+    let parts = (package.relationships(slide).iter())
+        .filter(|rel| rel.rel_type == REL_VML_DRAWING && !rel.external)
+        .map(|rel| read_part(package, rel.part.as_deref()?).ok())
+        .collect::<Option<Vec<PartXml>>>()?;
+    let shapes = (parts.iter())
+        .map(|part| {
+            let doc = xml::parse(&part.name, &part.text).ok()?;
+            let shapes = (doc.descendants())
+                .filter(|n| xml::is(*n, VML, "shape"))
+                .flat_map(|n| {
+                    let ids = [n.attribute("id"), n.attribute((OFFICE, "spid"))];
+                    ids.into_iter()
+                        .flatten()
+                        .map(move |id| (id.to_string(), n.range()))
+                })
+                .collect();
+            Some(shapes)
+        })
+        .collect::<Option<Vec<LegacyShapes>>>()?;
+    Some((parts, shapes))
 }
 
 impl ShapeReader<'_> {
@@ -637,6 +703,8 @@ impl ShapeReader<'_> {
             child_space: None,
             children: Vec::new(),
             look: Look::default(),
+            embedded: None,
+            frame_lock: None,
         };
         if kind == ShapeKind::Opaque {
             shape.element = Some(xml::display_name(el));
@@ -711,11 +779,17 @@ impl ShapeReader<'_> {
                     .and_then(|properties| xml::child(properties, A, "xfrm"))
                     .and_then(child_space);
                 shape.children = self.children(el);
+                shape.frame_lock = shape.children.iter().find_map(|c| c.frame_lock);
             }
             ShapeKind::Graphic => {
                 let data =
                     xml::child(el, A, "graphic").and_then(|g| xml::child(g, A, "graphicData"));
                 shape.graphic = data.and_then(|d| d.attribute("uri")).map(str::to_string);
+                if let Some(data) = data.filter(|_| shape.graphic.as_deref() == Some(OLE)) {
+                    let embedded = self.embedded(data);
+                    shape.frame_lock = embedded.as_ref().err().copied();
+                    shape.embedded = embedded.ok();
+                }
                 if let Some(table) = data.and_then(|d| xml::child(d, A, "tbl")) {
                     shape.kind = ShapeKind::Table;
                     shape.table = Some(read_table(table));
@@ -726,7 +800,46 @@ impl ShapeReader<'_> {
             }
             _ => {}
         }
+        if let Some(reason) = shape.frame_lock
+            && !matches!(shape.xfrm.site, XfrmSite::Locked(_))
+        {
+            shape.xfrm.site = XfrmSite::Locked(reason);
+        }
         shape
+    }
+
+    /// Where an embedded object states itself besides its frame. An error
+    /// when its legacy shape cannot be removed, so its frame cannot be set.
+    fn embedded(&self, data: Node) -> Result<Embedded, &'static str> {
+        let objects: Vec<Node> = (data.descendants())
+            .filter(|n| xml::is(*n, P, "oleObj"))
+            .collect();
+        // Only a picture outside every Choice is one that a consumer that
+        // understands no Choice still has.
+        let pictured = (objects.iter())
+            .filter(|o| !o.ancestors().any(|a| xml::is(a, MC, "Choice")))
+            .any(|o| xml::child(*o, P, "pic").is_some());
+        let mut embedded = Embedded::default();
+        for object in objects {
+            let frame = xml::child(object, P, "pic")
+                .and_then(|pic| xml::child(pic, P, "spPr"))
+                .and_then(|properties| xml::child(properties, A, "xfrm"));
+            embedded.fallbacks.extend(frame.map(read_xfrm));
+            let Some(spid) = object.attribute("spid") else {
+                continue;
+            };
+            if !pictured {
+                return Err(PICTURELESS);
+            }
+            let legacy = self.legacy.ok_or(UNREADABLE)?;
+            for (i, shapes) in legacy.iter().enumerate() {
+                let found = shapes.get(spid).map(|range| (i, range.clone()));
+                if let Some(found) = found.filter(|found| !embedded.legacy.contains(found)) {
+                    embedded.legacy.push(found);
+                }
+            }
+        }
+        Ok(embedded)
     }
 
     fn body(&self, sp: Node) -> Option<Body> {
