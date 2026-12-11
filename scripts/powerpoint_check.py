@@ -245,7 +245,7 @@ def differences(deck, seen):
                 ours = [frame["x"], frame["y"], frame["width"], frame["height"]]
                 if shape["kind"] == "table" and read_back[3] > ours[3]:
                     # A table's rows grow to fit their text, which the engine
-                    # does not measure, so its height is the least it can be.
+                    # does not measure, so PowerPoint may show it taller.
                     read_back[3] = ours[3]
                 if any(abs(a - b) > TOLERANCE for a, b in zip(read_back, ours)):
                     out.append(f"{shape['id']}: frame {read_back} in PowerPoint, {ours} in the engine")

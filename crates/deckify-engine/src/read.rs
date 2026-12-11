@@ -187,10 +187,12 @@ pub(crate) fn placeholder_sources<'a>(
     [on_layout, on_master]
 }
 
-/// A table's frame at the size PowerPoint shows: as wide as its columns,
-/// and as tall as its rows once they grow to fit their text. The engine
-/// does not measure text, so the rows' stated heights are the least the
-/// height can be. A frame PowerPoint wrote states the height they grew to.
+/// A table's frame as near as the engine can tell to the size PowerPoint
+/// shows: as wide as its columns, and as tall as its rows once they grow to
+/// fit their text. PowerPoint ignores the frame's size. The engine does not
+/// measure text, so it takes the larger of the rows' stated heights and the
+/// frame's height, which PowerPoint writes after laying the rows out. A
+/// frame PowerPoint did not lay out can be taller than the table it shows.
 fn table_size(frame: Frame, grid: &SourceTable) -> Frame {
     let rows: i64 = grid.rows.iter().map(|row| row.height).sum();
     Frame {

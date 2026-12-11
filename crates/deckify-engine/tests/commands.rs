@@ -533,8 +533,8 @@ fn a_table_reads_as_wide_as_its_columns_and_at_least_as_tall_as_its_rows() {
             .unwrap();
         (frame.width, frame.height)
     };
-    // The columns are 2,000,000 wide and the rows 370,000 tall. A frame
-    // PowerPoint wrote states the height its rows grew to.
+    // The columns are 2,000,000 wide and the rows 370,000 tall. The height
+    // is the larger of the frame's and the rows'.
     assert_eq!(frame(4000000, 900000), (4000000, 900000));
     assert_eq!(
         frame(3000000, 300000),

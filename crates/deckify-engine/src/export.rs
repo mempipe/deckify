@@ -217,7 +217,7 @@ fn frame_values(xfrm: &Xfrm, frame: Frame, out: &mut Vec<Splice>) -> bool {
         return false;
     };
     let now = [frame.x, frame.y, frame.width, frame.height];
-    let settable = [
+    let locks = [
         frame.move_locked,
         frame.move_locked,
         frame.resize_locked,
@@ -229,7 +229,7 @@ fn frame_values(xfrm: &Xfrm, frame: Frame, out: &mut Vec<Splice>) -> bool {
         .into_iter()
         .zip(was)
         .zip(off.iter().chain(ext))
-        .zip(settable)
+        .zip(locks)
     {
         if now != was && lock.is_none() {
             out.push((at.clone(), now.to_string()));

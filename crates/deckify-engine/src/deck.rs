@@ -234,7 +234,11 @@ pub struct Placeholder {
 pub struct Frame {
     pub x: i64,
     pub y: i64,
+    /// For a table, the sum of its columns' widths.
     pub width: i64,
+    /// For a table, the larger of the height its frame states and the sum of
+    /// its rows' stated heights. That is an estimate: PowerPoint grows rows
+    /// to fit their text, which the engine does not measure.
     pub height: i64,
     /// The frame comes from the layout or the master, and the slide states
     /// none of its own.
