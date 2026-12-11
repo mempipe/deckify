@@ -9,6 +9,7 @@ The goal is the outcome in the [intent](intent.md). The decisions are in the [sp
 3. **Export them** when the object's frame, or a group frame holding it, changes (D1). Done.
 4. **Check the deck in PowerPoint** with `scripts/powerpoint_check.py`. Done.
 5. **Lock an object whose legacy shape cannot be removed, and the groups holding it** (D2). Record where PowerPoint and the standard differ. Done.
+6. **Keep each `spid`,** as the operator ruled (D1). Done.
 
 ## What is verified, and by what
 
@@ -21,4 +22,4 @@ The goal is the outcome in the [intent](intent.md). The decisions are in the [sp
 | The inspection says which frame commands an embedded object refuses | `an_embedded_object_whose_legacy_shape_cannot_be_removed_cannot_be_moved`: a legacy drawing part that is not well-formed or not UTF-8, and an object with no fallback picture, each for the object and for a group holding it. `deckify apply` refuses to move a reviewer's legacy-only deck. Otherwise it refuses none |
 | The checks run in one command | `moon check --all`: 9 tasks passed on 2026-12-11 |
 
-The tests of a moved object and a moved group, and the lock test, were seen failing before the code they check. The group test was seen failing again when a group's change was not passed to the shapes it holds, and the lock test when a group did not take its object's lock.
+The tests of a moved object and a moved group, and the lock test, were seen failing before the code they check. The group test was seen failing again when a group's change was not passed to the shapes it holds, and the lock test when a group did not take its object's lock. The two tests of a moved object and a moved group were seen failing while the export still removed the `spid`.
