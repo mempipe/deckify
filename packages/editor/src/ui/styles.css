@@ -1,0 +1,261 @@
+/*
+ * The editor's layout, and a plain look a host can replace. Every colour,
+ * font and radius is a custom property, set here with low specificity so a
+ * host's own values win wherever it puts them. Popups are drawn outside the
+ * editor's element, so the properties live on the root.
+ */
+:where(:root) {
+  --deckify-font: system-ui, sans-serif;
+  --deckify-surface: #ffffff;
+  --deckify-panel: #f5f5f5;
+  --deckify-canvas: #e9e9ec;
+  --deckify-raised: #e4e4e7;
+  --deckify-text: #222222;
+  --deckify-muted: #666666;
+  --deckify-border: #d4d4d8;
+  --deckify-accent: #2563eb;
+  --deckify-on-accent: #ffffff;
+  --deckify-toast: #222222;
+  --deckify-on-toast: #ffffff;
+  --deckify-radius: 6px;
+  --deckify-shadow: 0 4px 16px rgb(0 0 0 / 16%);
+  --deckify-slide-shadow: 0 1px 4px rgb(0 0 0 / 20%);
+}
+
+.deckify-editor {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  background: var(--deckify-canvas);
+  color: var(--deckify-text);
+  font: 13px/1.4 var(--deckify-font);
+}
+
+.deckify-toolbar {
+  display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  align-items: center;
+  gap: 2px;
+  padding: 6px 12px;
+  background: var(--deckify-surface);
+  border-bottom: 1px solid var(--deckify-border);
+}
+
+.deckify-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 30px;
+  min-width: 30px;
+  justify-content: center;
+  padding: 0 6px;
+  border: none;
+  border-radius: var(--deckify-radius);
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.deckify-button:hover:not([data-disabled]) {
+  background: var(--deckify-raised);
+}
+
+.deckify-button[data-disabled],
+.deckify-button:disabled {
+  color: var(--deckify-muted);
+  cursor: default;
+}
+
+.deckify-wide {
+  padding: 0 10px;
+}
+
+.deckify-separator {
+  width: 1px;
+  height: 20px;
+  margin: 0 6px;
+  background: var(--deckify-border);
+}
+
+.deckify-positioner {
+  z-index: 10;
+}
+
+.deckify-menu,
+.deckify-tooltip {
+  border-radius: var(--deckify-radius);
+  box-shadow: var(--deckify-shadow);
+}
+
+.deckify-menu {
+  min-width: 180px;
+  max-height: 60vh;
+  overflow-y: auto;
+  padding: 4px;
+  background: var(--deckify-surface);
+  border: 1px solid var(--deckify-border);
+}
+
+.deckify-menu-item {
+  padding: 6px 10px;
+  border-radius: calc(var(--deckify-radius) - 2px);
+  cursor: pointer;
+  outline: none;
+}
+
+.deckify-menu-item[data-highlighted] {
+  background: var(--deckify-accent);
+  color: var(--deckify-on-accent);
+}
+
+.deckify-tooltip {
+  padding: 4px 8px;
+  background: var(--deckify-toast);
+  color: var(--deckify-on-toast);
+  font: 12px/1.4 var(--deckify-font);
+}
+
+.deckify-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.deckify-slides {
+  flex: none;
+  width: 180px;
+  margin: 0;
+  padding: 12px 12px 12px 8px;
+  overflow-y: auto;
+  list-style: none;
+  background: var(--deckify-panel);
+  border-right: 1px solid var(--deckify-border);
+}
+
+.deckify-slide {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+  margin-bottom: 10px;
+  cursor: pointer;
+}
+
+.deckify-slide img {
+  width: 100%;
+  min-width: 0;
+  background: var(--deckify-surface);
+  border: 2px solid transparent;
+  border-radius: 3px;
+  box-shadow: var(--deckify-slide-shadow);
+}
+
+.deckify-slide[data-current] img {
+  border-color: var(--deckify-accent);
+}
+
+.deckify-slide-number {
+  flex: none;
+  width: 18px;
+  color: var(--deckify-muted);
+  text-align: right;
+}
+
+.deckify-stage {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  padding: 24px;
+  overflow: auto;
+}
+
+.deckify-empty {
+  display: grid;
+  place-items: center;
+  color: var(--deckify-muted);
+}
+
+.deckify-drawing svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  background: var(--deckify-surface);
+  box-shadow: var(--deckify-slide-shadow);
+}
+
+/* The engine draws its own dashed outlines; the selection replaces them. */
+.deckify-drawing rect[stroke-dasharray] {
+  visibility: hidden;
+}
+
+.deckify-drawing [contenteditable="true"] {
+  outline: none;
+  cursor: text;
+}
+
+.deckify-selection {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1px solid var(--deckify-accent);
+  pointer-events: none;
+}
+
+.deckify-selection[data-editing] {
+  border-style: dashed;
+}
+
+.deckify-move {
+  position: absolute;
+  inset: 0;
+  cursor: move;
+  pointer-events: auto;
+}
+
+.deckify-handle {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  margin: -5px 0 0 -5px;
+  background: var(--deckify-surface);
+  border: 1px solid var(--deckify-accent);
+  pointer-events: auto;
+}
+
+.deckify-handle[data-handle="nw"] { left: 0; top: 0; cursor: nwse-resize; }
+.deckify-handle[data-handle="n"] { left: 50%; top: 0; cursor: ns-resize; }
+.deckify-handle[data-handle="ne"] { left: 100%; top: 0; cursor: nesw-resize; }
+.deckify-handle[data-handle="e"] { left: 100%; top: 50%; cursor: ew-resize; }
+.deckify-handle[data-handle="se"] { left: 100%; top: 100%; cursor: nwse-resize; }
+.deckify-handle[data-handle="s"] { left: 50%; top: 100%; cursor: ns-resize; }
+.deckify-handle[data-handle="sw"] { left: 0; top: 100%; cursor: nesw-resize; }
+.deckify-handle[data-handle="w"] { left: 0; top: 50%; cursor: ew-resize; }
+
+.deckify-status {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 12px;
+  background: var(--deckify-surface);
+  border-top: 1px solid var(--deckify-border);
+  color: var(--deckify-muted);
+}
+
+.deckify-toasts {
+  position: fixed;
+  bottom: 40px;
+  left: 50%;
+  z-index: 20;
+  transform: translateX(-50%);
+}
+
+.deckify-toast {
+  margin-top: 6px;
+  padding: 8px 14px;
+  border-radius: var(--deckify-radius);
+  background: var(--deckify-toast);
+  color: var(--deckify-on-toast);
+  box-shadow: var(--deckify-shadow);
+}

@@ -28,7 +28,7 @@ test("a refused edit says why and changes nothing", () => {
   const version = session.version;
   const applied = session.apply([{ type: "resize_shape", shape: "slide:257/shape:9", width: 1, height: 1 }]);
   assert.ok("refused" in applied);
-  assert.match(applied.refused.reason, /a table's size comes from its columns and rows/);
+  assert.match(applied.message, /a table's size comes from its columns and rows/);
   assert.equal(session.version, version);
 });
 

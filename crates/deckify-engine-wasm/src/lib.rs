@@ -59,13 +59,17 @@ impl DeckReplica {
     }
 
     /// Applies a batch of commands, given as JSON. Returns JSON: `{"made"}`,
-    /// what each command made, or `{"refused"}`, the engine's refusal. A
-    /// refusal is an answer the editor shows, not a failure.
+    /// what each command made, or `{"refused", "message"}`, the engine's
+    /// refusal and what it says. A refusal is an answer the editor shows, not
+    /// a failure.
     pub fn apply(&mut self, commands: &str) -> Result<String, JsError> {
         let commands: Vec<Command> = serde_json::from_str(commands).map_err(js_error)?;
         match self.inner.apply(&commands) {
             Ok(made) => Ok(json!({ "made": made }).to_string()),
-            Err(ReplicaError::Refused(refusal)) => Ok(json!({ "refused": refusal }).to_string()),
+            Err(ReplicaError::Refused(refusal)) => {
+                let message = refusal.to_string();
+                Ok(json!({ "refused": refusal, "message": message }).to_string())
+            }
             Err(e) => Err(js_error(e)),
         }
     }

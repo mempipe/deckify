@@ -4,8 +4,8 @@
 import init, { DeckReplica, initSync, sharedFormat, validate } from "./pkg/deckify_engine_wasm.js";
 import type { Command, Deck, NodeId, Refusal, ValidationReport } from "./types.ts";
 
-/** What a batch of commands did: what each made, or why the engine refused the whole batch. */
-export type Applied = { made: (NodeId | null)[] } | { refused: Refusal };
+/** What a batch of commands did: what each made, or why the engine refused the whole batch, in its words. */
+export type Applied = { made: (NodeId | null)[] } | { refused: Refusal; message: string };
 
 /**
  * One person's replica of a deck: the base PPTX and the shared editing
