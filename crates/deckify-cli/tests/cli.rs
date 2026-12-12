@@ -348,3 +348,11 @@ fn the_schema_covers_every_command_and_the_inspection() {
             .is_none()
     );
 }
+
+#[test]
+fn notices_prints_the_third_party_notices_the_binary_carries() {
+    let out = deckify(&["notices"], None);
+    assert!(out.status.success());
+    let notices = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/NOTICES.md")).unwrap();
+    assert_eq!(out.stdout, notices);
+}
