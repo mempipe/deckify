@@ -9,6 +9,7 @@ These are not the builder's to change.
 - 2026-12-11, the check: the intent's outcome asks `scripts/powerpoint_check.py` to find no difference, but D1 leaves 2 heights short. The operator ruled that the check compares a table's height as a lower bound: it passes when PowerPoint's height is at least the inspection's.
 - 2026-12-11, decisions: the operator approved D2.
 - 2026-12-12, the height again: review found the standard's reading is the frame's stated size, not the rows' sum. Shown that, with the probes below, the operator kept D1.
+- 2026-12-12, done: the operator confirmed the outcome.
 
 ## Size
 
