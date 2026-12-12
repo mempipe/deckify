@@ -44,10 +44,11 @@ A batch applies whole or is refused. A refusal says which command was refused an
 
 ```bash
 proto use
+cargo install --locked cargo-deny@0.22.3
 moon check --all
 ```
 
-That runs the formatting check, the lint and the tests in every crate.
+That runs the formatting check, the lint and the tests in every crate, and checks every dependency's license against `deny.toml`.
 
 One check needs macOS with PowerPoint installed, and is run by hand. It opens edited copies of every fixture in PowerPoint and compares what PowerPoint reads with what the engine reads:
 

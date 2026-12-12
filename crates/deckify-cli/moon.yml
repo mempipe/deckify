@@ -1,0 +1,13 @@
+# yaml-language-server: $schema=https://moonrepo.dev/schemas/project.json
+$schema: 'https://moonrepo.dev/schemas/project.json'
+
+tasks:
+  # The licenses of everything the workspace depends on, checked once here
+  # rather than in every crate. Needs cargo-deny; see the README.
+  licenses:
+    command: 'cargo deny check licenses'
+    inputs:
+      - '/deny.toml'
+      - '/Cargo.toml'
+      - '/Cargo.lock'
+      - '/crates/*/Cargo.toml'
