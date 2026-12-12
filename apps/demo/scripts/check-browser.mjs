@@ -1,0 +1,206 @@
+// Drives the built demo in headless Chrome: edits a deck alone, then in two
+// tabs sharing a room. Prints every check and exits non-zero if one fails.
+//
+//   node web/build.mjs && node scripts/check-browser.mjs
+//
+// Needs Google Chrome. Starts its own collaboration server on a spare port.
+
+import { spawn } from "node:child_process";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { chromeEndpoint, launchChrome } from "./chrome.mjs";
+
+const root = resolve(import.meta.dirname, "..");
+if (!existsSync(join(root, "web/dist/browser-demo.js"))) {
+  console.error("No built demo: run node web/build.mjs");
+  process.exit(1);
+}
+
+const SERVER_PORT = 18767;
+const CHROME_PORT = 19227;
+let failures = 0;
+const check = (ok, what) => {
+  console.log(`${ok ? "ok" : "FAIL"} ${what}`);
+  if (!ok) failures += 1;
+};
+
+const server = spawn(process.execPath, [join(root, "web/collab-server.ts"), "--port", String(SERVER_PORT)], {
+  cwd: root,
+  stdio: ["ignore", "pipe", "inherit"],
+});
+await new Promise((resolve, reject) => {
+  server.stdout.on("data", (chunk) => chunk.toString().includes("Collaboration demo") && resolve());
+  server.on("exit", (code) => reject(new Error(`server exited with ${code}`)));
+});
+const profile = mkdtempSync(join(tmpdir(), "deckify-check-"));
+const chrome = launchChrome(profile, CHROME_PORT, "1400,900");
+process.on("exit", () => {
+  server.kill();
+  chrome.kill();
+  // Chrome may still be writing its profile as it exits; the system's temporary directory is cleared in time anyway.
+  try {
+    rmSync(profile, { recursive: true, force: true });
+  } catch {}
+});
+await chromeEndpoint(chrome, CHROME_PORT);
+
+/** A tab driven over the DevTools protocol. */
+async function tab(url) {
+  const target = await (await fetch(`http://127.0.0.1:${CHROME_PORT}/json/new?${encodeURIComponent(url)}`, { method: "PUT" })).json();
+  const socket = new WebSocket(target.webSocketDebuggerUrl);
+  await new Promise((resolve) => socket.addEventListener("open", resolve, { once: true }));
+  let id = 0;
+  const pending = new Map();
+  socket.addEventListener("message", (event) => {
+    const message = JSON.parse(event.data);
+    if (message.id && pending.has(message.id)) {
+      pending.get(message.id)(message);
+      pending.delete(message.id);
+    }
+  });
+  const send = (method, params = {}) =>
+    new Promise((resolve, reject) => {
+      id += 1;
+      pending.set(id, (message) => (message.error ? reject(new Error(message.error.message)) : resolve(message.result)));
+      socket.send(JSON.stringify({ id, method, params }));
+    });
+  const run = async (expression) => {
+    const { result, exceptionDetails } = await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
+    if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
+    return result.value;
+  };
+  const until = async (what, expression, ms = 15000) => {
+    const deadline = Date.now() + ms;
+    while (Date.now() < deadline) {
+      if (await run(expression).catch(() => false)) return true;
+      await delay(100);
+    }
+    const said = await run("[...document.querySelectorAll('.deckify-toast')].map((t) => t.textContent).join(' / ')").catch(() => "");
+    throw new Error(`timed out waiting for ${what}${said ? `; the editor said: ${said}` : ""}`);
+  };
+  const mouse = async (type, x, y, clickCount = 1) =>
+    send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount });
+  const center = (selector) =>
+    run(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+  return {
+    send,
+    run,
+    until,
+    async click(selector, count = 1) {
+      const [x, y] = await center(selector);
+      for (let n = 1; n <= count; n++) {
+        await mouse("mousePressed", x, y, n);
+        await mouse("mouseReleased", x, y, n);
+      }
+    },
+    async drag(selector, dx, dy) {
+      const [x, y] = await center(selector);
+      await mouse("mouseMoved", x, y);
+      await mouse("mousePressed", x, y);
+      for (let step = 1; step <= 5; step++) await mouse("mouseMoved", x + (dx * step) / 5, y + (dy * step) / 5);
+      await mouse("mouseReleased", x + dx, y + dy);
+    },
+    type: (text) => send("Input.insertText", { text }),
+    async key(key, code, keyCode, { text, modifiers = 0 } = {}) {
+      for (const type of ["keyDown", "keyUp"]) {
+        await send("Input.dispatchKeyEvent", { type, key, code, windowsVirtualKeyCode: keyCode, modifiers, ...(type === "keyDown" && text ? { text } : {}) });
+      }
+    },
+    close: () => socket.close(),
+  };
+}
+
+const base = `http://127.0.0.1:${SERVER_PORT}/web/index.html`;
+const deckText = (shape) =>
+  `[...document.querySelectorAll('.deckify-drawing [data-shape="${shape}"] [data-paragraph]')].map((p) => p.textContent)`;
+const title = "slide:257/shape:1";
+
+// Alone.
+const page = await tab(`${base}?fixture=generated/basic.pptx`);
+await page.until("the deck", "document.querySelectorAll('.deckify-slide').length === 3");
+check(true, "the slide list shows the deck's 3 slides");
+await page.click(".deckify-slide:nth-child(2)");
+await page.until("slide 2", `!!document.querySelector('.deckify-drawing [data-shape="${title}"]')`);
+check(true, "choosing a slide draws it");
+
+await page.click(`.deckify-drawing [data-shape="${title}"] [data-paragraph]`, 2);
+await page.until("editing", "!!document.querySelector('.deckify-drawing [contenteditable=true]')");
+await page.run(`(() => { const p = document.querySelector('.deckify-drawing [data-shape="${title}"] [data-start]').firstChild; getSelection().collapse(p, 0); })()`);
+await page.type("New ");
+await page.until("typed text", `${deckText(title)}[0] === "New Second slide"`);
+check(true, "typing in a shape changes its text where it is drawn");
+await page.key("Enter", "Enter", 13, { text: "\r" });
+await page.until("a split", `${deckText(title)}.length === 2`);
+check(true, "Enter splits the paragraph");
+await page.key("Backspace", "Backspace", 8);
+await page.until("a join", `${deckText(title)}.length === 1`);
+check(true, "Backspace at a paragraph's start joins it to the one before");
+
+// Select the text box and drag it.
+const box = "slide:257/shape:3";
+const frame = (shape) => `(() => { const r = document.querySelector('.deckify-drawing [data-shape="${shape}"] > rect').getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top)]; })()`;
+await page.click(".deckify-stage", 1);
+await page.click(`.deckify-drawing [data-shape="${box}"] [data-paragraph]`);
+await page.until("a selection", "!!document.querySelector('.deckify-move')");
+const before = await page.run(frame(box));
+await page.drag(".deckify-move", 40, 20);
+await page.until("the move", `(${frame(box)})[0] !== ${before[0]}`);
+const after = await page.run(frame(box));
+check(Math.abs(after[0] - before[0] - 40) <= 2 && Math.abs(after[1] - before[1] - 20) <= 2, `dragging moves the shape by the drag (${after[0] - before[0]}, ${after[1] - before[1]})`);
+
+await page.click('[data-deckify="undo"]');
+await page.until("the undone move", `(${frame(box)})[0] === ${before[0]}`);
+check(true, "Undo takes the move back");
+
+// A table's size cannot be set: no handle, though it moves.
+await page.click(`.deckify-drawing [data-shape="slide:257/shape:9"]`);
+await page.until("the table selected", "!!document.querySelector('.deckify-move')");
+check((await page.run("document.querySelectorAll('.deckify-handle').length")) === 0, "a table shows no resize handle");
+
+// Slides.
+await page.click('[data-deckify="add-slide"]');
+await page.until("the layout menu", "!!document.querySelector('.deckify-menu-item')");
+await page.click(".deckify-menu-item");
+await page.until("a fourth slide", "document.querySelectorAll('.deckify-slide').length === 4");
+check(true, "adding a slide from a layout adds it to the list");
+await page.click('[data-deckify="delete-slide"]');
+await page.until("three slides", "document.querySelectorAll('.deckify-slide').length === 3");
+check(true, "deleting a slide removes it");
+check((await page.run("document.querySelectorAll('.deckify-slide img').length")) === 3, "the slide pictures follow the deck");
+
+// A refused edit says why: typing a line break the engine cannot write.
+await page.click(".deckify-slide:nth-child(2)");
+await page.until("slide 2", `!!document.querySelector('.deckify-drawing [data-shape="${title}"]')`);
+await page.click(`.deckify-drawing [data-shape="${title}"] [data-paragraph]`, 2);
+await page.until("editing", "!!document.querySelector('.deckify-drawing [contenteditable=true]')");
+await page.key("Enter", "Enter", 13, { text: "\r", modifiers: 8 });
+await page.until("a toast", "!!document.querySelector('.deckify-toast')");
+check(true, "an edit the engine cannot make is said in a toast");
+page.close();
+
+// Together.
+const ada = await tab(`${base}?fixture=generated/basic.pptx`);
+await ada.until("the deck", "document.querySelectorAll('.deckify-slide').length === 3");
+await ada.click("#share");
+await ada.until("a room", "location.search.includes('room=')");
+const shared = await ada.run("location.href");
+const bob = await tab(shared);
+await bob.until("the shared deck", "document.querySelectorAll('.deckify-slide').length === 3");
+check(true, "a second tab opens the shared deck");
+await ada.click('[data-deckify="delete-slide"]');
+await bob.until("the deletion", "document.querySelectorAll('.deckify-slide').length === 2", 10000);
+check(true, "a slide one person deletes goes for the other");
+await bob.click('[data-deckify="undo"]');
+await delay(500);
+check((await ada.run("document.querySelectorAll('.deckify-slide').length")) === 2, "undo takes back only one's own changes");
+await ada.click('[data-deckify="undo"]');
+await bob.until("the slide back", "document.querySelectorAll('.deckify-slide').length === 3", 10000);
+check(true, "the other's undo reaches both");
+const viewer = await tab(shared.replace(/&key=[0-9a-f]+/, ""));
+await viewer.until("the viewer", "document.querySelector('.deckify-editor')?.dataset.mode === 'view'");
+check(true, "a link without the key opens the deck view-only");
+
+console.log(`\n${failures ? `${failures} failed` : "all passed"}`);
+process.exit(failures ? 1 : 0);

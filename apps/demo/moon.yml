@@ -1,0 +1,52 @@
+# yaml-language-server: $schema=https://moonrepo.dev/schemas/project.json
+$schema: 'https://moonrepo.dev/schemas/project.json'
+
+dependsOn:
+  - 'editor'
+
+# The demo's files expect to be run from this directory, with web/, scripts/
+# and fixtures/ beside each other. fixtures/ is a link to the repository's own.
+fileGroups:
+  sources:
+    - 'scripts/**/*'
+    - 'web/**/*'
+    - '!web/dist/**/*'
+    - '!web/node_modules/**/*'
+    - '/fixtures/**/*'
+    - '/pnpm-lock.yaml'
+
+tasks:
+  build:
+    command: 'node web/build.mjs'
+    deps:
+      - 'editor:build'
+    inputs:
+      - '@group(sources)'
+    outputs:
+      - 'web/dist'
+
+  fixtures:
+    # Every fixture through the WebAssembly module, in Node.
+    command: 'node web/node-demo.ts'
+    deps:
+      - 'editor:build'
+    inputs:
+      - '@group(sources)'
+
+  collab:
+    # Sessions and the collaboration server, in Node.
+    command: 'node web/collab-check.ts'
+    deps:
+      - 'editor:build'
+    inputs:
+      - '@group(sources)'
+
+  browser:
+    # Edits in the built demo in headless Chrome, alone and in two shared
+    # tabs. It needs Google Chrome, so `moon check` leaves it out.
+    command: 'node scripts/check-browser.mjs'
+    deps:
+      - 'build'
+    inputs:
+      - '@group(sources)'
+    preset: 'utility'
