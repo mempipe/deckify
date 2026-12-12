@@ -1,6 +1,6 @@
 # Third-party notices
 
-`deckify` contains the following third-party work, each with the notice its license asks to go with every copy.
+`deckify` contains the following third-party work, each with the notice its license asks to go with every copy. Each is licensed under its own terms, given here. The Mempipe Source License in `LICENSE.md` does not apply to it.
 
 ## crates/deckify-engine/presets/presetShapeDefinitions.xml
 

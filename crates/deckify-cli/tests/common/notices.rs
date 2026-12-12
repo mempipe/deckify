@@ -26,7 +26,7 @@ pub fn root() -> PathBuf {
 pub fn generate() -> String {
     let root = root();
     let mut out = String::from(
-        "# Third-party notices\n\n`deckify` contains the following third-party work, each with the notice its license asks to go with every copy.\n",
+        "# Third-party notices\n\n`deckify` contains the following third-party work, each with the notice its license asks to go with every copy. Each is licensed under its own terms, given here. The Mempipe Source License in `LICENSE.md` does not apply to it.\n",
     );
     for (file, notice) in EMBEDDED {
         out += &format!("\n## {file}\n\n{}", read(&root.join(notice)));
