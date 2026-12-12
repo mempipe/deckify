@@ -1,0 +1,15 @@
+[package]
+name = "deckify-engine-wasm"
+description = "WebAssembly bindings for the deck engine's replica"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+deckify-engine = { path = "../deckify-engine" }
+deckify-engine-yrs = { path = "../deckify-engine-yrs" }
+serde_json = { workspace = true }
+wasm-bindgen = "0.2"
