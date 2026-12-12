@@ -253,7 +253,13 @@ function SlideList(props: {
   const { deck, slides, current, select, apply } = props;
   const dragged = useRef<number | null>(null);
   const urls = useMemo(
-    () => slides.map((svg) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`),
+    () =>
+      slides.map((svg) => {
+        // The engine outlines each frame for editing; a picture of the slide
+        // shows none, and page styles cannot reach into an image to hide them.
+        const plain = svg.replace(/<rect [^>]*stroke-dasharray="3 2"\/>/g, "").replace(/;outline:0\.75px dashed #4a7fc1/g, "");
+        return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(plain)}`;
+      }),
     [slides],
   );
   const movable = !props.viewOnly && !deck.slide_order_locked;

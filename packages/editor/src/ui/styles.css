@@ -191,6 +191,11 @@
   visibility: hidden;
 }
 
+/* A table outlines itself with a style of its own, which this overrides. */
+.deckify-drawing table {
+  outline: none !important;
+}
+
 .deckify-drawing [contenteditable="true"] {
   outline: none;
   cursor: text;
