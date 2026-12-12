@@ -1,0 +1,608 @@
+// The editor with its interface: a toolbar, the slide list, the slide being
+// edited, a toast for what the engine refuses, and a status bar. Every edit
+// is a batch of engine commands through the session; the engine reads the
+// deck and draws its slides again.
+
+import { Menu } from "@base-ui/react/menu";
+import { Toast } from "@base-ui/react/toast";
+import { Toolbar } from "@base-ui/react/toolbar";
+import { Tooltip } from "@base-ui/react/tooltip";
+import { Download, Plus, Redo2, Trash2, Undo2 } from "lucide-react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
+  type ReactElement,
+  type ReactNode,
+} from "react";
+import type { DeckSession, Presence } from "../session.ts";
+import { domAt, placeAt, plan, type Edit, type Place } from "../text.ts";
+import type { Command, Deck, NodeId, Shape, Slide } from "../types.ts";
+
+export interface DeckEditorProps {
+  session: DeckSession;
+  /** `"view"` shows the deck and changes nothing. */
+  mode?: "edit" | "view";
+  /** The name the downloaded PPTX takes. */
+  fileName?: string;
+  /** Who else is in a shared deck, from `connect`'s `presence`. */
+  presence?: Presence;
+  /** Called with everything the editor says in a toast, such as why the engine refused an edit. */
+  onNotice?: (message: string) => void;
+}
+
+const EMU_PER_POINT = 12700;
+
+export function DeckEditor(props: DeckEditorProps): ReactElement {
+  const toasts = useMemo(() => Toast.createToastManager(), []);
+  return (
+    <Toast.Provider toastManager={toasts} timeout={5000}>
+      <Tooltip.Provider delay={300}>
+        <Editor
+          {...props}
+          notice={(description) => {
+            toasts.add({ description });
+            props.onNotice?.(description);
+          }}
+        />
+        <Toasts />
+      </Tooltip.Provider>
+    </Toast.Provider>
+  );
+}
+
+function Toasts() {
+  const { toasts } = Toast.useToastManager();
+  return (
+    <Toast.Portal>
+      <Toast.Viewport className="deckify-toasts">
+        {toasts.map((toast) => (
+          <Toast.Root key={toast.id} toast={toast} className="deckify-toast">
+            <Toast.Description />
+          </Toast.Root>
+        ))}
+      </Toast.Viewport>
+    </Toast.Portal>
+  );
+}
+
+function Editor({ session, mode = "edit", fileName, presence, notice }: DeckEditorProps & { notice(message: string): void }) {
+  useSyncExternalStore(
+    useCallback((changed: () => void) => session.subscribe(changed), [session]),
+    () => session.version,
+  );
+  session.viewOnly = mode === "view";
+  const deck = session.deck;
+  const slides = session.slides;
+  const [current, setCurrent] = useState<NodeId | null>(deck.slides[0]?.id ?? null);
+  const index = Math.max(0, deck.slides.findIndex((slide) => slide.id === current));
+  const slide = deck.slides[index] as Slide | undefined;
+  const viewOnly = session.viewOnly;
+  const why = viewOnly ? (session.canEdit ? "Viewing changes nothing" : "This deck is view only") : undefined;
+
+  /** Applies a batch, and says why when the engine refuses it. Returns what each command made. */
+  const apply = useCallback(
+    (commands: Command[]): (NodeId | null)[] | undefined => {
+      if (session.viewOnly) {
+        notice(why ?? "This deck is view only");
+        return undefined;
+      }
+      const applied = session.apply(commands);
+      if ("refused" in applied) {
+        notice(applied.message);
+        return undefined;
+      }
+      return applied.made;
+    },
+    [session, notice, why],
+  );
+
+  const download = () => {
+    const blob = new Blob([session.export() as BlobPart], {
+      type: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    });
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = fileName ?? "deck.pptx";
+    link.click();
+    URL.revokeObjectURL(link.href);
+  };
+
+  const undo = () => {
+    if (!session.undo() && !viewOnly) notice("Nothing to undo");
+  };
+  const redo = () => {
+    if (!session.redo() && !viewOnly) notice("Nothing to redo");
+  };
+
+  return (
+    <div className="deckify-editor" data-mode={viewOnly ? "view" : "edit"}>
+      <Toolbar.Root className="deckify-toolbar">
+        <Menu.Root modal={false}>
+          <Gate reason={why}>
+            <Menu.Trigger className="deckify-button deckify-wide" data-deckify="add-slide" disabled={!!why}>
+              <Plus size={16} aria-hidden /> Slide
+            </Menu.Trigger>
+          </Gate>
+          <Menu.Portal>
+            <Menu.Positioner className="deckify-positioner" sideOffset={4} align="start">
+              <Menu.Popup className="deckify-menu">
+                {deck.layouts.map((layout) => (
+                  <Menu.Item
+                    key={layout.id}
+                    className="deckify-menu-item"
+                    onClick={() => {
+                      const made = apply([{ type: "add_slide", layout: layout.id, after: slide?.id ?? null }]);
+                      if (made?.[0]) setCurrent(made[0]);
+                    }}
+                  >
+                    {layout.name ?? layout.kind ?? layout.id}
+                  </Menu.Item>
+                ))}
+              </Menu.Popup>
+            </Menu.Positioner>
+          </Menu.Portal>
+        </Menu.Root>
+        <Button
+          name="delete-slide"
+          label="Delete slide"
+          reason={why ?? (slide ? undefined : "There is no slide")}
+          onClick={() => {
+            if (!slide) return;
+            const next = deck.slides[index + 1] ?? deck.slides[index - 1];
+            if (apply([{ type: "delete_slide", slide: slide.id }])) setCurrent(next?.id ?? null);
+          }}
+        >
+          <Trash2 size={16} aria-hidden />
+        </Button>
+        <Toolbar.Separator className="deckify-separator" />
+        <Button name="undo" label="Undo" reason={why} onClick={undo}>
+          <Undo2 size={16} aria-hidden />
+        </Button>
+        <Button name="redo" label="Redo" reason={why} onClick={redo}>
+          <Redo2 size={16} aria-hidden />
+        </Button>
+        <Toolbar.Separator className="deckify-separator" />
+        <Button name="download" label="Download" onClick={download}>
+          <Download size={16} aria-hidden />
+        </Button>
+      </Toolbar.Root>
+      <div className="deckify-body">
+        <SlideList deck={deck} slides={slides} current={index} viewOnly={viewOnly} select={setCurrent} apply={apply} />
+        {slide ? (
+          <Stage
+            key={slide.id}
+            deck={deck}
+            slide={slide}
+            svg={slides[index]}
+            viewOnly={viewOnly}
+            apply={apply}
+            undo={undo}
+            redo={redo}
+            notice={notice}
+          />
+        ) : (
+          <div className="deckify-stage deckify-empty">This deck has no slides.</div>
+        )}
+      </div>
+      <div className="deckify-status">
+        <span>{slide ? `Slide ${index + 1} of ${deck.slides.length}` : "No slides"}</span>
+        {presence && (
+          <span className="deckify-people" data-status={presence.status}>
+            {presence.people.map((person) => person.name + (person.self ? " (you)" : "")).join(", ")}
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Gate({ reason, children }: { reason?: string; children: ReactElement }) {
+  return (
+    <Tooltip.Root disabled={!reason}>
+      <Tooltip.Trigger render={children} />
+      <Tooltip.Portal>
+        <Tooltip.Positioner className="deckify-positioner" sideOffset={6}>
+          <Tooltip.Popup className="deckify-tooltip">{reason}</Tooltip.Popup>
+        </Tooltip.Positioner>
+      </Tooltip.Portal>
+    </Tooltip.Root>
+  );
+}
+
+function Button(props: { name: string; label: string; reason?: string; onClick(): void; children: ReactNode }) {
+  return (
+    <Tooltip.Root>
+      <Tooltip.Trigger
+        render={
+          <Toolbar.Button
+            className="deckify-button"
+            data-deckify={props.name}
+            aria-label={props.label}
+            disabled={!!props.reason}
+            onClick={props.onClick}
+          >
+            {props.children}
+          </Toolbar.Button>
+        }
+      />
+      <Tooltip.Portal>
+        <Tooltip.Positioner className="deckify-positioner" sideOffset={6}>
+          <Tooltip.Popup className="deckify-tooltip">{props.reason ?? props.label}</Tooltip.Popup>
+        </Tooltip.Positioner>
+      </Tooltip.Portal>
+    </Tooltip.Root>
+  );
+}
+
+/** The slides as pictures. Each is an image, so the drawings' own IDs never meet. */
+function SlideList(props: {
+  deck: Deck;
+  slides: string[];
+  current: number;
+  viewOnly: boolean;
+  select(slide: NodeId): void;
+  apply(commands: Command[]): (NodeId | null)[] | undefined;
+}) {
+  const { deck, slides, current, select, apply } = props;
+  const dragged = useRef<number | null>(null);
+  const urls = useMemo(
+    () =>
+      slides.map((svg) => {
+        // The engine outlines each frame for editing; a picture of the slide
+        // shows none, and page styles cannot reach into an image to hide them.
+        const plain = svg.replace(/<rect [^>]*stroke-dasharray="3 2"\/>/g, "").replace(/;outline:0\.75px dashed #4a7fc1/g, "");
+        return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(plain)}`;
+      }),
+    [slides],
+  );
+  const movable = !props.viewOnly && !deck.slide_order_locked;
+  const drop = (target: number) => {
+    const from = dragged.current;
+    dragged.current = null;
+    if (from === null || from === target) return;
+    // Dropped on a slide below, it goes after that slide; above, before it.
+    const after = target > from ? deck.slides[target].id : (deck.slides[target - 1]?.id ?? null);
+    apply([{ type: "move_slide", slide: deck.slides[from].id, after }]);
+  };
+  return (
+    <ol className="deckify-slides" aria-label="Slides">
+      {deck.slides.map((slide, i) => (
+        <li
+          key={slide.id}
+          className="deckify-slide"
+          data-current={i === current || undefined}
+          draggable={movable}
+          title={deck.slide_order_locked ?? undefined}
+          onDragStart={() => (dragged.current = i)}
+          onDragOver={(event) => movable && event.preventDefault()}
+          onDrop={(event) => {
+            event.preventDefault();
+            drop(i);
+          }}
+          onClick={() => select(slide.id)}
+        >
+          <span className="deckify-slide-number">{i + 1}</span>
+          <img src={urls[i]} alt={`Slide ${i + 1}`} draggable={false} />
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** A shape's place on the stage, in the stage's pixels. */
+interface Box {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+type Drag =
+  | { kind: "move"; x: number; y: number; dx: number; dy: number }
+  | { kind: "resize"; handle: string; x: number; y: number; dx: number; dy: number };
+
+const HANDLES = ["nw", "n", "ne", "e", "se", "s", "sw", "w"] as const;
+
+function shapes(slide: Slide): Map<NodeId, Shape> {
+  const all = new Map<NodeId, Shape>();
+  const walk = (list: Shape[]) => {
+    for (const shape of list) {
+      all.set(shape.id, shape);
+      walk(shape.children ?? []);
+    }
+  };
+  walk(slide.shapes);
+  return all;
+}
+
+/** The slide being edited, drawn by the engine, with handles and text editing on it. */
+function Stage(props: {
+  deck: Deck;
+  slide: Slide;
+  svg: string;
+  viewOnly: boolean;
+  apply(commands: Command[]): (NodeId | null)[] | undefined;
+  undo(): void;
+  redo(): void;
+  notice(message: string): void;
+}) {
+  const { slide, svg, viewOnly, apply, notice } = props;
+  const stage = useRef<HTMLDivElement>(null);
+  const drawing = useRef<HTMLDivElement>(null);
+  const byId = useMemo(() => shapes(slide), [slide]);
+  const [selected, setSelected] = useState<NodeId | null>(null);
+  const [editing, setEditing] = useState<NodeId | null>(null);
+  const [box, setBox] = useState<Box | null>(null);
+  const [drag, setDrag] = useState<Drag | null>(null);
+  /** Where the caret goes once the slide is drawn again. */
+  const caret = useRef<Place | null>(null);
+  /** Where a double-click asked for the caret, found once editing has removed the selection's cover. */
+  const clicked = useRef<{ x: number; y: number } | null>(null);
+  /** Where a composition started, which the composed text replaces. */
+  const composing = useRef<{ start: Place; end: Place } | null>(null);
+  /** Bumped to draw the slide again when the browser changed the drawing itself, as a composition does. */
+  const [redraws, setRedraws] = useState(0);
+
+  const shape = selected ? byId.get(selected) : undefined;
+  const element = useCallback(
+    (id: NodeId) => drawing.current?.querySelector(`[data-shape="${CSS.escape(id)}"]`) ?? null,
+    [],
+  );
+
+  // The engine's drawing replaces the stage's contents each time it changes.
+  useLayoutEffect(() => {
+    if (drawing.current) drawing.current.innerHTML = svg;
+  }, [svg, redraws]);
+
+  // Measure the selected shape where it is drawn.
+  useLayoutEffect(() => {
+    const target = selected ? element(selected) : null;
+    if (!target || !stage.current) return setBox(null);
+    const outline = target.querySelector(":scope > rect") ?? target;
+    const r = outline.getBoundingClientRect();
+    const s = stage.current.getBoundingClientRect();
+    setBox({ left: r.left - s.left + stage.current.scrollLeft, top: r.top - s.top + stage.current.scrollTop, width: r.width, height: r.height });
+  }, [selected, svg, redraws, element]);
+
+  // Make the shape being edited editable where it is drawn, and put the caret back.
+  useLayoutEffect(() => {
+    if (!editing) return;
+    const host = element(editing)?.querySelector("foreignObject > div") as HTMLElement | null;
+    if (!host) return setEditing(null);
+    host.contentEditable = "true";
+    host.spellcheck = false;
+    host.focus({ preventScroll: true });
+    if (clicked.current) {
+      const { x, y } = clicked.current;
+      clicked.current = null;
+      const position = document.caretPositionFromPoint?.(x, y);
+      caret.current = position ? (placeAt(position.offsetNode, position.offset) ?? null) : null;
+    }
+    const place = caret.current;
+    const at = place ? domAt(host, place) : undefined;
+    if (at) getSelection()?.collapse(at.node, at.offset);
+  }, [editing, svg, redraws, element]);
+
+  /** The engine's text body of the shape being edited. */
+  const body = editing ? byId.get(editing)?.text : undefined;
+
+  /** Applies a text edit at a selection, and keeps the caret where the edit leaves it. */
+  const edit = (start: Place | undefined, end: Place | undefined, change: Edit) => {
+    if (!body || !start || !end) return;
+    const planned = plan(body, start, end, change);
+    if (!planned) return;
+    const made = apply(planned.commands);
+    if (made) caret.current = planned.caret(made);
+    else setRedraws((n) => n + 1);
+  };
+
+  const onBeforeInput = (event: InputEvent) => {
+    if (!editing) return;
+    if (event.isComposing || event.inputType === "insertCompositionText") return;
+    event.preventDefault();
+    if (event.inputType === "historyUndo") return props.undo();
+    if (event.inputType === "historyRedo") return props.redo();
+    const selection = getSelection();
+    const target = event.getTargetRanges()[0];
+    const range = target ?? (selection?.rangeCount ? selection.getRangeAt(0) : undefined);
+    if (!range) return;
+    const start = placeAt(range.startContainer, range.startOffset);
+    const end = placeAt(range.endContainer, range.endOffset);
+    const text = event.data ?? event.dataTransfer?.getData("text/plain") ?? "";
+    switch (event.inputType) {
+      case "insertText":
+      case "insertReplacementText":
+      case "insertFromPaste":
+      case "insertFromDrop":
+        return edit(start, end, { kind: "insert", text });
+      case "insertParagraph":
+        return edit(start, end, { kind: "split" });
+      case "insertLineBreak":
+        return notice("A line break needs a command the engine does not have yet. Enter starts a paragraph.");
+      default:
+        if (event.inputType.startsWith("delete")) {
+          return edit(start, end, { kind: event.inputType.includes("Forward") ? "forward" : "backward" });
+        }
+    }
+  };
+
+  // React's synthetic beforeinput lacks inputType, so listen natively.
+  useEffect(() => {
+    const host = drawing.current;
+    if (!host) return;
+    const listener = (event: Event) => onBeforeInput(event as InputEvent);
+    const started = () => {
+      const selection = getSelection();
+      if (!selection?.rangeCount) return;
+      const range = selection.getRangeAt(0);
+      const start = placeAt(range.startContainer, range.startOffset);
+      const end = placeAt(range.endContainer, range.endOffset);
+      composing.current = start && end ? { start, end } : null;
+    };
+    const ended = (event: CompositionEvent) => {
+      const at = composing.current;
+      composing.current = null;
+      // The browser changed the drawing as it composed: draw it again from
+      // the engine, then apply what was composed.
+      setRedraws((n) => n + 1);
+      if (at && event.data) edit(at.start, at.end, { kind: "insert", text: event.data });
+    };
+    host.addEventListener("beforeinput", listener);
+    host.addEventListener("compositionstart", started);
+    host.addEventListener("compositionend", ended);
+    return () => {
+      host.removeEventListener("beforeinput", listener);
+      host.removeEventListener("compositionstart", started);
+      host.removeEventListener("compositionend", ended);
+    };
+  });
+
+  /** The editable shape drawn at a point, looking under the selection's cover. */
+  const shapeUnder = (x: number, y: number): Shape | undefined => {
+    for (const element of document.elementsFromPoint(x, y)) {
+      if (element.closest(".deckify-selection") || !drawing.current?.contains(element)) continue;
+      const id = element.closest("[data-shape]")?.getAttribute("data-shape");
+      const found = id ? byId.get(id) : undefined;
+      if (found?.support === "editable") return found;
+    }
+    return undefined;
+  };
+
+  const shapeAt = (event: { target: EventTarget | null; clientX: number; clientY: number }): Shape | undefined => {
+    const element = event.target as Element | null;
+    // The selection covers its shape: a click on the cover is on whatever is drawn under it.
+    if (element?.closest?.(".deckify-selection")) return shapeUnder(event.clientX, event.clientY) ?? byId.get(selected ?? "");
+    const id = element?.closest?.("[data-shape]")?.getAttribute("data-shape");
+    const found = id ? byId.get(id) : undefined;
+    return found?.support === "editable" ? found : undefined;
+  };
+
+  const onPointerDown = (event: ReactPointerEvent) => {
+    const hit = shapeAt(event);
+    if (editing && hit?.id === editing) return;
+    setEditing(null);
+    setSelected(hit?.id ?? null);
+  };
+
+  const onDoubleClick = (event: ReactMouseEvent) => {
+    const hit = shapeAt(event);
+    if (viewOnly || !hit?.text) return;
+    if (hit.text.support !== "editable") return notice(hit.text.reason ?? "This text cannot be edited");
+    caret.current = null;
+    clicked.current = { x: event.clientX, y: event.clientY };
+    setSelected(hit.id);
+    setEditing(hit.id);
+  };
+
+  /** How many EMU of the shape's own space one stage pixel is, across and down. */
+  const scale = (target: Shape): [number, number] => {
+    const svgElement = drawing.current?.querySelector("svg");
+    const pixelsPerPoint = svgElement?.getScreenCTM()?.a ?? 1;
+    // A shape in a group is drawn scaled by the group. Its outline is drawn
+    // at its frame, so the outline's size in points over the frame's gives
+    // the group's scale.
+    const outline = element(target.id)?.querySelector(":scope > rect");
+    const frame = target.frame;
+    const drawn = (name: "width" | "height") => Number(outline?.getAttribute(name)) * EMU_PER_POINT;
+    const across = frame?.width ? drawn("width") / frame.width || 1 : 1;
+    const down = frame?.height ? drawn("height") / frame.height || 1 : 1;
+    return [EMU_PER_POINT / pixelsPerPoint / across, EMU_PER_POINT / pixelsPerPoint / down];
+  };
+
+  const startDrag = (event: ReactPointerEvent, kind: "move" | string) => {
+    if (!shape || viewOnly || editing) return;
+    event.stopPropagation();
+    // Another shape drawn under the cover is chosen, not dragged.
+    const under = kind === "move" ? shapeUnder(event.clientX, event.clientY) : undefined;
+    if (under && under.id !== shape.id) return setSelected(under.id);
+    (event.target as Element).setPointerCapture(event.pointerId);
+    setDrag(kind === "move" ? { kind: "move", x: event.clientX, y: event.clientY, dx: 0, dy: 0 } : { kind: "resize", handle: kind, x: event.clientX, y: event.clientY, dx: 0, dy: 0 });
+  };
+
+  const onDragMove = (event: ReactPointerEvent) => {
+    if (drag) setDrag({ ...drag, dx: event.clientX - drag.x, dy: event.clientY - drag.y });
+  };
+
+  const endDrag = () => {
+    const done = drag;
+    setDrag(null);
+    const frame = shape?.frame;
+    if (!done || !shape || !frame || (done.dx === 0 && done.dy === 0)) return;
+    const [sx, sy] = scale(shape);
+    const dx = Math.round(done.dx * sx);
+    const dy = Math.round(done.dy * sy);
+    if (done.kind === "move") {
+      apply([{ type: "move_shape", shape: shape.id, x: frame.x + dx, y: frame.y + dy }]);
+      return;
+    }
+    const h = done.handle;
+    const left = h.includes("w") ? dx : 0;
+    const top = h.includes("n") ? dy : 0;
+    const width = Math.max(0, frame.width + (h.includes("e") ? dx : 0) - left);
+    const height = Math.max(0, frame.height + (h.includes("s") ? dy : 0) - top);
+    const commands: Command[] = [{ type: "resize_shape", shape: shape.id, width, height }];
+    if (left || top) commands.unshift({ type: "move_shape", shape: shape.id, x: frame.x + left, y: frame.y + top });
+    apply(commands);
+  };
+
+  /** The box as the drag in progress would leave it. */
+  const shown = box && drag ? dragged(box, drag) : box;
+  const frame = shape?.frame;
+  const movable = !viewOnly && !editing && !!frame && !frame.move_locked;
+  const resizable = !viewOnly && !editing && !!frame && !frame.resize_locked;
+
+  return (
+    <div className="deckify-stage" ref={stage} onPointerDown={onPointerDown} onDoubleClick={onDoubleClick}>
+      <div className="deckify-drawing" ref={drawing} data-editing={editing ?? undefined} />
+      {shown && (
+        <div
+          className="deckify-selection"
+          data-editing={editing ? "" : undefined}
+          style={{ left: shown.left, top: shown.top, width: shown.width, height: shown.height }}
+          title={!editing && frame ? (frame.move_locked ?? undefined) : undefined}
+        >
+          {movable && (
+            <div
+              className="deckify-move"
+              onPointerDown={(event) => startDrag(event, "move")}
+              onPointerMove={onDragMove}
+              onPointerUp={endDrag}
+              onDoubleClick={onDoubleClick}
+            />
+          )}
+          {resizable &&
+            HANDLES.map((handle) => (
+              <div
+                key={handle}
+                className="deckify-handle"
+                data-handle={handle}
+                onPointerDown={(event) => startDrag(event, handle)}
+                onPointerMove={onDragMove}
+                onPointerUp={endDrag}
+              />
+            ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function dragged(box: Box, drag: Drag): Box {
+  if (drag.kind === "move") return { ...box, left: box.left + drag.dx, top: box.top + drag.dy };
+  const h = drag.handle;
+  const left = h.includes("w") ? drag.dx : 0;
+  const top = h.includes("n") ? drag.dy : 0;
+  return {
+    left: box.left + left,
+    top: box.top + top,
+    width: Math.max(0, box.width + (h.includes("e") ? drag.dx : 0) - left),
+    height: Math.max(0, box.height + (h.includes("s") ? drag.dy : 0) - top),
+  };
+}

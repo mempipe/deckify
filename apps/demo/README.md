@@ -1,0 +1,61 @@
+# The demo
+
+A browser editor for PPTX, built on the engine through its WebAssembly bindings. The editor itself is the package [`@mempipe/deckify-editor`](../../packages/editor/README.md), and this is a page that uses it. One person can edit a deck alone, or several can edit one together.
+
+It is a demo. It has no sign-in and no storage, and it was tried in headless Chrome only.
+
+| Path | What it is |
+| --- | --- |
+| `web/` | The page, the collaboration server, and two Node programs that check the editor |
+| `scripts/` | A check that drives the demo in headless Chrome |
+| `fixtures` | A link to the repository's `fixtures/` |
+
+## Running it
+
+`proto use` at the repository's root installs Node.js and pnpm. Then build the demo:
+
+```bash
+moon run demo:build
+```
+
+Then, from this directory:
+
+```bash
+node web/collab-server.ts                   # http://127.0.0.1:8767/
+node web/collab-server.ts --host 0.0.0.0    # reachable from other devices
+```
+
+Open `http://127.0.0.1:8767/`. The page opens a sample alone.
+
+- The panel lists the fixture decks. `?fixture=real-world/python-pptx.pptx` opens one by its path.
+- Open a PPTX takes a deck from your computer.
+- Share puts the open deck in a room on the server, and gives a link. Anyone with the link can edit; the same link without its `key` opens the deck view-only.
+
+Anyone who can reach the port can read and edit every room on it, and make rooms.
+
+## Editing
+
+The editor edits only what the engine supports today.
+
+- **Text.** Double-click a shape's text to edit it where it is drawn. Typing, Backspace, Delete, Enter and paste become engine commands; pasted lines become paragraphs. A line break within a paragraph needs a command the engine lacks, and the editor says so.
+- **Shapes.** Click a shape to select it. Drag it to move it, or drag a handle to resize it. A shape whose frame the engine refuses to set, such as a table's size, shows no handle for it.
+- **Slides.** Add a slide from a layout, delete one, or drag a slide in the list to reorder the deck.
+- **Undo and redo** take back and restore your own changes, and nobody else's.
+- **Download** writes the edited PPTX.
+
+What the engine refuses is said in a toast, in its words.
+
+## Checking it
+
+From the repository's root, `moon check --all` runs the two checks that need no browser:
+
+- `demo:fixtures`, `node web/node-demo.ts`: every fixture deck opens through the WebAssembly module in Node, every slide draws, and an unedited export is the deck's own bytes.
+- `demo:collab`, `node web/collab-check.ts`: the server on a spare port, and sessions that edit together through it. Their edits reach each other and leave the same deck, undo takes back only one's own change, and the server drops what a viewer sends.
+
+The third needs Google Chrome, so it is run by hand:
+
+```bash
+moon run demo:browser
+```
+
+It drives the built demo in headless Chrome: typing, Enter and Backspace in a shape, dragging a shape and undoing it, a table's missing resize handle, adding and deleting a slide, a refused edit's toast, and two tabs sharing a room, with a viewer.

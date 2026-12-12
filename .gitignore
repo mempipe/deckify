@@ -2,3 +2,8 @@
 target
 .DS_Store
 __pycache__
+node_modules
+packages/editor/dist
+packages/editor/src/pkg
+packages/editor/LICENSE.md
+apps/demo/web/dist

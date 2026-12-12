@@ -1,0 +1,72 @@
+# @mempipe/deckify-editor
+
+The browser editor for PPTX, as a package. It wraps the deck engine's WebAssembly module, shows a deck's slides as the engine draws them, and lets people edit them, alone or together.
+
+It is built here, not published. The [demo's README](../../apps/demo/README.md) says what the editor does.
+
+## The React component
+
+`DeckEditor` is the editor with its interface: a toolbar, the slide list, the slide being edited, a toast for what the engine refuses, and a status bar.
+
+```tsx
+import { loadDeckEngine } from "@mempipe/deckify-editor/engine";
+import { DeckEditor } from "@mempipe/deckify-editor/react";
+import { alone } from "@mempipe/deckify-editor/session";
+import "@mempipe/deckify-editor/styles.css";
+
+const engine = await loadDeckEngine();
+const session = alone(engine, bytes);
+
+<DeckEditor session={session} fileName="deck.pptx" />;
+```
+
+- The host makes the session with `alone` or `connect`, and frees its replica (`session.replica.free()`) when done.
+- `styles.css` is the one stylesheet to load.
+- The component fills its parent, so the parent needs a height.
+
+| Prop | What it does |
+| --- | --- |
+| `session` | The deck, from `alone` or `connect` |
+| `mode` | `"edit"`, the default, or `"view"`, in which nothing changes the deck |
+| `fileName` | The name the downloaded PPTX takes |
+| `presence` | Who else is in a shared deck, from `connect`'s `presence` |
+| `onNotice` | Called with everything the editor says in a toast, such as why the engine refused an edit |
+
+A session the server made read-only has `canEdit` false, and stays view-only whatever `mode` says.
+
+### Styling
+
+The controls are [Base UI](https://base-ui.com)'s, which have no look of their own. `styles.css` gives them a layout and a plain look, which a host changes from outside:
+
+- **Custom properties.** Colours, fonts, the radius and the shadows are `--deckify-*` properties, listed at the top of `styles.css`. Set them on `:root`, because popups are drawn outside the editor's element.
+- **Class names.** Each part has a class, such as `deckify-toolbar`, `deckify-slides`, `deckify-stage`, `deckify-selection` and `deckify-toast`.
+- **Names.** Each toolbar control carries a `data-deckify` name, such as `add-slide`, `undo` or `download`.
+
+## Modules
+
+Without the component, a host builds its own interface on the modules:
+
+| Module | What it holds |
+| --- | --- |
+| `engine` | `loadDeckEngine`, a typed wrapper over the WebAssembly module |
+| `session` | `alone` and `connect`, and `DeckSession`, which applies commands, undoes and redoes, and reads the deck and its drawings |
+| `text` | How a caret in the drawing maps to a paragraph and an offset, and how an edit at a selection becomes engine commands |
+| `types`, `wire.generated` | The engine's commands and inspection. `wire.generated` is generated from `deckify schema` |
+| `collab-deps` | Yjs and the Hocuspocus provider, for a host that does not list them |
+| `react` | `DeckEditor` |
+
+## What a host provides
+
+- **The WebAssembly module.** `loadDeckEngine()` fetches `deckify_engine_wasm_bg.wasm` beside the package's modules. A bundler may move it; pass its URL then. In Node, pass its bytes.
+- **Yjs and y-protocols,** as peer dependencies, so the host, the editor and the provider share one copy.
+- **A collaboration server,** for `connect`. The demo's `web/collab-server.ts` is one.
+
+## Building and checking
+
+From the repository's root:
+
+```bash
+moon run editor:build editor:test editor:types
+```
+
+`build` compiles the WebAssembly module, generates its glue with `wasm-bindgen-cli` at the version in `Cargo.lock`, and compiles the modules, which checks their types. `test` runs the session and text tests against the real module in Node. `types` fails when `src/wire.generated.ts` is not what `deckify schema` generates; `node src/generate-types.mjs` regenerates it.
