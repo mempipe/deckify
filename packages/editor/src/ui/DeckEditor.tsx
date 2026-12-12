@@ -309,7 +309,7 @@ function shapes(slide: Slide): Map<NodeId, Shape> {
   const walk = (list: Shape[]) => {
     for (const shape of list) {
       all.set(shape.id, shape);
-      walk(shape.children);
+      walk(shape.children ?? []);
     }
   };
   walk(slide.shapes);
@@ -337,6 +337,8 @@ function Stage(props: {
   const [drag, setDrag] = useState<Drag | null>(null);
   /** Where the caret goes once the slide is drawn again. */
   const caret = useRef<Place | null>(null);
+  /** Where a double-click asked for the caret, found once editing has removed the selection's cover. */
+  const clicked = useRef<{ x: number; y: number } | null>(null);
   /** Where a composition started, which the composed text replaces. */
   const composing = useRef<{ start: Place; end: Place } | null>(null);
   /** Bumped to draw the slide again when the browser changed the drawing itself, as a composition does. */
@@ -371,6 +373,12 @@ function Stage(props: {
     host.contentEditable = "true";
     host.spellcheck = false;
     host.focus({ preventScroll: true });
+    if (clicked.current) {
+      const { x, y } = clicked.current;
+      clicked.current = null;
+      const position = document.caretPositionFromPoint?.(x, y);
+      caret.current = position ? (placeAt(position.offsetNode, position.offset) ?? null) : null;
+    }
     const place = caret.current;
     const at = place ? domAt(host, place) : undefined;
     if (at) getSelection()?.collapse(at.node, at.offset);
@@ -450,25 +458,39 @@ function Stage(props: {
     };
   });
 
-  const shapeAt = (target: EventTarget | null): Shape | undefined => {
-    const id = (target as Element | null)?.closest?.("[data-shape]")?.getAttribute("data-shape");
+  /** The editable shape drawn at a point, looking under the selection's cover. */
+  const shapeUnder = (x: number, y: number): Shape | undefined => {
+    for (const element of document.elementsFromPoint(x, y)) {
+      if (element.closest(".deckify-selection") || !drawing.current?.contains(element)) continue;
+      const id = element.closest("[data-shape]")?.getAttribute("data-shape");
+      const found = id ? byId.get(id) : undefined;
+      if (found?.support === "editable") return found;
+    }
+    return undefined;
+  };
+
+  const shapeAt = (event: { target: EventTarget | null; clientX: number; clientY: number }): Shape | undefined => {
+    const element = event.target as Element | null;
+    // The selection covers its shape: a click on the cover is on whatever is drawn under it.
+    if (element?.closest?.(".deckify-selection")) return shapeUnder(event.clientX, event.clientY) ?? byId.get(selected ?? "");
+    const id = element?.closest?.("[data-shape]")?.getAttribute("data-shape");
     const found = id ? byId.get(id) : undefined;
     return found?.support === "editable" ? found : undefined;
   };
 
   const onPointerDown = (event: ReactPointerEvent) => {
-    const hit = shapeAt(event.target);
+    const hit = shapeAt(event);
     if (editing && hit?.id === editing) return;
     setEditing(null);
     setSelected(hit?.id ?? null);
   };
 
   const onDoubleClick = (event: ReactMouseEvent) => {
-    const hit = shapeAt(event.target);
+    const hit = shapeAt(event);
     if (viewOnly || !hit?.text) return;
     if (hit.text.support !== "editable") return notice(hit.text.reason ?? "This text cannot be edited");
-    const position = document.caretPositionFromPoint?.(event.clientX, event.clientY);
-    caret.current = position ? (placeAt(position.offsetNode, position.offset) ?? null) : null;
+    caret.current = null;
+    clicked.current = { x: event.clientX, y: event.clientY };
     setSelected(hit.id);
     setEditing(hit.id);
   };
@@ -491,6 +513,9 @@ function Stage(props: {
   const startDrag = (event: ReactPointerEvent, kind: "move" | string) => {
     if (!shape || viewOnly || editing) return;
     event.stopPropagation();
+    // Another shape drawn under the cover is chosen, not dragged.
+    const under = kind === "move" ? shapeUnder(event.clientX, event.clientY) : undefined;
+    if (under && under.id !== shape.id) return setSelected(under.id);
     (event.target as Element).setPointerCapture(event.pointerId);
     setDrag(kind === "move" ? { kind: "move", x: event.clientX, y: event.clientY, dx: 0, dy: 0 } : { kind: "resize", handle: kind, x: event.clientX, y: event.clientY, dx: 0, dy: 0 });
   };
