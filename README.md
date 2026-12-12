@@ -6,11 +6,14 @@ It follows the approach of [docxify](https://github.com/mempipe/docxify), Mempip
 
 ## Status
 
-The first pipeline, [00001](docs/pipelines/00001-deck-engine/intent.md), is being built. Its [spec](docs/pipelines/00001-deck-engine/spec.md) records the decisions, and its [plan](docs/pipelines/00001-deck-engine/plan.md) says what is verified.
+Work is organised into [pipelines](docs/pipelines/README.md). Each one's spec records its decisions, and its plan says what is verified.
 
-- `crates/deckify-engine` opens a PPTX, reads the deck, prepares commands and exports.
+- `crates/deckify-engine` opens a PPTX, reads the deck, draws its slides, prepares commands and exports.
 - `crates/deckify-engine-yrs` is the replica: the shared editing state in Yrs, with sync and undo.
+- `crates/deckify-engine-wasm` exposes the replica to JavaScript, as WebAssembly.
 - `crates/deckify-cli` is the command line.
+- `packages/editor` is the browser editor, as the package `@mempipe/deckify-editor`.
+- `apps/demo` is a page that uses the editor, with a collaboration server.
 
 Nothing is published to a registry.
 
@@ -38,6 +41,21 @@ cargo run -p deckify-cli -- notices
 
 A batch applies whole or is refused. A refusal says which command was refused and why, and writes nothing. `schema` prints the JSON Schema of the commands, the inspection and the results. `notices` prints the notices of the third-party work the binary carries.
 
+## The editor
+
+`packages/editor` is the browser editor, `@mempipe/deckify-editor`. It shows a deck's slides as the engine draws them, and lets people edit them, alone or together, using what the engine supports. The [package's README](packages/editor/README.md) lists its modules and what a host provides.
+
+## The demo
+
+`apps/demo` is a page that uses the editor package, with a collaboration server. Build it, then start its server:
+
+```bash
+moon run demo:build
+cd apps/demo && node web/collab-server.ts
+```
+
+Open `http://127.0.0.1:8767/`. The [demo's README](apps/demo/README.md) says what the editor does and how to check it.
+
 ## Developing
 
 [proto](https://moonrepo.dev/proto) installs the tools, and [moon](https://moonrepo.dev/moon) runs the checks:
@@ -48,7 +66,7 @@ cargo install --locked cargo-deny@0.22.3
 moon check --all
 ```
 
-That runs the formatting check, the lint and the tests in every crate, and checks every dependency's license against `deny.toml`.
+That runs the formatting check, the lint and the tests in every crate, checks that each builds for WebAssembly, and checks every dependency's license against `deny.toml`. It also builds the editor package and the demo, and runs their checks that need no browser. The check that drives the demo in headless Chrome needs Google Chrome, and is run by hand with `moon run demo:browser`.
 
 One check needs macOS with PowerPoint installed, and is run by hand. It opens edited copies of every fixture in PowerPoint and compares what PowerPoint reads with what the engine reads:
 
