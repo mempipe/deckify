@@ -147,7 +147,7 @@ export interface Deck {
   /**
    * Deleted slides that are still shown because a shown slide links to them.
    */
-  held: Held[];
+  held?: Held[];
   layouts: Layout[];
   masters: Master[];
   /**
@@ -190,7 +190,7 @@ export interface Shape {
   /**
    * A group's shapes.
    */
-  children: Shape[];
+  children?: Shape[];
   /**
    * The element's name, for markup the engine does not model.
    */
@@ -240,7 +240,7 @@ export interface Frame {
    * The frame comes from the layout or the master, and the slide states
    * none of its own.
    */
-  inherited: boolean;
+  inherited?: boolean;
   /**
    * Why `move_shape` is refused on this shape, when the shape is editable
    * and it would be.
@@ -307,7 +307,7 @@ export interface Inline {
    * A run's text, a field's shown text, or the element name of unknown
    * markup.
    */
-  text: string;
+  text?: string;
 }
 export interface Master {
   id: NodeId;

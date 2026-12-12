@@ -356,3 +356,23 @@ fn notices_prints_the_third_party_notices_the_binary_carries() {
     let notices = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/NOTICES.md")).unwrap();
     assert_eq!(out.stdout, notices);
 }
+
+#[test]
+fn the_schema_does_not_require_a_field_the_inspection_leaves_out() {
+    let out = deckify(&["schema"], None);
+    assert!(out.status.success());
+    let schema = json_of(&out.stdout);
+    // Each is left out when it is empty or false.
+    for (definition, field) in [
+        ("Deck", "held"),
+        ("Frame", "inherited"),
+        ("Shape", "children"),
+        ("Inline", "text"),
+    ] {
+        let required = &schema["$defs"][definition]["required"];
+        assert!(
+            !required.as_array().unwrap().iter().any(|f| f == field),
+            "{definition}.{field} is required: {required}"
+        );
+    }
+}
