@@ -243,10 +243,10 @@ def differences(deck, seen):
             if frame and shape["kind"] != "opaque":
                 read_back = [round(float(value.replace(",", ".")) * 12700) for value in row[2:6]]
                 ours = [frame["x"], frame["y"], frame["width"], frame["height"]]
-                if shape["kind"] == "table":
-                    # PowerPoint sizes a table from its grid, whatever size
-                    # the file states, so only the offset can agree.
-                    read_back, ours = read_back[:2], ours[:2]
+                if shape["kind"] == "table" and read_back[3] > ours[3]:
+                    # A table's rows grow to fit their text, which the engine
+                    # does not measure, so PowerPoint may show it taller.
+                    read_back[3] = ours[3]
                 if any(abs(a - b) > TOLERANCE for a, b in zip(read_back, ours)):
                     out.append(f"{shape['id']}: frame {read_back} in PowerPoint, {ours} in the engine")
             body = shape.get("text")

@@ -9,6 +9,7 @@ use crate::import::{
     Base, Body, LAYOUT_ONLY, LeafKind, SourceLayout, SourcePlaceholder, SourceShape, XfrmSite,
 };
 use crate::state::{self, Basis, Item, Position, State};
+use crate::table::SourceTable;
 
 /// PowerPoint puts a new slide in the section of the slide before it, and
 /// takes a deleted one out. A slide moved across a section boundary changes
@@ -186,6 +187,21 @@ pub(crate) fn placeholder_sources<'a>(
     [on_layout, on_master]
 }
 
+/// A table's frame as near as the engine can tell to the size PowerPoint
+/// shows: as wide as its columns, and as tall as its rows once they grow to
+/// fit their text. PowerPoint ignores the frame's size. The engine does not
+/// measure text, so it takes the larger of the rows' stated heights and the
+/// frame's height, which PowerPoint writes after laying the rows out. A
+/// frame PowerPoint did not lay out can be taller than the table it shows.
+fn table_size(frame: Frame, grid: &SourceTable) -> Frame {
+    let rows: i64 = grid.rows.iter().map(|row| row.height).sum();
+    Frame {
+        width: grid.columns.iter().sum(),
+        height: frame.height.max(rows),
+        ..frame
+    }
+}
+
 /// The frame facts for a shape over what the source gives it. `locked` says
 /// why no command moves the shape, and why none resizes it.
 fn frame(
@@ -261,7 +277,11 @@ fn shapes(
                     )
                 } else {
                     frame(&State::default(), &id, shape.xfrm.own, None, [None; 2])
-                },
+                }
+                .map(|frame| match &shape.grid {
+                    Some(grid) => table_size(frame, grid),
+                    None => frame,
+                }),
                 text: shape.body.as_ref().map(|body| {
                     let items = match (&body.lock, state.text.get(id.as_str())) {
                         (None, Some(items)) => items.as_slice(),
