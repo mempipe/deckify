@@ -23,6 +23,7 @@ cargo run -p deckify-cli -- inspect deck.pptx
 cargo run -p deckify-cli -- apply deck.pptx commands.json --out edited.pptx
 cargo run -p deckify-cli -- validate edited.pptx
 cargo run -p deckify-cli -- schema
+cargo run -p deckify-cli -- notices
 ```
 
 `inspect` names every node and says whether it can be edited. `commands.json` is an array of commands that name nodes by those IDs:
@@ -35,7 +36,7 @@ cargo run -p deckify-cli -- schema
 ]
 ```
 
-A batch applies whole or is refused. A refusal says which command was refused and why, and writes nothing. `schema` prints the JSON Schema of the commands, the inspection and the results.
+A batch applies whole or is refused. A refusal says which command was refused and why, and writes nothing. `schema` prints the JSON Schema of the commands, the inspection and the results. `notices` prints the notices of the third-party work the binary carries.
 
 ## Developing
 
