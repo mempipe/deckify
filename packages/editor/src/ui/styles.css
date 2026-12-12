@@ -187,7 +187,7 @@
 }
 
 /* The engine draws its own dashed outlines; the selection replaces them. */
-.deckify-drawing rect[stroke-dasharray] {
+.deckify-drawing rect[stroke="#4a7fc1"][stroke-dasharray="3 2"] {
   visibility: hidden;
 }
 
