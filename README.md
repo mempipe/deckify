@@ -4,6 +4,10 @@ deckify is a PPTX engine. It opens a deck into a document model that people and 
 
 It follows the approach of [docxify](https://github.com/mempipe/docxify), Mempipe's DOCX engine.
 
+## File format
+
+[ECMA-376](https://ecma-international.org/publications-and-standards/standards/ecma-376/) is the primary specification for how deckify reads and writes Office Open XML presentations (PresentationML). The engine supports a subset of the format. The [format decision](docs/pipelines/00011-browser-editor/spec.md#d8--ecma-376-is-the-primary-specification) explains how we handle differences between the standard and applications.
+
 ## Status
 
 Work is organised into [pipelines](docs/pipelines/README.md). Each one's spec records its decisions, and its plan says what is verified.
@@ -68,7 +72,7 @@ moon check --all
 
 That runs the formatting check, the lint and the tests in every crate, checks that each builds for WebAssembly, and checks every dependency's license against `deny.toml`. It also builds the editor package and the demo, and runs their checks that need no browser. The check that drives the demo in headless Chrome needs Google Chrome, and is run by hand with `moon run demo:browser`.
 
-One check needs macOS with PowerPoint installed, and is run by hand. It opens edited copies of every fixture in PowerPoint and compares what PowerPoint reads with what the engine reads:
+The optional interoperability check opens edited copies of the fixtures in Microsoft PowerPoint for Mac and compares the results with the engine. It measures compatibility with the installed version. It cannot establish ECMA-376 conformance. Run it only with a licensed installation whose [terms](https://www.microsoft.com/en-us/useterms) permit this use. Save your work and close the application first because the script can restart it.
 
 ```bash
 cargo build --release -p deckify-cli
