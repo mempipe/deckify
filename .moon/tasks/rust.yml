@@ -34,9 +34,7 @@ tasks:
       - '@group(sources)'
 
   wasm:
-    # Every crate builds for the browser, because the WebAssembly bindings
-    # depend on the others. A check is enough: no crate has code for one
-    # target only.
+    # Check browser portability across the workspace, including the CLI.
     command: 'cargo check --target wasm32-unknown-unknown'
     inputs:
       - '@group(sources)'

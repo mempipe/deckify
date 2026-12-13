@@ -18,7 +18,8 @@ const root = join(here, "../..");
 const run = (cmd, args, cwd) => execFileSync(cmd, args, { cwd, stdio: "inherit" });
 
 run("cargo", ["build", "-p", "deckify-engine-wasm", "--target", "wasm32-unknown-unknown", "--profile", "wasm"], root);
-const wasm = join(root, "target/wasm32-unknown-unknown/wasm/deckify_engine_wasm.wasm");
+const metadata = execFileSync("cargo", ["metadata", "--format-version", "1", "--no-deps"], { cwd: root, encoding: "utf8" });
+const wasm = join(JSON.parse(metadata).target_directory, "wasm32-unknown-unknown/wasm/deckify_engine_wasm.wasm");
 run("wasm-bindgen", ["--target", "web", "--out-dir", join(here, "src/pkg"), wasm], root);
 
 // A module removed from src/ must not stay importable from an earlier build.
