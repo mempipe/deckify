@@ -3,7 +3,9 @@ $schema: 'https://moonrepo.dev/schemas/workspace.json'
 
 # A project's ID is its directory name.
 projects:
+  - 'apps/*'
   - 'crates/*'
+  - 'packages/*'
 
 vcs:
   defaultBranch: 'main'

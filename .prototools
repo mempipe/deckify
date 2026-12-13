@@ -2,3 +2,6 @@
 # Run `proto use` to install them. The Rust version is in rust-toolchain.toml.
 
 moon = "2.6.5"
+node = "26.13.1"
+npm = "11.20.0"
+pnpm = "11.17.0"

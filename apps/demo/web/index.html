@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>deckify demo</title>
+    <link rel="stylesheet" href="./dist/browser-demo.css" />
+    <link rel="stylesheet" href="./demo.css" />
+  </head>
+  <body>
+    <div id="app"></div>
+    <pre id="status"></pre>
+    <script>
+      // A phone has no console, so a failure is shown on the page.
+      const showError = (message) => (document.getElementById("status").textContent = `Error: ${message}`);
+      addEventListener("error", (event) => showError(event.message));
+      addEventListener("unhandledrejection", (event) => showError(event.reason?.message ?? event.reason));
+    </script>
+    <script type="module" src="./dist/browser-demo.js"></script>
+  </body>
+</html>

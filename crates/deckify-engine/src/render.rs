@@ -1418,9 +1418,12 @@ fn paragraphs(styles: &Styles, body: &TextBody, html: &mut String) {
             Some(Spacing::Points(points)) => declare("line-height", format!("{}px", css(points))),
             None => {}
         }
+        // An editor finds a place in the text by the paragraph's ID and
+        // where each inline starts in its text.
         write!(
             html,
-            r#"<p style="{}">"#,
+            r#"<p data-paragraph="{}" style="{}">"#,
+            escape_attr(paragraph.id.as_str()),
             escape_attr(css_text.trim_end_matches(';'))
         )
         .expect("a string");
@@ -1458,15 +1461,23 @@ fn paragraphs(styles: &Styles, body: &TextBody, html: &mut String) {
             match inline.kind {
                 InlineKind::Run | InlineKind::Field => {
                     let run = styles.run(inline.basis, &style);
+                    // A field is one character of the text, whatever it shows.
+                    let field = match inline.kind {
+                        InlineKind::Field => " data-field=\"\"",
+                        _ => "",
+                    };
                     write!(
                         html,
-                        r#"<span style="{}">{}</span>"#,
+                        r#"<span data-start="{}"{field} style="{}">{}</span>"#,
+                        inline.start,
                         escape_attr(&styles.css(&run)),
                         escape_text(&inline.text),
                     )
                     .expect("a string");
                 }
-                InlineKind::Break => html.push_str("<br/>"),
+                InlineKind::Break => {
+                    write!(html, r#"<br data-start="{}"/>"#, inline.start).expect("a string");
+                }
                 InlineKind::Opaque => {}
             }
         }

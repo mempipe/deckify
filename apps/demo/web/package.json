@@ -1,0 +1,21 @@
+{
+  "name": "deckify-demo",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "@hocuspocus/server": "4.8.0",
+    "@mempipe/deckify-editor": "workspace:*",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "y-protocols": "1.0.7",
+    "yjs": "13.6.33"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "esbuild": "0.28.2"
+  }
+}

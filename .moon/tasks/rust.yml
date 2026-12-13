@@ -32,3 +32,10 @@ tasks:
     command: 'cargo test --release'
     inputs:
       - '@group(sources)'
+
+  wasm:
+    # Check browser portability across the workspace, including the CLI.
+    command: 'cargo check --target wasm32-unknown-unknown'
+    inputs:
+      - '@group(sources)'
+

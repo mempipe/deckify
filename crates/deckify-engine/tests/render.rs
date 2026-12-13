@@ -1515,3 +1515,49 @@ fn cell_text_takes_the_masters_other_style_under_the_tables_font_and_colour() {
     assert_eq!(text["color"], "#000000");
     assert_eq!(text["font-family"], r#""Carlito",sans-serif"#);
 }
+
+#[test]
+fn drawn_text_names_each_paragraph_and_where_each_inline_starts() {
+    let session = Session::fixture("basic.pptx");
+    let pages = drawn(&session);
+    let page = Document::parse(&pages[1]).unwrap();
+    let body = shape(&page, "slide:257/shape:2");
+    let paragraphs: Vec<_> = body
+        .descendants()
+        .filter_map(|n| n.attribute("data-paragraph"))
+        .collect();
+    assert_eq!(
+        paragraphs,
+        [
+            "slide:257/shape:2/p:0",
+            "slide:257/shape:2/p:1",
+            "slide:257/shape:2/p:2"
+        ]
+    );
+    let first = body
+        .descendants()
+        .find(|n| n.attribute("data-paragraph") == Some("slide:257/shape:2/p:0"))
+        .unwrap();
+    // Two runs, a line break and a field. The field counts as one character,
+    // whatever it shows.
+    let inlines: Vec<_> = first
+        .descendants()
+        .filter_map(|n| {
+            let start = n.attribute("data-start")?;
+            Some((
+                n.tag_name().name(),
+                start,
+                n.attribute("data-field").is_some(),
+            ))
+        })
+        .collect();
+    assert_eq!(
+        inlines,
+        [
+            ("span", "0", false),
+            ("span", "4", false),
+            ("br", "10", false),
+            ("span", "11", true)
+        ]
+    );
+}

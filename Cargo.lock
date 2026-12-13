@@ -147,6 +147,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "deckify-engine-wasm"
+version = "0.0.0"
+dependencies = [
+ "deckify-engine",
+ "deckify-engine-yrs",
+ "serde_json",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "deckify-engine-yrs"
 version = "0.0.0"
 dependencies = [

@@ -72,7 +72,7 @@ pub struct Deck {
     pub layouts: Vec<Layout>,
     pub themes: Vec<Theme>,
     /// Deleted slides that are still shown because a shown slide links to them.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub held: Vec<Held>,
     /// Why slides cannot be reordered in this deck, if they cannot. Slides
     /// can still be added and deleted.
@@ -216,7 +216,7 @@ pub struct Shape {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub child_space: Option<Rect>,
     /// A group's shapes.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub children: Vec<Shape>,
 }
 
@@ -242,7 +242,7 @@ pub struct Frame {
     pub height: i64,
     /// The frame comes from the layout or the master, and the slide states
     /// none of its own.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub inherited: bool,
     /// Why `move_shape` is refused on this shape, when the shape is editable
     /// and it would be.
@@ -297,7 +297,7 @@ pub struct Inline {
     pub start: usize,
     /// A run's text, a field's shown text, or the element name of unknown
     /// markup.
-    #[serde(skip_serializing_if = "String::is_empty")]
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub text: String,
     /// Whose properties the inline takes.
     #[serde(skip)]

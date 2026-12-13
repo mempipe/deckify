@@ -1,6 +1,5 @@
-//! The notices `deckify notices` prints: each third-party file the engine
-//! embeds, and each crate linked into the binary, with the license text its
-//! license asks to go with every copy.
+//! Shared notices for the CLI and WebAssembly module, covering the engine's
+//! embedded files and the crates linked into either binary.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -69,11 +68,16 @@ fn linked() -> Vec<Value> {
         targets.iter().any(|t| t["kind"][0] == "proc-macro")
     };
 
-    let cli = workspace
-        .iter()
-        .find(|id| package(id.as_str().unwrap())["name"] == "deckify-cli")
-        .unwrap();
-    let mut seen = vec![cli.as_str().unwrap()];
+    let mut seen: Vec<_> = ["deckify-cli", "deckify-engine-wasm"]
+        .into_iter()
+        .map(|name| {
+            workspace
+                .iter()
+                .map(|id| id.as_str().unwrap())
+                .find(|id| package(id)["name"] == name)
+                .expect("notice root must be a workspace member")
+        })
+        .collect();
     let mut queue = seen.clone();
     while let Some(id) = queue.pop() {
         let node = nodes.iter().find(|n| n["id"] == id).unwrap();
