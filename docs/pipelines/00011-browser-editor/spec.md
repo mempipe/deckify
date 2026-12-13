@@ -8,12 +8,12 @@ These are not the builder's to change.
 - 2026-12-12, approval: the operator approved the intent.
 - 2026-12-12, React: the intent asked, "Should the editor be a React component, as `@mempipe/docxify-editor` is, or framework-free modules that a host wraps?" The operator chose a React component, as docxify's is.
 - 2026-12-12, publishing: the intent asked, "Should the package be published to npm in this pipeline, or only built?" The operator chose to build it only. Publishing is a later release step.
+- 2026-12-13, decisions: the operator approved D1 to D7 and D9. D8 records the operator's format decision.
+- 2026-12-13, done: the operator confirmed the outcome.
 
 ## The engine
 
 ### D1 — The bindings return a refusal as a result, in the engine's words
-
-Proposed: awaiting operator approval.
 
 `crates/deckify-engine-wasm` follows `docx-engine-wasm`: a `DeckReplica` class over the replica, with structured results as JSON strings. `apply` returns `{"made"}`, or `{"refused", "message"}` when the engine refuses the batch. A refusal is an answer the editor shows in a toast, not a failure, so it does not throw. The message is the refusal's own text, as the command line prints it. Every other error throws.
 
@@ -21,21 +21,15 @@ The `wasm` task checks every crate for `wasm32-unknown-unknown`, including the C
 
 ### D2 — The drawing marks each paragraph and where each inline starts
 
-Proposed: awaiting operator approval.
-
 The editor edits text where the engine draws it, so it has to turn a caret in the drawing into a paragraph and an offset, and back. Each drawn paragraph carries `data-paragraph`, its ID. Each run, field and line break carries `data-start`, where it starts in the paragraph's text. A field also carries `data-field`, since it is one character of the text whatever it shows. Nothing draws differently: the 112 fixture slides drew the same before and after once these attributes were removed.
 
 ### D3 — The schema does not require a field the deck leaves out
-
-Proposed: awaiting operator approval.
 
 `deckify schema` required four fields the inspection leaves out when they are empty or false: a deck's `held`, a frame's `inherited`, a shape's `children` and an inline's `text`. The editor's types come from the schema, so it read a missing `children` as present, and crashed. The fields are now marked `default`, which tells the schema they may be absent. Nothing serializes differently.
 
 ## The editor
 
 ### D4 — Text is edited where it is drawn, and each keystroke becomes engine commands
-
-Proposed: awaiting operator approval.
 
 Double-clicking a shape's text makes the drawn text editable. The editor cancels each `beforeinput`, turns it into commands for the selection, and applies them. The engine then draws the slide again, and the editor puts the caret back from where the commands left it. A composition, as with an input method, is let through, then drawn again from the engine and applied as one insertion.
 
@@ -49,21 +43,15 @@ Double-clicking a shape's text makes the drawn text editable. The editor cancels
 
 ### D5 — Handles take a shape's size from its drawn outline
 
-Proposed: awaiting operator approval.
-
 The engine outlines each frame it draws. The selection's box is that outline as the page shows it. A drag is in screen pixels: the slide's scale turns it into points, and the outline's size over the frame's turns it into EMU in the shape's own space, which is a group's child space for a shape in a group. A shape whose frame the engine refuses to set shows no handle for it.
 
 A turned shape's box is drawn upright, around its turned outline, and a resize changes its unturned width and height. No fixture's turned shape needs more.
 
 ### D6 — The slide list shows pictures of the slides
 
-Proposed: awaiting operator approval.
-
 Each slide's drawing numbers its own clip paths, fills and masks from 1. Two drawings inline on one page would share those IDs, and one slide would take the other's fills. So only the slide being edited is inline; the list shows each slide as an image of its drawing. The engine's frame outlines are left out of the pictures, and hidden on the stage.
 
 ### D7 — Editing together works as in docxify's demo
-
-Proposed: awaiting operator approval.
 
 - Each person's replica is kept in step through a Y.Doc, which a Hocuspocus provider keeps in step with the server. What a change here wrote goes into the Y.Doc; an update from elsewhere goes into the replica, once per frame.
 - The server seeds a room from its deck with client 1, which no browser takes. A room's name starts with the engine's shared-state format, so a server never mixes formats.
@@ -89,8 +77,6 @@ Existing decisions on [table borders](../00007-tables/spec.md), [embedded object
 What would overturn this: an operator decision to adopt a different primary specification.
 
 ### D9 — The browser carries its license notices
-
-Proposed: awaiting operator approval.
 
 The operator requires notices to accompany distributed material. The CLI and WebAssembly module share [one generated file](../../../crates/deckify-cli/NOTICES.md). The generator follows both dependency trees using [00010 D2](../00010-third-party-notices/spec.md). Either binary can include notices for crates used only by the other. The module exposes the file through `engine.notices()` so a host can display it even if it moves the binary.
 
