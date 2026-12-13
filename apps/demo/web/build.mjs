@@ -6,11 +6,12 @@
 // bundled with the editor, and the WebAssembly module beside it, where the
 // engine looks for it.
 
-import { copyFileSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { copyFileSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 import { build } from "esbuild";
+import { loadDeckEngine } from "@mempipe/deckify-editor/engine";
 
 const web = dirname(fileURLToPath(import.meta.url));
 const dist = join(web, "dist");
@@ -22,7 +23,8 @@ const samples = ["generated", "real-world"].flatMap((dir) =>
 );
 
 rmSync(dist, { recursive: true, force: true });
-await build({
+const { metafile } = await build({
+  metafile: true,
   entryPoints: [{ in: join(web, "browser-demo.tsx"), out: "browser-demo" }],
   absWorkingDir: web,
   outdir: dist,
@@ -34,10 +36,35 @@ await build({
   minify: true,
   logLevel: "warning",
 });
-copyFileSync(
-  fileURLToPath(import.meta.resolve("@mempipe/deckify-editor/deckify_engine_wasm_bg.wasm")),
-  join(dist, "deckify_engine_wasm_bg.wasm"),
+const wasm = join(dist, "deckify_engine_wasm_bg.wasm");
+copyFileSync(fileURLToPath(import.meta.resolve("@mempipe/deckify-editor/deckify_engine_wasm_bg.wasm")), wasm);
+
+const engine = await loadDeckEngine(readFileSync(wasm));
+const notices = [engine.notices()];
+// esbuild's legal comments alone omit licenses kept in package files.
+const packages = new Set();
+for (const output of Object.values(metafile.outputs)) {
+  for (const input of Object.keys(output.inputs)) {
+    const dir = input.match(/^.*node_modules\/(?:@[^/]+\/)?[^/]+/)?.[0];
+    if (dir) packages.add(join(web, dir));
+  }
+}
+for (const dir of [...packages].sort()) {
+  const { name, version } = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+  const files = readdirSync(dir).filter((file) => /^(licen[cs]e|copying|notice)\b/i.test(file));
+  if (!files.some((file) => /^(licen[cs]e|copying)\b/i.test(file))) throw new Error(`Missing license for ${name} ${version}`);
+  notices.push(`## ${name} ${version}`, ...files.map((file) => readFileSync(join(dir, file), "utf8")));
+}
+const samplesDir = join(fixtures, "real-world");
+notices.push(
+  "## Sample decks\n\nSee fixtures/real-world/README.md for provenance, including the CC0 Zenodo records.",
+  "### opc-*.pptx (Open-Xml-PowerTools)",
+  readFileSync(join(samplesDir, "OPEN-XML-POWERTOOLS-LICENSE"), "utf8"),
+  "### python-pptx.pptx (python-pptx 1.0.2)",
+  readFileSync(join(samplesDir, "PYTHON-PPTX-LICENSE"), "utf8"),
+  readFileSync(join(web, "../../../LICENSE.md"), "utf8"),
 );
+writeFileSync(join(dist, "NOTICES.txt"), notices.join("\n\n"));
 
 const size = (path) => {
   const bytes = readFileSync(path);

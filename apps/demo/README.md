@@ -27,6 +27,8 @@ node web/collab-server.ts --host 0.0.0.0    # reachable from other devices
 
 Open `http://127.0.0.1:8767/`. The page opens a sample alone.
 
+**Licenses and notices** opens `web/dist/NOTICES.txt` for the browser bundle and samples. Keep it with the build. The [sample inventory](../../fixtures/real-world/README.md) records source licenses and their limits. Individual images and other content inside third-party decks have not been cleared for republication.
+
 - The panel lists the fixture decks. `?fixture=real-world/python-pptx.pptx` opens one by its path.
 - Open a PPTX takes a deck from your computer.
 - Share puts the open deck in a room on the server, and gives a link. Anyone with the link can edit; the same link without its `key` opens the deck view-only.

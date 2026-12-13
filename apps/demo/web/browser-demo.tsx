@@ -133,6 +133,7 @@ function Demo() {
             </a>
           ))}
         </nav>
+        <p><a href="./dist/NOTICES.txt" target="_blank" rel="noreferrer">Licenses and notices</a></p>
         {error && <p className="demo-error">{error}</p>}
       </aside>
       <main className="demo-main">

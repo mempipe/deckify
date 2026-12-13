@@ -1,7 +1,7 @@
 // A typed facade over the wasm-bindgen output in ./pkg. The same module runs
 // in Node and in the browser; only how the .wasm bytes are obtained differs.
 
-import init, { DeckReplica, initSync, sharedFormat, validate } from "./pkg/deckify_engine_wasm.js";
+import init, { DeckReplica, initSync, notices, sharedFormat, validate } from "./pkg/deckify_engine_wasm.js";
 import type { Command, Deck, NodeId, Refusal, ValidationReport } from "./types.ts";
 
 /** What a batch of commands did: what each made, or why the engine refused the whole batch, in its words. */
@@ -34,6 +34,8 @@ export interface DeckShared {
 }
 
 export interface DeckEngine {
+  /** License notices for the engine and its embedded files. */
+  notices(): string;
   /** Prefixes every room name, so a server never mixes states of different formats. */
   readonly roomPrefix: string;
   /** Opens a PPTX as Yjs client `clientId`, which no one else in the session uses. */
@@ -63,6 +65,7 @@ function shared(replica: DeckReplica): DeckShared {
 function engine(): DeckEngine {
   return {
     roomPrefix: `${sharedFormat()}:`,
+    notices,
     open: (clientId, bytes) => shared(DeckReplica.open(clientId, bytes)),
     join: (clientId, bytes, state) => shared(DeckReplica.join(clientId, bytes, state)),
     validate: (bytes) => JSON.parse(validate(bytes)) as ValidationReport,

@@ -83,9 +83,16 @@ An application result alone cannot settle a format rule. When a difference matte
 
 What would overturn this: an operator decision to adopt a different primary specification.
 
+### D9 — The browser carries its license notices
+
+Proposed: awaiting operator approval.
+
+The operator requires notices to accompany distributed material. The CLI and WebAssembly module share [one generated file](../../../crates/deckify-cli/NOTICES.md). The generator follows both dependency trees using [00010 D2](../00010-third-party-notices/spec.md). Either binary can include notices for crates used only by the other. The module exposes the file through `engine.notices()` so a host can display it even if it moves the binary.
+
+The demo adds the license files of the npm packages esbuild bundles, the sample licenses and the project's license to `web/dist/NOTICES.txt`. It links to that file from the sample panel. The editor package itself imports its npm dependencies separately. A host that bundles them needs to include their notices too.
+
 ## What is not built
 
 - **Other people's carets,** for the reason in D7.
 - **A caret that stays beside its text while someone else edits the same body.** The caret is put back by paragraph and offset, and paragraph IDs are positions, so another person's split before it moves it.
 - **A line break within a paragraph,** which needs an engine command.
-- **Notices for the package's npm dependencies.** The package is not distributed, so none ship. Its production dependencies are under the MIT, ISC and 0BSD licenses, by `pnpm licenses list --prod` on 2026-12-12.

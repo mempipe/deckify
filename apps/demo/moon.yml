@@ -13,6 +13,7 @@ fileGroups:
     - '!web/dist/**/*'
     - '!web/node_modules/**/*'
     - '/fixtures/**/*'
+    - '/LICENSE.md'
     - '/pnpm-lock.yaml'
 
 tasks:

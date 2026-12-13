@@ -10,6 +10,7 @@ The goal is the outcome in the [intent](intent.md). The decisions are in the [sp
 4. **The package,** `packages/editor` as `@mempipe/deckify-editor`: the engine wrapper, wire types generated from `deckify schema`, the session, text editing (D4), and the `DeckEditor` component (D5, D6). Done.
 5. **The demo,** `apps/demo`: a page using the package, the collaboration server (D7), and the fixture decks. Done.
 6. **Checks:** the package's and demo's checks that need no browser in `moon check --all`, and a script that drives the demo in headless Chrome. Done.
+7. **Standards and licensing.** Record the format reference (D8) and carry the engine, bundled JavaScript and sample notices to the browser (D9). Done.
 
 ## What is verified, and by what
 
@@ -21,7 +22,8 @@ The goal is the outcome in the [intent](intent.md). The decisions are in the [sp
 | Several people edit one deck together | `editor:test`: two sessions through Y.Docs end with the same export. `demo:collab`: sessions through the real server converge, undo takes back only one's own change, and the server drops what a viewer sends. `demo:browser`: two tabs share a room, a deletion and an undo reach both, and a link without the key is view-only |
 | The editor is a package | `editor:build` compiles it with its declarations, and `editor:types` fails when the wire types are stale |
 | A demo page uses the package | `demo:build`, and the checks above |
-| The checks run in one command | `moon check --all`: 25 tasks passed on 2026-12-12. `moon run demo:browser`, by hand: 21 checks passed on 2026-12-12 |
+| License notices reach the browser | `cargo test --release -p deckify-cli --test notices` checks the shared file against both dependency trees. `editor:test` compares the module's notices with that file. `demo:browser` follows the link and checks for license text from each source |
+| The checks run in one command | `moon check --all` completed 25 tasks on 2026-12-13. `moon run demo:browser` passed 18 checks |
 
 The text tests, the schema test and the render test of D2 were seen failing before the code they check. The browser check found two faults before they were fixed: a double-click on a selected shape did not start editing, and a shape under another's selection could not be chosen.
 

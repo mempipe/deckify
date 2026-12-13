@@ -12,6 +12,12 @@ fn js_error(e: impl std::fmt::Display) -> JsError {
     JsError::new(&e.to_string())
 }
 
+/// Third-party notices travel with the module even when a host moves it.
+#[wasm_bindgen]
+pub fn notices() -> String {
+    include_str!("../../deckify-cli/NOTICES.md").to_owned()
+}
+
 /// One person's replica of a deck, synchronized through Yrs.
 #[wasm_bindgen]
 pub struct DeckReplica {

@@ -6,6 +6,12 @@ import { loadDeckEngine } from "./engine.ts";
 import { DeckSession, SEEDER, alone } from "./session.ts";
 
 const engine = await loadDeckEngine(readFileSync(new URL("./pkg/deckify_engine_wasm_bg.wasm", import.meta.url)));
+
+test("the browser binary carries the same notices as the CLI", () => {
+  const notices = readFileSync(new URL("../../../crates/deckify-cli/NOTICES.md", import.meta.url), "utf8");
+  assert.equal(engine.notices(), notices);
+});
+
 const fixture = (name: string) => readFileSync(new URL(`../../../fixtures/generated/${name}`, import.meta.url));
 const paragraphs = (session: DeckSession, shape: string) =>
   session.deck.slides.flatMap((s) => s.shapes).find((s) => s.id === shape)?.text?.paragraphs.map((p) => p.text);

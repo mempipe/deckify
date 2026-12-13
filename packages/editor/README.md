@@ -58,6 +58,7 @@ Without the component, a host builds its own interface on the modules:
 ## What a host provides
 
 - **The WebAssembly module.** `loadDeckEngine()` fetches `deckify_engine_wasm_bg.wasm` beside the package's modules. A bundler may move it; pass its URL then. In Node, pass its bytes.
+- **Licenses.** Keep the module's embedded notices intact. Make `engine.notices()` available to users alongside `LICENSE.md` and the license texts of the JavaScript dependencies you bundle. The [demo build](../../apps/demo/web/build.mjs) shows how.
 - **Yjs and y-protocols,** as peer dependencies, so the host, the editor and the provider share one copy.
 - **A collaboration server,** for `connect`. The demo's `web/collab-server.ts` is one.
 

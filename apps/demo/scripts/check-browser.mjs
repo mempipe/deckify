@@ -121,6 +121,12 @@ const title = "slide:257/shape:1";
 const page = await tab(`${base}?fixture=generated/basic.pptx`);
 await page.until("the deck", "document.querySelectorAll('.deckify-slide').length === 3");
 check(true, "the slide list shows the deck's 3 slides");
+const notices = await page.run(`(async () => {
+  const link = document.querySelector('a[href$="NOTICES.txt"]');
+  return link ? (await fetch(link.href)).text() : "";
+})()`);
+check(["Ecma International", "Microsoft Corporation", "## react ", "## lucide-react ", "Steve Canny", "Mempipe Source License 1.0"]
+  .every((name) => notices.includes(name)), "the demo links to the engine, bundle, sample and project licenses");
 await page.click(".deckify-slide:nth-child(2)");
 await page.until("slide 2", `!!document.querySelector('.deckify-drawing [data-shape="${title}"]')`);
 check(true, "choosing a slide draws it");

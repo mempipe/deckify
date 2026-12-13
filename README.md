@@ -86,3 +86,5 @@ Work is organised into pipelines under [`docs/pipelines/`](docs/pipelines/README
 ## License
 
 deckify is offered under the [Mempipe Source License](LICENSE.md), which makes the source available but is not an open source license. Commercial licenses are available from Mempipe. [CONTRIBUTING.md](CONTRIBUTING.md) says how to contribute.
+
+Third-party material keeps its own terms. The CLI and browser engine embed the [third-party notices](crates/deckify-cli/NOTICES.md). The demo links to licenses for its bundle and [sample decks](fixtures/real-world/README.md).

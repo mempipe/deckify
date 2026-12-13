@@ -15,7 +15,12 @@ fn the_checked_in_notices_are_what_the_generator_writes() {
 fn every_file_the_crates_embed_has_a_notice() {
     let root = notices::root();
     let mut embedded = Vec::new();
-    for krate in ["deckify-engine", "deckify-engine-yrs", "deckify-cli"] {
+    for krate in [
+        "deckify-engine",
+        "deckify-engine-yrs",
+        "deckify-engine-wasm",
+        "deckify-cli",
+    ] {
         let src = root.join("crates").join(krate).join("src");
         for entry in std::fs::read_dir(&src).unwrap() {
             let path = entry.unwrap().path();
