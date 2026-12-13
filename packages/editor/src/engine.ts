@@ -1,8 +1,8 @@
 // A typed facade over the wasm-bindgen output in ./pkg. The same module runs
 // in Node and in the browser; only how the .wasm bytes are obtained differs.
 
-import init, { DeckReplica, initSync, notices, sharedFormat, validate } from "./pkg/deckify_engine_wasm.js";
-import type { Command, Deck, NodeId, Refusal, ValidationReport } from "./types.ts";
+import init, { DeckReplica, initSync, notices, sharedFormat } from "./pkg/deckify_engine_wasm.js";
+import type { Command, Deck, NodeId, Refusal } from "./types.ts";
 
 /** What a batch of commands did: what each made, or why the engine refused the whole batch, in its words. */
 export type Applied = { made: (NodeId | null)[] } | { refused: Refusal; message: string };
@@ -23,8 +23,6 @@ export interface DeckShared {
   redo(): boolean;
   /** The whole state, which is also an update for a replica with nothing. */
   save(): Uint8Array;
-  stateVector(): Uint8Array;
-  updateSince(stateVector: Uint8Array): Uint8Array;
   /** What this person's own changes wrote since this was last called, to send. */
   takeUpdate(): Uint8Array | undefined;
   applyUpdate(update: Uint8Array): void;
@@ -42,7 +40,6 @@ export interface DeckEngine {
   open(clientId: number, bytes: Uint8Array): DeckShared;
   /** Opens a PPTX and joins the session whose state `state` is. */
   join(clientId: number, bytes: Uint8Array, state: Uint8Array): DeckShared;
-  validate(bytes: Uint8Array): ValidationReport;
 }
 
 function shared(replica: DeckReplica): DeckShared {
@@ -53,8 +50,6 @@ function shared(replica: DeckReplica): DeckShared {
     undo: () => replica.undo(),
     redo: () => replica.redo(),
     save: () => replica.save(),
-    stateVector: () => replica.stateVector(),
-    updateSince: (stateVector) => replica.updateSince(stateVector),
     takeUpdate: () => replica.takeUpdate() ?? undefined,
     applyUpdate: (update) => replica.applyUpdate(update),
     export: () => replica.export(),
@@ -68,7 +63,6 @@ function engine(): DeckEngine {
     notices,
     open: (clientId, bytes) => shared(DeckReplica.open(clientId, bytes)),
     join: (clientId, bytes, state) => shared(DeckReplica.join(clientId, bytes, state)),
-    validate: (bytes) => JSON.parse(validate(bytes)) as ValidationReport,
   };
 }
 

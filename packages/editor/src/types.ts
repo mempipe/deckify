@@ -13,5 +13,4 @@ export type {
   Shape,
   Slide,
   TextBody,
-  ValidationReport,
 } from "./wire.generated.ts";

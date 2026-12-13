@@ -3,7 +3,7 @@
 //! Structured results cross the boundary as JSON strings. Text offsets are
 //! Unicode scalar values, as in the Rust API, not UTF-16 units.
 
-use deckify_engine::{Command, validate_package};
+use deckify_engine::Command;
 use deckify_engine_yrs::{Replica, ReplicaError};
 use serde_json::json;
 use wasm_bindgen::prelude::*;
@@ -42,16 +42,6 @@ impl DeckReplica {
     /// The whole state, which is also an update for a replica with nothing.
     pub fn save(&self) -> Vec<u8> {
         self.inner.save()
-    }
-
-    #[wasm_bindgen(js_name = stateVector)]
-    pub fn state_vector(&self) -> Vec<u8> {
-        self.inner.state_vector()
-    }
-
-    #[wasm_bindgen(js_name = updateSince)]
-    pub fn update_since(&self, state_vector: &[u8]) -> Result<Vec<u8>, JsError> {
-        self.inner.update_since(state_vector).map_err(js_error)
     }
 
     #[wasm_bindgen(js_name = applyUpdate)]
@@ -104,12 +94,6 @@ impl DeckReplica {
     pub fn export(&mut self) -> Result<Vec<u8>, JsError> {
         self.inner.export().map_err(js_error)
     }
-}
-
-/// Validates a package, and returns the report as JSON.
-#[wasm_bindgen]
-pub fn validate(bytes: &[u8]) -> String {
-    serde_json::to_string(&validate_package(bytes)).expect("the report serializes")
 }
 
 /// The shared-state format this build of the replica writes.
