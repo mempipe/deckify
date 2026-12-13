@@ -25,7 +25,7 @@ The goal is the outcome in the [intent](intent.md). The decisions are in the [sp
 | A demo page uses the package | `demo:build`, and the checks above |
 | License notices reach the browser | `cargo test --release -p deckify-cli --test notices` checks the shared file against both dependency trees. `editor:test` compares the module's notices with that file. `demo:browser` follows the link and checks for license text from each source |
 | The editor preserves the live selection when another shape changes | `demo:browser` moves the caret with arrow keys, drags another shape in a second tab and checks where the next character lands. It also checks Home on a bullet, exiting text, keyboard history and resizing the window |
-| The checks run in one command | `moon check --all` completed 25 tasks on 2026-12-13. `moon run demo:browser` passed 24 checks |
+| The checks run in one command | `moon check --all` completed 25 tasks on 2026-12-13. `moon run demo:browser` passed 25 checks, including keyboard undo after choosing a slide |
 
 The text tests, the schema test and the render test of D2 were seen failing before the code they check. The browser check found two faults before they were fixed: a double-click on a selected shape did not start editing, and a shape under another's selection could not be chosen.
 

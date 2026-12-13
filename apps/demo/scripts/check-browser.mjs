@@ -186,6 +186,11 @@ await page.click('[data-deckify="delete-slide"]');
 await page.until("three slides", "document.querySelectorAll('.deckify-slide').length === 3");
 check(true, "deleting a slide removes it");
 check((await page.run("document.querySelectorAll('.deckify-slide img').length")) === 3, "the slide pictures follow the deck");
+await page.click(".deckify-slide");
+await page.key("z", "KeyZ", 90, { modifiers: 4 });
+check(await page.run("document.querySelectorAll('.deckify-slide').length === 4"), "keyboard undo still works after choosing a slide");
+await page.key("Z", "KeyZ", 90, { modifiers: 12 });
+await page.until("the deletion redone", "document.querySelectorAll('.deckify-slide').length === 3");
 
 // A refused edit says why: typing a line break the engine cannot write.
 await page.click(".deckify-slide:nth-child(2)");

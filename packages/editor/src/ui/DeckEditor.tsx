@@ -283,6 +283,7 @@ function SlideList(props: {
         <li
           key={slide.id}
           className="deckify-slide"
+          tabIndex={-1}
           data-current={i === current || undefined}
           draggable={movable}
           title={deck.slide_order_locked ?? undefined}
