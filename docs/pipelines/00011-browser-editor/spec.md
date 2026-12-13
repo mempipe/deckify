@@ -82,7 +82,9 @@ Overturns: 00001 D11 only as a source of authority for file semantics. The inter
 
 On 2026-12-13 the operator replaced the reference rule in the [original intent](../00001-deck-engine/intent.md). Use [ECMA-376](https://ecma-international.org/publications-and-standards/standards/ecma-376/) for markup, packaging, compatibility and transitional features. Use PowerPoint as an interoperability test.
 
-An application result alone cannot settle a format rule. When a difference matters, record the applicable part and clause, the observed behavior and the reason for any compatibility exception. Existing decisions on [table borders](../00007-tables/spec.md), [embedded objects](../00008-embedded-object-frames/spec.md) and [table size](../00009-table-inspected-size/spec.md) still describe the engine. This editor leaves its reading rules unchanged.
+A later pipeline violates this decision if it settles a format rule from an application result alone. When a difference matters, cite the ECMA-376 part, edition and clause. The parts have separate publication dates. Record the observed behavior and the reason for any compatibility exception.
+
+Existing decisions on [table borders](../00007-tables/spec.md), [embedded objects](../00008-embedded-object-frames/spec.md) and [table size](../00009-table-inspected-size/spec.md) still describe the engine. This editor leaves its reading rules unchanged.
 
 What would overturn this: an operator decision to adopt a different primary specification.
 

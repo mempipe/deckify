@@ -72,7 +72,7 @@ moon check --all
 
 That runs the formatting check, the lint and the tests in every crate, checks that each builds for WebAssembly, and checks every dependency's license against `deny.toml`. It also builds the editor package and the demo, and runs their checks that need no browser. The check that drives the demo in headless Chrome needs Google Chrome, and is run by hand with `moon run demo:browser`.
 
-The optional interoperability check opens edited copies of the fixtures in Microsoft PowerPoint for Mac and compares the results with the engine. It measures compatibility with the installed version. It cannot establish ECMA-376 conformance. Run it only with a licensed installation whose [terms](https://www.microsoft.com/en-us/useterms) permit this use. Save your work and close the application first because the script can restart it.
+The optional interoperability check requires macOS. It opens edited copies of the fixtures in Microsoft PowerPoint and compares the results with the engine. It measures compatibility with the installed version. It cannot establish ECMA-376 conformance. Run it only with a licensed installation whose [terms](https://www.microsoft.com/en-us/useterms) permit this use. Save your work and close the application first because the script can restart it.
 
 ```bash
 cargo build --release -p deckify-cli
