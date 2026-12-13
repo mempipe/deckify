@@ -17,7 +17,7 @@ Proposed: awaiting operator approval.
 
 `crates/deckify-engine-wasm` follows `docx-engine-wasm`: a `DeckReplica` class over the replica, with structured results as JSON strings. `apply` returns `{"made"}`, or `{"refused", "message"}` when the engine refuses the batch. A refusal is an answer the editor shows in a toast, not a failure, so it does not throw. The message is the refusal's own text, as the command line prints it. Every other error throws.
 
-Every crate is checked for `wasm32-unknown-unknown` by a `wasm` task, as in docxify, since the bindings depend on all of them. The module is built with a `wasm` profile that favours size.
+The `wasm` task checks every crate for `wasm32-unknown-unknown`, including the CLI. The module is built with a `wasm` profile that favours size.
 
 ### D2 — The drawing marks each paragraph and where each inline starts
 
@@ -42,6 +42,8 @@ Double-clicking a shape's text makes the drawn text editable. The editor cancels
 - Typing inserts; Backspace and Delete remove the selection, or join paragraphs at an edge; Enter splits.
 - Pasted lines become paragraphs: text may not hold a line ending. The text is inserted, then split from the end, so the earlier offsets hold.
 - A line break within a paragraph needs a command the engine lacks, and the editor says so.
+- When another shape changes, the editor restores both ends of the live selection. Leaving the shape ends browser editing so text cannot change outside the engine.
+- Command or Control with Z undoes a change. Shift-Z or Y with the same modifier redoes it. These shortcuts use the same session history as the toolbar.
 
 **Why not docxify's hidden ProseMirror.** docxify keeps a ProseMirror view per story because it lays text out itself, across pages. Here the engine draws the text, and a deck's text bodies are small, so editing the drawing directly needs no second model of the text.
 
@@ -66,6 +68,7 @@ Proposed: awaiting operator approval.
 - Each person's replica is kept in step through a Y.Doc, which a Hocuspocus provider keeps in step with the server. What a change here wrote goes into the Y.Doc; an update from elsewhere goes into the replica, once per frame.
 - The server seeds a room from its deck with client 1, which no browser takes. A room's name starts with the engine's shared-state format, so a server never mixes formats.
 - Whoever has a room's key may change it; anyone else reads it, and the server drops what they send.
+- The connection determines whether the session can edit. A host can show a read-only view without changing permissions for other views of that session.
 
 Each person's name is shared, and the status bar lists who is in the deck. Other people's carets are not shown: the replica has no positions that stay beside the same text while others edit, as docxify's does.
 

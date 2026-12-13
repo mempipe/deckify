@@ -42,7 +42,7 @@ The editor edits only what the engine supports today.
 - **Text.** Double-click a shape's text to edit it where it is drawn. Typing, Backspace, Delete, Enter and paste become engine commands; pasted lines become paragraphs. A line break within a paragraph needs a command the engine lacks, and the editor says so.
 - **Shapes.** Click a shape to select it. Drag it to move it, or drag a handle to resize it. A shape whose frame the engine refuses to set, such as a table's size, shows no handle for it.
 - **Slides.** Add a slide from a layout, delete one, or drag a slide in the list to reorder the deck.
-- **Undo and redo** take back and restore your own changes, and nobody else's.
+- **Undo and redo** take back and restore your own changes. Use the toolbar or press Command-Z (Control-Z on Windows and Linux). Add Shift to redo.
 - **Download** writes the edited PPTX.
 
 What the engine refuses is said in a toast, in its words.
@@ -60,4 +60,4 @@ The third needs Google Chrome, so it is run by hand:
 moon run demo:browser
 ```
 
-It drives the built demo in headless Chrome: typing, Enter and Backspace in a shape, dragging a shape and undoing it, a table's missing resize handle, adding and deleting a slide, a refused edit's toast, and two tabs sharing a room, with a viewer.
+It drives the built demo in headless Chrome. It checks typing, bullet positions, keyboard history, leaving text, dragging, selection handles after resizing, a locked table, adding and deleting slides, the unsupported line break notice and the licenses link. Two editors share a room, check that a move preserves the other person's caret and open a view-only link.

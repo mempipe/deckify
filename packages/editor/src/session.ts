@@ -39,14 +39,6 @@ export interface Presence {
   people: Person[];
 }
 
-type Awareness = NonNullable<HocuspocusProvider["awareness"]>;
-
-/** What keeps a replica in step with the others editing the deck. */
-export interface Link {
-  ydoc: Y.Doc;
-  awareness: Awareness | null;
-}
-
 export class DeckSession {
   /**
    * False when the server made this connection read-only. The server drops
@@ -57,30 +49,21 @@ export class DeckSession {
   readonly replica: DeckShared;
   /** Bumped by every change, here or elsewhere, so a view knows to read again. */
   version = 0;
-  private readonly ydoc: Y.Doc | null;
+  private readonly ydoc?: Y.Doc;
   private readonly listeners = new Set<() => void>();
   private queued: Uint8Array[] = [];
   private scheduled = false;
-  private viewing = false;
   private read: { deck: Deck; slides: string[] } | null = null;
 
-  constructor(replica: DeckShared, link?: Link, { canEdit = true } = {}) {
+  constructor(replica: DeckShared, { ydoc, canEdit = true }: { ydoc?: Y.Doc; canEdit?: boolean } = {}) {
     this.replica = replica;
     this.canEdit = canEdit;
-    this.ydoc = link?.ydoc ?? null;
+    this.ydoc = ydoc;
     this.ydoc?.on("update", (update: Uint8Array, origin: unknown) => {
       if (origin === LOCAL) return;
       this.queued.push(update);
       this.schedule();
     });
-  }
-
-  get viewOnly(): boolean {
-    return this.viewing || !this.canEdit;
-  }
-
-  set viewOnly(on: boolean) {
-    this.viewing = on;
   }
 
   /** The deck as it reads now. */
@@ -101,14 +84,14 @@ export class DeckSession {
 
   /** Applies a batch of commands as one change, or none of them when the engine refuses one. */
   apply(commands: Command[]): Applied {
-    if (this.viewOnly) throw new Error(VIEW_ONLY);
+    if (!this.canEdit) throw new Error(VIEW_ONLY);
     const applied = this.replica.apply(commands);
     if ("made" in applied) this.sent();
     return applied;
   }
 
-  undo = (): boolean => !this.viewOnly && this.step(() => this.replica.undo());
-  redo = (): boolean => !this.viewOnly && this.step(() => this.replica.redo());
+  undo = (): boolean => this.canEdit && this.step(() => this.replica.undo());
+  redo = (): boolean => this.canEdit && this.step(() => this.replica.redo());
 
   /** The deck as a PPTX. */
   export(): Uint8Array {
@@ -242,6 +225,6 @@ export async function connect(
   const replica = engine.join(clientId(), base, Y.encodeStateAsUpdate(ydoc));
   report();
   const canEdit = provider.authorizedScope === "read-write";
-  const session = new DeckSession(replica, { ydoc, awareness: provider.awareness }, { canEdit });
+  const session = new DeckSession(replica, { ydoc, canEdit });
   return { session, provider };
 }

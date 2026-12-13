@@ -127,12 +127,14 @@ export function placeAt(node: Node, offset: number): Place | undefined {
   const paragraph = element?.closest("[data-paragraph]");
   if (!paragraph) return undefined;
   const id = paragraph.getAttribute("data-paragraph")!;
+  if (element?.closest(".bullet")) return { paragraph: id, offset: 0 };
   const inline = element!.closest("[data-start]");
   if (inline && paragraph.contains(inline)) {
     const start = Number(inline.getAttribute("data-start"));
     if (inline.hasAttribute("data-field") || inline.tagName.toLowerCase() === "br") {
       return { paragraph: id, offset: start + (offset > 0 ? 1 : 0) };
     }
+    if (offset === 0) return { paragraph: id, offset: start };
     const before = node.nodeType === Node.TEXT_NODE ? (node.textContent ?? "").slice(0, offset) : (inline.textContent ?? "");
     return { paragraph: id, offset: start + length(before) };
   }
@@ -144,7 +146,7 @@ export function placeAt(node: Node, offset: number): Place | undefined {
       return { paragraph: id, offset: Number(child.getAttribute("data-start")) };
     }
   }
-  return { paragraph: id, offset: node === paragraph || !inline ? textLength(paragraph) : 0 };
+  return { paragraph: id, offset: textLength(paragraph) };
 }
 
 /** The paragraph's text length, from its last inline. */

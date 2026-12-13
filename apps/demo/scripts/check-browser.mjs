@@ -103,9 +103,9 @@ async function tab(url) {
       await mouse("mouseReleased", x + dx, y + dy);
     },
     type: (text) => send("Input.insertText", { text }),
-    async key(key, code, keyCode, { text, modifiers = 0 } = {}) {
+    async key(key, code, keyCode, { text, modifiers = 0, commands } = {}) {
       for (const type of ["keyDown", "keyUp"]) {
-        await send("Input.dispatchKeyEvent", { type, key, code, windowsVirtualKeyCode: keyCode, modifiers, ...(type === "keyDown" && text ? { text } : {}) });
+        await send("Input.dispatchKeyEvent", { type, key, code, windowsVirtualKeyCode: keyCode, modifiers, ...(type === "keyDown" && { text, commands }) });
       }
     },
     close: () => socket.close(),
@@ -137,6 +137,11 @@ await page.run(`(() => { const p = document.querySelector('.deckify-drawing [dat
 await page.type("New ");
 await page.until("typed text", `${deckText(title)}[0] === "New Second slide"`);
 check(true, "typing in a shape changes its text where it is drawn");
+await page.key("z", "KeyZ", 90, { modifiers: 4 });
+check(await page.run(`${deckText(title)}[0] === "Second slide"`), "Command-Z undoes typing");
+await page.key("Z", "KeyZ", 90, { modifiers: 12 });
+check(await page.run(`${deckText(title)}[0] === "New Second slide"`), "Command-Shift-Z restores typing");
+await page.run(`getSelection().collapse(document.querySelector('.deckify-drawing [contenteditable=true] [data-start]').firstChild, 4)`);
 await page.key("Enter", "Enter", 13, { text: "\r" });
 await page.until("a split", `${deckText(title)}.length === 2`);
 check(true, "Enter splits the paragraph");
@@ -148,6 +153,7 @@ check(true, "Backspace at a paragraph's start joins it to the one before");
 const box = "slide:257/shape:3";
 const frame = (shape) => `(() => { const r = document.querySelector('.deckify-drawing [data-shape="${shape}"] > rect').getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top)]; })()`;
 await page.click(".deckify-stage", 1);
+check(await page.run("!document.querySelector('.deckify-drawing [contenteditable=true]')"), "leaving text stops native edits");
 await page.click(`.deckify-drawing [data-shape="${box}"] [data-paragraph]`);
 await page.until("a selection", "!!document.querySelector('.deckify-move')");
 const before = await page.run(frame(box));
@@ -159,6 +165,11 @@ check(Math.abs(after[0] - before[0] - 40) <= 2 && Math.abs(after[1] - before[1] 
 await page.click('[data-deckify="undo"]');
 await page.until("the undone move", `(${frame(box)})[0] === ${before[0]}`);
 check(true, "Undo takes the move back");
+await page.send("Emulation.setDeviceMetricsOverride", { width: 1024, height: 768, deviceScaleFactor: 1, mobile: false });
+await page.run("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))");
+check(await page.run(`Math.abs(document.querySelector('.deckify-selection').getBoundingClientRect().width -
+  document.querySelector('.deckify-drawing [data-shape="${box}"] > rect').getBoundingClientRect().width) < 1`), "handles follow the resized drawing");
+await page.send("Emulation.clearDeviceMetricsOverride");
 
 // A table's size cannot be set: no handle, though it moves.
 await page.click(`.deckify-drawing [data-shape="slide:257/shape:9"]`);
@@ -186,6 +197,17 @@ await page.until("a toast", "!!document.querySelector('.deckify-toast')");
 check(true, "an edit the engine cannot make is said in a toast");
 page.close();
 
+const bullets = await tab(`${base}?fixture=real-world/python-pptx.pptx`);
+await bullets.until("bulleted deck", "document.querySelectorAll('.deckify-slide').length === 3");
+await bullets.click(".deckify-slide:nth-child(2)");
+await bullets.until("a bullet", "!!document.querySelector('.deckify-drawing .bullet')");
+const firstRun = ".deckify-drawing .bullet ~ [data-start]";
+await bullets.click(firstRun, 2);
+await bullets.key("Home", "Home", 36, { commands: ["moveToBeginningOfLine"] });
+await bullets.type("X");
+check(await bullets.run(`document.querySelector('${firstRun}').textContent.startsWith("XRevenue")`), "Home types before the first word in a bullet");
+bullets.close();
+
 // Together.
 const ada = await tab(`${base}?fixture=generated/basic.pptx`);
 await ada.until("the deck", "document.querySelectorAll('.deckify-slide').length === 3");
@@ -204,6 +226,27 @@ check((await ada.run("document.querySelectorAll('.deckify-slide').length")) === 
 await ada.click('[data-deckify="undo"]');
 await bob.until("the slide back", "document.querySelectorAll('.deckify-slide').length === 3", 10000);
 check(true, "the other's undo reaches both");
+for (const tab of [ada, bob]) {
+  await tab.send("Page.bringToFront");
+  await tab.click(".deckify-slide:nth-child(2)");
+  await tab.until("slide 2", `!!document.querySelector('.deckify-drawing [data-shape="${title}"]')`);
+}
+await ada.send("Page.bringToFront");
+await ada.click(`.deckify-drawing [data-shape="${title}"] [data-paragraph]`, 2);
+await ada.key("End", "End", 35, { commands: ["moveToEndOfLine"] });
+await ada.type("!");
+await bob.send("Page.bringToFront");
+await bob.until("Ada's edit", `${deckText(title)}[0] === "Second slide!"`);
+await ada.send("Page.bringToFront");
+for (let i = 0; i < 6; i++) await ada.key("ArrowLeft", "ArrowLeft", 37);
+const left = (await ada.run(frame(box)))[0];
+await bob.send("Page.bringToFront");
+await bob.click(`.deckify-drawing [data-shape="${box}"] [data-paragraph]`);
+await bob.drag(".deckify-move", 40, 0);
+await ada.send("Page.bringToFront");
+await ada.until("Bob's move", `(${frame(box)})[0] !== ${left}`);
+await ada.type("@");
+check(await ada.run(`${deckText(title)}[0] === "Second @slide!"`), "a collaborator moving another shape preserves the live caret");
 const viewer = await tab(shared.replace(/&key=[0-9a-f]+/, ""));
 await viewer.until("the viewer", "document.querySelector('.deckify-editor')?.dataset.mode === 'view'");
 check(true, "a link without the key opens the deck view-only");

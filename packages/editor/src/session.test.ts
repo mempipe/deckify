@@ -51,7 +51,7 @@ test("two people editing together end with the same deck", () => {
   docs[1].on("update", (update: Uint8Array, origin: unknown) => origin !== "relay" && Y.applyUpdate(docs[0], update, "relay"));
   const [ada, bob] = docs.map((ydoc, i) => {
     const replica = engine.join(10 + i, bytes, Y.encodeStateAsUpdate(ydoc));
-    return new DeckSession(replica, { ydoc, awareness: null });
+    return new DeckSession(replica, { ydoc });
   });
 
   ada.apply([{ type: "insert_text", at: { paragraph: "slide:257/shape:1/p:0", offset: 0 }, text: "Ada's " }]);

@@ -143,7 +143,6 @@ function Demo() {
             session={opened.session}
             fileName={opened.name}
             presence={presence}
-            mode={opened.session.canEdit ? "edit" : "view"}
           />
         )}
       </main>

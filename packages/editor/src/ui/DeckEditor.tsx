@@ -16,12 +16,13 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type KeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactElement,
   type ReactNode,
 } from "react";
-import type { DeckSession, Presence } from "../session.ts";
+import { VIEW_ONLY, type DeckSession, type Presence } from "../session.ts";
 import { domAt, placeAt, plan, type Edit, type Place } from "../text.ts";
 import type { Command, Deck, NodeId, Shape, Slide } from "../types.ts";
 
@@ -77,20 +78,19 @@ function Editor({ session, mode = "edit", fileName, presence, notice }: DeckEdit
     useCallback((changed: () => void) => session.subscribe(changed), [session]),
     () => session.version,
   );
-  session.viewOnly = mode === "view";
   const deck = session.deck;
   const slides = session.slides;
   const [current, setCurrent] = useState<NodeId | null>(deck.slides[0]?.id ?? null);
   const index = Math.max(0, deck.slides.findIndex((slide) => slide.id === current));
   const slide = deck.slides[index] as Slide | undefined;
-  const viewOnly = session.viewOnly;
-  const why = viewOnly ? (session.canEdit ? "Viewing changes nothing" : "This deck is view only") : undefined;
+  const viewOnly = mode === "view" || !session.canEdit;
+  const why = viewOnly ? (session.canEdit ? "Viewing changes nothing" : VIEW_ONLY) : undefined;
 
   /** Applies a batch, and says why when the engine refuses it. Returns what each command made. */
   const apply = useCallback(
     (commands: Command[]): (NodeId | null)[] | undefined => {
-      if (session.viewOnly) {
-        notice(why ?? "This deck is view only");
+      if (why) {
+        notice(why);
         return undefined;
       }
       const applied = session.apply(commands);
@@ -115,14 +115,23 @@ function Editor({ session, mode = "edit", fileName, presence, notice }: DeckEdit
   };
 
   const undo = () => {
-    if (!session.undo() && !viewOnly) notice("Nothing to undo");
+    if (!viewOnly && !session.undo()) notice("Nothing to undo");
   };
   const redo = () => {
-    if (!session.redo() && !viewOnly) notice("Nothing to redo");
+    if (!viewOnly && !session.redo()) notice("Nothing to redo");
+  };
+
+  const history = (event: KeyboardEvent) => {
+    if (viewOnly || event.defaultPrevented || event.nativeEvent.isComposing || event.altKey || !(event.metaKey || event.ctrlKey)) return;
+    const key = event.key.toLowerCase();
+    if (key !== "z" && key !== "y") return;
+    event.preventDefault();
+    if (key === "y" || event.shiftKey) redo();
+    else undo();
   };
 
   return (
-    <div className="deckify-editor" data-mode={viewOnly ? "view" : "edit"}>
+    <div className="deckify-editor" data-mode={viewOnly ? "view" : "edit"} onKeyDown={history}>
       <Toolbar.Root className="deckify-toolbar">
         <Menu.Root modal={false}>
           <Gate reason={why}>
@@ -177,14 +186,11 @@ function Editor({ session, mode = "edit", fileName, presence, notice }: DeckEdit
         <SlideList deck={deck} slides={slides} current={index} viewOnly={viewOnly} select={setCurrent} apply={apply} />
         {slide ? (
           <Stage
-            key={slide.id}
-            deck={deck}
+            key={`${slide.id}:${viewOnly}`}
             slide={slide}
             svg={slides[index]}
             viewOnly={viewOnly}
             apply={apply}
-            undo={undo}
-            redo={redo}
             notice={notice}
           />
         ) : (
@@ -257,7 +263,7 @@ function SlideList(props: {
       slides.map((svg) => {
         // The engine outlines each frame for editing; a picture of the slide
         // shows none, and page styles cannot reach into an image to hide them.
-        const plain = svg.replace(/<rect [^>]*stroke-dasharray="3 2"\/>/g, "").replace(/;outline:0\.75px dashed #4a7fc1/g, "");
+        const plain = svg.replace(/<rect [^>]*stroke="#4a7fc1" [^>]*stroke-dasharray="3 2"\/>/g, "").replace(/;outline:0\.75px dashed #4a7fc1/g, "");
         return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(plain)}`;
       }),
     [slides],
@@ -324,13 +330,10 @@ function shapes(slide: Slide): Map<NodeId, Shape> {
 
 /** The slide being edited, drawn by the engine, with handles and text editing on it. */
 function Stage(props: {
-  deck: Deck;
   slide: Slide;
   svg: string;
   viewOnly: boolean;
   apply(commands: Command[]): (NodeId | null)[] | undefined;
-  undo(): void;
-  redo(): void;
   notice(message: string): void;
 }) {
   const { slide, svg, viewOnly, apply, notice } = props;
@@ -341,8 +344,8 @@ function Stage(props: {
   const [editing, setEditing] = useState<NodeId | null>(null);
   const [box, setBox] = useState<Box | null>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
-  /** Where the caret goes once the slide is drawn again. */
-  const caret = useRef<Place | null>(null);
+  /** A local edit sets the next caret. Otherwise preserve the selection just before a redraw. */
+  const pending = useRef<{ anchor: Place; focus: Place } | null>(null);
   /** Where a double-click asked for the caret, found once editing has removed the selection's cover. */
   const clicked = useRef<{ x: number; y: number } | null>(null);
   /** Where a composition started, which the composed text replaces. */
@@ -364,11 +367,18 @@ function Stage(props: {
   // Measure the selected shape where it is drawn.
   useLayoutEffect(() => {
     const target = selected ? element(selected) : null;
-    if (!target || !stage.current) return setBox(null);
+    const container = stage.current;
+    if (!target || !container) return setBox(null);
     const outline = target.querySelector(":scope > rect") ?? target;
-    const r = outline.getBoundingClientRect();
-    const s = stage.current.getBoundingClientRect();
-    setBox({ left: r.left - s.left + stage.current.scrollLeft, top: r.top - s.top + stage.current.scrollTop, width: r.width, height: r.height });
+    const measure = () => {
+      const r = outline.getBoundingClientRect();
+      const s = container.getBoundingClientRect();
+      setBox({ left: r.left - s.left + container.scrollLeft, top: r.top - s.top + container.scrollTop, width: r.width, height: r.height });
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(container);
+    return () => observer.disconnect();
   }, [selected, svg, redraws, element]);
 
   // Make the shape being edited editable where it is drawn, and put the caret back.
@@ -378,16 +388,31 @@ function Stage(props: {
     if (!host) return setEditing(null);
     host.contentEditable = "true";
     host.spellcheck = false;
-    host.focus({ preventScroll: true });
+    const selection = getSelection();
+    let next = pending.current;
+    pending.current = null;
+    if (clicked.current || next) host.focus({ preventScroll: true });
     if (clicked.current) {
       const { x, y } = clicked.current;
       clicked.current = null;
       const position = document.caretPositionFromPoint?.(x, y);
-      caret.current = position ? (placeAt(position.offsetNode, position.offset) ?? null) : null;
+      const place = position && placeAt(position.offsetNode, position.offset);
+      next = place ? { anchor: place, focus: place } : null;
     }
-    const place = caret.current;
-    const at = place ? domAt(host, place) : undefined;
-    if (at) getSelection()?.collapse(at.node, at.offset);
+    if (next) {
+      const anchor = domAt(host, next.anchor);
+      const focus = domAt(host, next.focus);
+      if (anchor && focus) selection?.setBaseAndExtent(anchor.node, anchor.offset, focus.node, focus.offset);
+    }
+    return () => {
+      if (!pending.current && document.activeElement === host && selection?.anchorNode && selection.focusNode) {
+        const anchor = placeAt(selection.anchorNode, selection.anchorOffset);
+        const focus = placeAt(selection.focusNode, selection.focusOffset);
+        if (anchor && focus) pending.current = { anchor, focus };
+      }
+      host.removeAttribute("contenteditable");
+      host.removeAttribute("spellcheck");
+    };
   }, [editing, svg, redraws, element]);
 
   /** The engine's text body of the shape being edited. */
@@ -399,16 +424,16 @@ function Stage(props: {
     const planned = plan(body, start, end, change);
     if (!planned) return;
     const made = apply(planned.commands);
-    if (made) caret.current = planned.caret(made);
-    else setRedraws((n) => n + 1);
+    if (made) {
+      const place = planned.caret(made);
+      pending.current = { anchor: place, focus: place };
+    } else setRedraws((n) => n + 1);
   };
 
   const onBeforeInput = (event: InputEvent) => {
     if (!editing) return;
     if (event.isComposing || event.inputType === "insertCompositionText") return;
     event.preventDefault();
-    if (event.inputType === "historyUndo") return props.undo();
-    if (event.inputType === "historyRedo") return props.redo();
     const selection = getSelection();
     const target = event.getTargetRanges()[0];
     const range = target ?? (selection?.rangeCount ? selection.getRangeAt(0) : undefined);
@@ -493,9 +518,8 @@ function Stage(props: {
 
   const onDoubleClick = (event: ReactMouseEvent) => {
     const hit = shapeAt(event);
-    if (viewOnly || !hit?.text) return;
+    if (viewOnly || !hit?.text || hit.id === editing) return;
     if (hit.text.support !== "editable") return notice(hit.text.reason ?? "This text cannot be edited");
-    caret.current = null;
     clicked.current = { x: event.clientX, y: event.clientY };
     setSelected(hit.id);
     setEditing(hit.id);
@@ -559,7 +583,7 @@ function Stage(props: {
   const resizable = !viewOnly && !editing && !!frame && !frame.resize_locked;
 
   return (
-    <div className="deckify-stage" ref={stage} onPointerDown={onPointerDown} onDoubleClick={onDoubleClick}>
+    <div className="deckify-stage" tabIndex={-1} ref={stage} onPointerDown={onPointerDown} onDoubleClick={onDoubleClick}>
       <div className="deckify-drawing" ref={drawing} data-editing={editing ?? undefined} />
       {shown && (
         <div

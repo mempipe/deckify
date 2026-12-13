@@ -11,6 +11,7 @@ The goal is the outcome in the [intent](intent.md). The decisions are in the [sp
 5. **The demo,** `apps/demo`: a page using the package, the collaboration server (D7), and the fixture decks. Done.
 6. **Checks:** the package's and demo's checks that need no browser in `moon check --all`, and a script that drives the demo in headless Chrome. Done.
 7. **Standards and licensing.** Record the format reference (D8) and carry the engine, bundled JavaScript and sample notices to the browser (D9). Done.
+8. **Editor corrections.** Check text entry and selection across redraws, keyboard history and resizing. Remove unused bindings and separate the component's view mode from the connection's permissions. Done.
 
 ## What is verified, and by what
 
@@ -23,7 +24,8 @@ The goal is the outcome in the [intent](intent.md). The decisions are in the [sp
 | The editor is a package | `editor:build` compiles it with its declarations, and `editor:types` fails when the wire types are stale |
 | A demo page uses the package | `demo:build`, and the checks above |
 | License notices reach the browser | `cargo test --release -p deckify-cli --test notices` checks the shared file against both dependency trees. `editor:test` compares the module's notices with that file. `demo:browser` follows the link and checks for license text from each source |
-| The checks run in one command | `moon check --all` completed 25 tasks on 2026-12-13. `moon run demo:browser` passed 18 checks |
+| The editor preserves the live selection when another shape changes | `demo:browser` moves the caret with arrow keys, drags another shape in a second tab and checks where the next character lands. It also checks Home on a bullet, exiting text, keyboard history and resizing the window |
+| The checks run in one command | `moon check --all` completed 25 tasks on 2026-12-13. `moon run demo:browser` passed 24 checks |
 
 The text tests, the schema test and the render test of D2 were seen failing before the code they check. The browser check found two faults before they were fixed: a double-click on a selected shape did not start editing, and a shape under another's selection could not be chosen.
 
