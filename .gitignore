@@ -6,4 +6,5 @@ node_modules
 packages/editor/dist
 packages/editor/src/pkg
 packages/editor/LICENSE.md
+packages/editor/NOTICES.md
 apps/demo/web/dist

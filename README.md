@@ -19,7 +19,7 @@ Work is organised into [pipelines](docs/pipelines/README.md). Each one's spec re
 - `packages/editor` is the browser editor, as the package `@mempipe/deckify-editor`.
 - `apps/demo` is a page that uses the editor, with a collaboration server.
 
-Nothing is published to a registry.
+The editor package is published to npm. The crates are not published to a registry.
 
 ## Using it
 
