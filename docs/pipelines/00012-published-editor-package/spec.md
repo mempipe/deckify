@@ -6,12 +6,11 @@ These are not the builder's to change.
 
 - 2026-12-16, the request: the operator asked for an intent to release the editor by the technique docxify uses for its own.
 - 2026-12-16, approval: the operator approved the intent and asked for the work to start.
+- 2026-12-18, decisions: the operator approved D1 and D2.
 
 ## The package
 
 ### D1 — The package publishes to npm with its built files inside
-
-Proposed: awaiting operator approval.
 
 This follows [docxify 00016 D1](https://github.com/mempipe/docxify/blob/main/docs/pipelines/00016-published-editor-package/spec.md).
 
@@ -25,8 +24,6 @@ This follows [docxify 00016 D1](https://github.com/mempipe/docxify/blob/main/doc
 Measured on the packed file: 25 files, 649 kB packed and 2.9 MB installed. A project that installs it with npm gets 21 packages in all, 94 MB. The icons are 52 MB of that and Base UI 21 MB.
 
 ### D2 — The notices ship as a file, beside the copy the module embeds
-
-Proposed: awaiting operator approval.
 
 The build copies `crates/deckify-cli/NOTICES.md` beside the package as `NOTICES.md`, as it copies `LICENSE.md`. The copy is not committed.
 
