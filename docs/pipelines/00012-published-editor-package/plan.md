@@ -11,7 +11,7 @@ The goal is the outcome in the [intent](intent.md). The decisions are in the [sp
 5. **Say in the READMEs how to install the package and how to publish it.** Done.
 6. **Check a project outside the repository against the packed file** (D4). Done.
 7. **Publish `0.1.0` by hand with `publish.sh`.** To do, by the operator.
-8. **Set up the `npm` environment, admitting only `main`** (D3). To do, by the operator, before step 10.
+8. **Set up the `npm` environment, admitting only `main`** (D3). To do, by the operator, before step 11.
 9. **Name the trusted publisher on npmjs.com, with the environment** (D3). To do, by the operator, after step 7 and within two days before step 11.
 10. **Check a project outside the repository against the version on npm** (D4). To do, after step 7.
 11. **Publish a version from the workflow.** To do, by the operator, with the next version. It is the first run of the workflow, and it validates the trusted publisher.
