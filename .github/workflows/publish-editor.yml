@@ -12,7 +12,10 @@ permissions:
 
 jobs:
   publish:
-    if: github.ref == 'refs/heads/main'
+    # The repository's npm environment admits only main, and npm trusts only
+    # runs in that environment. A check in this file would not do: a branch
+    # can carry its own copy of the file without it.
+    environment: npm
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
