@@ -18,14 +18,15 @@ The goal is the outcome in the [intent](intent.md). The decisions are in the [sp
 
 ## What is verified, and by what
 
-Verified on 2026-12-16, at commit `bd062f6`.
+Verified on 2026-12-16, at commit `bd062f6`. The release guards were verified on 2026-12-19, at commit `7c08ad9`.
 
 | Outcome | Verified by |
 | --- | --- |
 | The package holds the built modules with their types, the stylesheet and the WebAssembly module | `npm pack` in `packages/editor`: 25 files, 649 kB packed, 2.9 MB installed. They are `dist/`, `LICENSE.md`, `NOTICES.md`, `README.md` and `package.json`. `dist/` holds `pkg/deckify_engine_wasm_bg.wasm`, `ui/styles.css`, and each module with its `.d.ts`. No source, test or fixture deck is inside |
 | It states its license, and the license text ships inside it | The packed file holds `LICENSE.md`, and the manifest names it |
 | Its third-party notices go with it | The outside project read `NOTICES.md` from the installed package, and it equalled what `engine.notices()` returned |
-| Publishing is one step, and the repository stores no credential | `packages/editor/publish.sh --dry-run`: the checks passed, `0.1.0` was not on npm, and npm 11.20.0 would publish the 25 files above, with checksum `506e6a18fd7b15a9c185252518f98981ed3da7e8`. With an uncommitted file in the checkout, the script stopped before any check |
+| Publishing is one step, and the repository stores no credential | `packages/editor/publish.sh --dry-run`: the checks passed, `0.1.0` was not on npm, and npm 11.20.0 would publish the 25 files above, with checksum `506e6a18fd7b15a9c185252518f98981ed3da7e8`. With an uncommitted file in the checkout, the script stopped before any check. At `7c08ad9`, off `main`: without `--dry-run` the script stopped before any check, and with it the dry run went ahead and would publish 25 files, with checksum `59eebb4f1b08526e2bc0ecb5f9a557d19c97aee5` |
+| It holds nothing private | At `7c08ad9`, before a dry run, a line was added to the built `dist/session.js` and a file to `src/pkg/`. The dry run rebuilt without moon's cache, the line was gone, and the stray file was not among the 25. `strings` finds no path under the home directory in the module, where the build before this fix held 72 under `~/.cargo`. Dependencies' paths now read `/cargo/registry/...` |
 | A project outside this repository can use it | The packed file, installed with npm 10.9.4 into an empty project outside the repository, under Node 22.22.1: 21 packages. The check in D4 passed. The deck's 3 slides drew, the unedited export was the deck's bytes, and the view-only edit was refused with "This deck is view only" |
 | Every check that passed before still passes | `moon check --all`: 25 tasks passed. `moon run demo:browser`, by hand in headless Chrome: 25 checks passed |
 
