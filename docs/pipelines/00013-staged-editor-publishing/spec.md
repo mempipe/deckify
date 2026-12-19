@@ -5,14 +5,13 @@
 These are not the builder's to change.
 
 - 2026-12-20, the request: npm warned against letting the trusted publisher run `npm publish`. The operator chose staging, so the trusted publisher allows only `npm stage publish`, and asked for the workflow to match.
+- 2026-12-20, decisions: the operator approved D1.
 
 ## Publishing
 
 ### D1 — `publish.sh` stages each version, and a maintainer approves it
 
 Overturns: 00012 D3
-
-Proposed: awaiting operator approval.
 
 00012 D3 ends with `publish.sh` running `npm publish`. It now runs `npm stage publish`. Everything before that stays as D3 records it: the `npm` environment, the stop for a commit that is not `main` as pushed, the stop for a version already on npm, the checks without moon's cache, and the check for home-directory paths.
 
