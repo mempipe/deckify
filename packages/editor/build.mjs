@@ -9,17 +9,24 @@
 
 import { execFileSync } from "node:child_process";
 import { cpSync, readFileSync, rmSync, statSync } from "node:fs";
+import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "../..");
-const run = (cmd, args, cwd) => execFileSync(cmd, args, { cwd, stdio: "inherit" });
+const run = (cmd, args, cwd, env = process.env) => execFileSync(cmd, args, { cwd, env, stdio: "inherit" });
 
-run("cargo", ["build", "-p", "deckify-engine-wasm", "--target", "wasm32-unknown-unknown", "--profile", "wasm"], root);
+// rustc writes each dependency's absolute source path into the module, which
+// would name the account that built it. Published bytes cannot be withdrawn.
+const cargoHome = process.env.CARGO_HOME ?? join(homedir(), ".cargo");
+const rustflags = [process.env.RUSTFLAGS, `--remap-path-prefix=${cargoHome}=/cargo`].filter(Boolean).join(" ");
+run("cargo", ["build", "-p", "deckify-engine-wasm", "--target", "wasm32-unknown-unknown", "--profile", "wasm"], root, { ...process.env, RUSTFLAGS: rustflags });
 const metadata = execFileSync("cargo", ["metadata", "--format-version", "1", "--no-deps"], { cwd: root, encoding: "utf8" });
 const wasm = join(JSON.parse(metadata).target_directory, "wasm32-unknown-unknown/wasm/deckify_engine_wasm.wasm");
+// dist/pkg/ is a copy of src/pkg/, so a file left there would be published.
+rmSync(join(here, "src/pkg"), { recursive: true, force: true });
 run("wasm-bindgen", ["--target", "web", "--out-dir", join(here, "src/pkg"), wasm], root);
 
 // A module removed from src/ must not stay importable from an earlier build.

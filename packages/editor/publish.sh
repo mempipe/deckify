@@ -6,14 +6,27 @@
 # The workflow in .github/workflows/publish-editor.yml runs this, and npm
 # trusts that workflow without a token. Run it by hand only for a publish the
 # workflow cannot make, signed in with `npm login`, from a clean checkout of
-# main. Arguments pass through to `npm publish`, so `--dry-run` shows what
-# would ship.
+# main as pushed. Arguments pass through to `npm publish`, so `--dry-run` shows
+# what would ship, from any commit.
 set -euo pipefail
 cd "$(dirname "$0")"
 
 if [ -n "$(git status --porcelain)" ]; then
   echo "The checkout has uncommitted changes. Publish from a clean checkout of main." >&2
   exit 1
+fi
+
+dry_run=false
+for arg in "$@"; do
+  if [ "$arg" = --dry-run ]; then dry_run=true; fi
+done
+# A version is never replaced, so it must be built from a commit on main.
+if [ "$(git rev-parse HEAD)" != "$(git ls-remote origin refs/heads/main | cut -f1)" ]; then
+  if [ "$dry_run" = false ]; then
+    echo "The checkout is not main as pushed to origin. Publish from there." >&2
+    exit 1
+  fi
+  echo "The checkout is not main as pushed to origin, so only a dry run goes ahead." >&2
 fi
 
 name=$(node -p "require('./package.json').name")
@@ -25,8 +38,14 @@ fi
 
 # Build, then run every check the package has, so what is published passed them.
 # The module's notices are checked against the generator, and its dependencies'
-# licenses against the allow list, in the crate that holds them.
-moon run editor:test editor:types deckify-cli:test deckify-cli:licenses
+# licenses against the allow list, in the crate that holds them. --force builds
+# again rather than trust outputs a cached run left, which may have been edited.
+moon run --force editor:test editor:types deckify-cli:test deckify-cli:licenses
+
+if grep -rqF -- "$HOME" dist; then
+  echo "dist/ holds a path under $HOME, which would name this machine. Nothing was published." >&2
+  exit 1
+fi
 
 # npm, not pnpm: npm makes the exchange with GitHub that trusted publishing needs.
 echo "Publishing $name@$version with npm $(npm --version)"
