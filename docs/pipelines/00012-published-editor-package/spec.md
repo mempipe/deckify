@@ -7,6 +7,8 @@ These are not the builder's to change.
 - 2026-12-16, the request: the operator asked for an intent to release the editor by the technique docxify uses for its own.
 - 2026-12-16, approval: the operator approved the intent and asked for the work to start.
 - 2026-12-18, decisions: the operator approved D1 and D2.
+- 2026-12-18, review: npm trusted any branch's copy of the workflow, because D3 named no environment. The operator ruled that publishing be tied to `main` by a GitHub environment that npm's trusted publisher names, and said the operator would set it up. D3 records it.
+- 2026-12-18, review: the workflow names its actions by tag, which upstream can move. The operator kept the tags, as docxify's workflow does.
 
 ## The package
 
@@ -39,10 +41,11 @@ This follows [docxify 00016 D2](https://github.com/mempipe/docxify/blob/main/doc
 
 - **No token.** npm trusts the workflow through GitHub's OIDC identity. The repository stores no npm secret.
 - **Provenance.** npm attaches a signed statement of the commit and workflow that built each version. It does this by itself for a public package published from a public repository.
-- **Only from `main`.** The job does not run when started from another branch.
-- **What it runs.** It installs the tools in `.prototools` and the Rust toolchain, installs `cargo-deny`, then runs `packages/editor/publish.sh`. The script stops if the checkout has uncommitted changes or the version is already on npm. It runs `moon run editor:test editor:types deckify-cli:test deckify-cli:licenses`, which builds first. So what is published passed the package's checks, its notices are current, and its Rust dependencies' licenses are on the allowed list. Then it runs `npm publish`.
+- **Only from `main`.** The job runs in the repository's `npm` environment, which admits only `main`, and npm's trusted publisher names that environment. npm then refuses a run from any other branch. A check in the workflow file would not do this, because a branch can carry its own copy of the file without the check.
+- **What it runs.** It installs the tools in `.prototools` and the Rust toolchain, installs `cargo-deny`, then runs `packages/editor/publish.sh`. The script stops if the checkout has uncommitted changes, if its commit is not `main` as pushed to GitHub, or if the version is already on npm. A dry run goes ahead from any commit, so what would ship can be seen before merging. It runs `moon run --force editor:test editor:types deckify-cli:test deckify-cli:licenses`, which builds first, without taking outputs from moon's cache. So what is published passed the package's checks, its notices are current, and its Rust dependencies' licenses are on the allowed list. Then it runs `npm publish`.
 - **npm, not pnpm, publishes.** npm 11.5.1 or later makes the OIDC exchange. `.prototools` already pinned npm 11.20.0, and `publish.sh` prints the npm version before it publishes.
 - **No toolchain cache.** A run that restored a cache written by another branch's run would publish what that cache holds. The cost is installing every tool, and building `wasm-bindgen-cli` and `cargo-deny`, on each run.
+- **Nothing in the package names the machine that built it.** rustc writes each dependency's absolute source path into the WebAssembly module, under Cargo's home directory, which is in the user's home. The build maps that directory to `/cargo`. `publish.sh` stops if any built file still holds the home directory's path. The build also clears `src/pkg/` before writing it, because `dist/pkg/` is a copy of it and a file left there would ship.
 - **The first version is published by hand.** npm sets up a trusted publisher only for a package that already exists. The operator signs in with `npm login` and runs `publish.sh`. The same script serves both, so the two paths do not drift.
 
 Two things differ from docxify's repository:
@@ -50,7 +53,9 @@ Two things differ from docxify's repository:
 - **`rust-toolchain.toml` now names the `wasm32-unknown-unknown` target.** It named none. A machine that had added the target by hand built the package, and a fresh runner would not have.
 - **The workflow installs `cargo-deny` in a step of its own.** docxify installs it through a moon task that its license check depends on. Here [00010 D4](../00010-third-party-notices/spec.md) records that it is installed with `cargo install`, as the README says. The workflow runs the README's command, so that decision stands. The version is then written in the README and in the workflow.
 
-On npmjs.com, the package's trusted publisher names the organization `mempipe`, the repository `deckify` and the workflow `publish-editor.yml`, with no environment. docxify's [00016 plan](https://github.com/mempipe/docxify/blob/main/docs/pipelines/00016-published-editor-package/plan.md) records what went wrong there, and it applies here:
+The `npm` environment is set up in the repository's settings before the workflow first runs, with a deployment branch rule for `main` alone. A job that names an environment that does not exist creates it with no rule, which would admit any branch.
+
+On npmjs.com, the package's trusted publisher names the organization `mempipe`, the repository `deckify`, the workflow `publish-editor.yml` and the environment `npm`. docxify's [00016 plan](https://github.com/mempipe/docxify/blob/main/docs/pipelines/00016-published-editor-package/plan.md) records what went wrong there, and it applies here:
 
 - npm does not check these names when they are saved, and they are case-sensitive.
 - The publisher must allow `npm publish`. npm leaves that off unless it is ticked.

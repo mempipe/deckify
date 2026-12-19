@@ -74,7 +74,12 @@ Raise the version in `package.json` on `main` first. Below `1.0.0`, a change tha
 
 Then run the **Publish editor** workflow from the repository's Actions tab, on `main`. It builds, runs the package's checks, and publishes the version with provenance. npm trusts the workflow, so there is no token. The workflow stops if the version is already on npm.
 
-The first version is published by hand, because npm sets up a trusted publisher only for a package that exists. The workflow runs `publish.sh`, and anyone with publish rights can run it the same way after `npm login`. `packages/editor/publish.sh --dry-run` lists what would ship. [Pipeline 00012](../../docs/pipelines/00012-published-editor-package/spec.md) records what ships and why.
+The first version is published by hand, because npm sets up a trusted publisher only for a package that exists. The workflow runs `publish.sh`, and anyone with publish rights can run it the same way after `npm login`, from `main` as pushed. `packages/editor/publish.sh --dry-run` lists what would ship, from any commit.
+
+npm trusts the workflow only from `main`. Two settings make that so:
+
+1. **In the repository's settings, under Environments,** an environment named `npm`. Under its deployment branches and tags, choose selected branches and add a rule for `main`. Set it up before the workflow first runs: a run that names a missing environment creates one that admits every branch.
+2. **On npmjs.com, in the package's trusted publisher,** the organization `mempipe`, the repository `deckify`, the workflow `publish-editor.yml` and the environment `npm`. npm does not check these names, and they are case-sensitive. Allow `npm publish`. A new publisher expires unless a publish uses it within about two days. [Pipeline 00012](../../docs/pipelines/00012-published-editor-package/spec.md) records what ships and why.
 
 ## Building and checking
 
