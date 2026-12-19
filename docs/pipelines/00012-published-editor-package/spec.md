@@ -9,6 +9,7 @@ These are not the builder's to change.
 - 2026-12-18, decisions: the operator approved D1 and D2.
 - 2026-12-18, review: npm trusted any branch's copy of the workflow, because D3 named no environment. The operator ruled that publishing be tied to `main` by a GitHub environment that npm's trusted publisher names, and said the operator would set it up. D3 records it.
 - 2026-12-18, review: the workflow names its actions by tag, which upstream can move. The operator kept the tags, as docxify's workflow does.
+- 2026-12-19, decisions: the operator approved D3 and D4.
 
 ## The package
 
@@ -34,8 +35,6 @@ The build copies `crates/deckify-cli/NOTICES.md` beside the package as `NOTICES.
 - **The package's npm dependencies are not inside it.** The TypeScript compiler writes each module without bundling. A host installs the dependencies from npm, each with its own license files. A host that bundles them carries their notices, as 00011 D9 says.
 
 ### D3 — A workflow publishes, and npm trusts it without a token
-
-Proposed: awaiting operator approval.
 
 This follows [docxify 00016 D2](https://github.com/mempipe/docxify/blob/main/docs/pipelines/00016-published-editor-package/spec.md). `.github/workflows/publish-editor.yml` publishes the version in `package.json`. The operator starts it by hand from the repository's Actions tab.
 
@@ -65,8 +64,6 @@ On npmjs.com, the package's trusted publisher names the organization `mempipe`, 
 - npm reviews a new package's first version, and for a few minutes the package holds only a placeholder version.
 
 ### D4 — A project outside the repository is checked in Node, from the packed file and then from npm
-
-Proposed: awaiting operator approval.
 
 The intent's outcome leaves it to the spec to say how an outside project was checked.
 
