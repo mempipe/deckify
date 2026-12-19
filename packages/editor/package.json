@@ -1,6 +1,6 @@
 {
   "name": "@mempipe/deckify-editor",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "A browser editor for PPTX, on slides as the deck engine draws them.",
   "license": "SEE LICENSE IN LICENSE.md",
   "repository": {
