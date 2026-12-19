@@ -1,6 +1,7 @@
 name: Publish editor
 
-# Publishes @mempipe/deckify-editor at the version in its package.json.
+# Stages @mempipe/deckify-editor at the version in its package.json, for a
+# maintainer to approve on npmjs.com.
 # npm trusts this workflow by its file name, so renaming it breaks publishing
 # until the package's trusted publisher on npmjs.com is changed to match.
 on:
