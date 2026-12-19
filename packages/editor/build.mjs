@@ -20,9 +20,11 @@ const run = (cmd, args, cwd, env = process.env) => execFileSync(cmd, args, { cwd
 
 // rustc writes each dependency's absolute source path into the module, which
 // would name the account that built it. Published bytes cannot be withdrawn.
+// The encoded form keeps a path with spaces whole, and replaces any RUSTFLAGS
+// set locally, which should not change what is published anyway.
 const cargoHome = process.env.CARGO_HOME ?? join(homedir(), ".cargo");
-const rustflags = [process.env.RUSTFLAGS, `--remap-path-prefix=${cargoHome}=/cargo`].filter(Boolean).join(" ");
-run("cargo", ["build", "-p", "deckify-engine-wasm", "--target", "wasm32-unknown-unknown", "--profile", "wasm"], root, { ...process.env, RUSTFLAGS: rustflags });
+const env = { ...process.env, CARGO_ENCODED_RUSTFLAGS: `--remap-path-prefix=${cargoHome}=/cargo` };
+run("cargo", ["build", "-p", "deckify-engine-wasm", "--target", "wasm32-unknown-unknown", "--profile", "wasm"], root, env);
 const metadata = execFileSync("cargo", ["metadata", "--format-version", "1", "--no-deps"], { cwd: root, encoding: "utf8" });
 const wasm = join(JSON.parse(metadata).target_directory, "wasm32-unknown-unknown/wasm/deckify_engine_wasm.wasm");
 // dist/pkg/ is a copy of src/pkg/, so a file left there would be published.
