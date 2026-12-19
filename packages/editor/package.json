@@ -1,7 +1,6 @@
 {
   "name": "@mempipe/deckify-editor",
-  "version": "0.0.0",
-  "private": true,
+  "version": "0.1.0",
   "description": "A browser editor for PPTX, on slides as the deck engine draws them.",
   "license": "SEE LICENSE IN LICENSE.md",
   "repository": {
@@ -11,8 +10,12 @@
   },
   "files": [
     "dist",
-    "LICENSE.md"
+    "LICENSE.md",
+    "NOTICES.md"
   ],
+  "publishConfig": {
+    "access": "public"
+  },
   "type": "module",
   "exports": {
     "./deckify_engine_wasm_bg.wasm": "./dist/pkg/deckify_engine_wasm_bg.wasm",

@@ -1,0 +1,30 @@
+name: Publish editor
+
+# Publishes @mempipe/deckify-editor at the version in its package.json.
+# npm trusts this workflow by its file name, so renaming it breaks publishing
+# until the package's trusted publisher on npmjs.com is changed to match.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    # The repository's npm environment admits only main, and npm trusts only
+    # runs in that environment. A check in this file would not do: a branch
+    # can carry its own copy of the file without it.
+    environment: npm
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: moonrepo/setup-toolchain@v0
+        with:
+          auto-install: true
+          # A publish builds from scratch rather than from a toolchain cache
+          # that another branch's run could have written.
+          cache: false
+      # The license check needs cargo-deny, at the version the README names.
+      - run: cargo install --locked cargo-deny@0.22.3
+      - run: packages/editor/publish.sh

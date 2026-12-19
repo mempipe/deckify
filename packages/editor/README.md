@@ -2,7 +2,13 @@
 
 The browser editor for PPTX, as a package. It wraps the deck engine's WebAssembly module, shows a deck's slides as the engine draws them, and lets people edit them, alone or together.
 
-It is built here, not published. The [demo's README](../../apps/demo/README.md) says what the editor does.
+It is published to npm:
+
+```bash
+npm install @mempipe/deckify-editor
+```
+
+The published package holds the built modules, their types, the stylesheet and the WebAssembly module, so a host needs no Rust toolchain. The [demo's README](../../apps/demo/README.md) says what the editor does.
 
 ## The React component
 
@@ -58,9 +64,24 @@ Without the component, a host builds its own interface on the modules:
 ## What a host provides
 
 - **The WebAssembly module.** `loadDeckEngine()` fetches `deckify_engine_wasm_bg.wasm` beside the package's modules. A bundler may move it; pass its URL then. In Node, pass its bytes.
-- **Licenses.** Keep the module's embedded notices intact. Make `engine.notices()` available to users alongside `LICENSE.md` and the license texts of the JavaScript dependencies you bundle. The [demo build](../../apps/demo/web/build.mjs) shows how.
+- **Licenses.** Keep the module's embedded notices intact. `NOTICES.md` in the package holds the same text that `engine.notices()` returns. Make it available to users alongside `LICENSE.md` and the license texts of the JavaScript dependencies you bundle. The [demo build](../../apps/demo/web/build.mjs) shows how.
 - **Yjs and y-protocols,** as peer dependencies, so the host, the editor and the provider share one copy.
 - **A collaboration server,** for `connect`. The demo's `web/collab-server.ts` is one.
+
+## Publishing
+
+Raise the version in `package.json` on `main` first. Below `1.0.0`, a change that breaks a host raises the second number, and anything else raises the third. A published version is never published again.
+
+Then run the **Publish editor** workflow from the repository's Actions tab, on `main`. It builds, runs the package's checks, and publishes the version with provenance. npm trusts the workflow, so there is no token. The workflow stops if the version is already on npm.
+
+The first version is published by hand, because npm sets up a trusted publisher only for a package that exists. The workflow runs `publish.sh`, and anyone with publish rights can run it the same way after `npm login`, from `main` as pushed. `packages/editor/publish.sh --dry-run` lists what would ship, from any commit.
+
+npm trusts the workflow only from `main`. Two settings make that so:
+
+1. **In the repository's settings, under Environments,** an environment named `npm`. Under its deployment branches and tags, choose selected branches and add a rule for `main`. Set it up before the workflow first runs: a run that names a missing environment creates one that admits every branch.
+2. **On npmjs.com, in the package's trusted publisher,** the organization `mempipe`, the repository `deckify`, the workflow `publish-editor.yml` and the environment `npm`. npm does not check these names, and they are case-sensitive. Allow `npm publish`. A new publisher expires unless a publish uses it within about two days.
+
+[Pipeline 00012](../../docs/pipelines/00012-published-editor-package/spec.md) records what ships and why.
 
 ## Building and checking
 
