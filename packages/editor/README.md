@@ -72,16 +72,19 @@ Without the component, a host builds its own interface on the modules:
 
 Raise the version in `package.json` on `main` first. Below `1.0.0`, a change that breaks a host raises the second number, and anything else raises the third. A published version is never published again.
 
-Then run the **Publish editor** workflow from the repository's Actions tab, on `main`. It builds, runs the package's checks, and publishes the version with provenance. npm trusts the workflow, so there is no token. The workflow stops if the version is already on npm.
+Then publish in two steps:
 
-The first version is published by hand, because npm sets up a trusted publisher only for a package that exists. The workflow runs `publish.sh`, and anyone with publish rights can run it the same way after `npm login`, from `main` as pushed. `packages/editor/publish.sh --dry-run` lists what would ship, from any commit.
+1. **Run the Publish editor workflow** from the repository's Actions tab, on `main`. It builds, runs the package's checks, and stages the version on npm. npm trusts the workflow, so there is no token. The workflow stops if the version is already on npm.
+2. **Approve the staged version** from the package's Staged Packages tab on npmjs.com, or with `npm stage approve <stage-id>`. Either asks for two-factor authentication. The version is public only once it is approved. npm enables the approve button when its malware scan of the upload finishes.
+
+The first version is published by hand, because npm sets up a trusted publisher only for a package that exists. The workflow runs `publish.sh`, and anyone with publish rights can run it the same way after `npm login`, from `main` as pushed. A version staged by hand is approved the same way. `packages/editor/publish.sh --dry-run` lists what would ship, from any commit.
 
 npm trusts the workflow only from `main`. Two settings make that so:
 
 1. **In the repository's settings, under Environments,** an environment named `npm`. Under its deployment branches and tags, choose selected branches and add a rule for `main`. Set it up before the workflow first runs: a run that names a missing environment creates one that admits every branch.
-2. **On npmjs.com, in the package's trusted publisher,** the organization `mempipe`, the repository `deckify`, the workflow `publish-editor.yml` and the environment `npm`. npm does not check these names, and they are case-sensitive. Allow `npm publish`. A new publisher expires unless a publish uses it within about two days.
+2. **On npmjs.com, in the package's trusted publisher,** the organization `mempipe`, the repository `deckify`, the workflow `publish-editor.yml` and the environment `npm`. npm does not check these names, and they are case-sensitive. Leave `npm publish` unticked, so the publisher can only stage. A new publisher expires unless a publish uses it within about two days.
 
-[Pipeline 00012](../../docs/pipelines/00012-published-editor-package/spec.md) records what ships and why.
+[Pipeline 00012](../../docs/pipelines/00012-published-editor-package/spec.md) records what ships and why. [Pipeline 00013](../../docs/pipelines/00013-staged-editor-publishing/spec.md) records why each version is staged.
 
 ## Building and checking
 

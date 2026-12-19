@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Publish @mempipe/deckify-editor to npm at the version in package.json.
+# Stage @mempipe/deckify-editor on npm at the version in package.json. It
+# reaches npm when a maintainer approves it on npmjs.com, with two-factor
+# authentication.
 #
 #   packages/editor/publish.sh
 #
@@ -54,9 +56,10 @@ if grep -rqF -- "$HOME" dist; then
 fi
 
 # npm, not pnpm: npm makes the exchange with GitHub that trusted publishing needs.
-echo "Publishing $name@$version with npm $(npm --version)"
+# The trusted publisher allows staging only.
+echo "Staging $name@$version with npm $(npm --version)"
 if [ "$dry_run" = true ]; then
-  npm publish --dry-run
+  npm stage publish --dry-run
 else
-  npm publish
+  npm stage publish
 fi
