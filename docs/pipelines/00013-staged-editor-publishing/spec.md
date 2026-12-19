@@ -12,6 +12,8 @@ These are not the builder's to change.
 
 Overturns: 00012 D3
 
+Proposed: awaiting operator approval.
+
 00012 D3 ends with `publish.sh` running `npm publish`. It now runs `npm stage publish`. Everything before that stays as D3 records it: the `npm` environment, the stop for a commit that is not `main` as pushed, the stop for a version already on npm, the checks without moon's cache, and the check for home-directory paths.
 
 - **Both paths stage.** The workflow and a run by hand use the same script, so the two paths do not drift. A version run by hand is approved the same way.
@@ -20,7 +22,7 @@ Overturns: 00012 D3
 - **The stop for a version already on npm does not see a staged version.** npm hides a staged version until it is approved. Its documentation says a version that is already staged cannot be published, and does not say what staging it again does. This is tolerated: running the workflow twice for one version is a slip the operator sees in the Staged Packages tab, and rejects there.
 - **The workflow's steps do not change.** npm names the action it allows in the trusted publisher, not in the workflow. Only the workflow's opening comment changes, to say it stages.
 
-These are not known yet, and the first run of the workflow shows them:
+The first run of the workflow, which staged `0.1.1`, settled two questions npm's documentation left open:
 
-- **Whether a staged version carries provenance.** npm attaches provenance to a version published by trusted publishing. Its documentation does not say whether a staged version gets it. Its code takes the same path for both.
-- **Whether staging validates a new trusted publisher.** npm says a new publisher must make its first successful publish within 2 days, or it expires and cannot be edited. Its documentation does not say whether a staged publish counts. The publisher was added before a version was ready, and npm asks for that publish before 2026-12-21, 16:07 UTC. If it expires, it is removed and added again when the next version is ready, as 00012 D3 advises.
+- **A staged version carries provenance,** as a published one does.
+- **Staging validates a new trusted publisher.** The publisher's status turned from pending validation to Valid after the run.
