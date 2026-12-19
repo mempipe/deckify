@@ -6,8 +6,8 @@
 # The workflow in .github/workflows/publish-editor.yml runs this, and npm
 # trusts that workflow without a token. Run it by hand only for a publish the
 # workflow cannot make, signed in with `npm login`, from a clean checkout of
-# main as pushed. Arguments pass through to `npm publish`, so `--dry-run` shows
-# what would ship, from any commit.
+# main as pushed. `--dry-run`, its one option, shows what would ship, from any
+# commit.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -16,10 +16,16 @@ if [ -n "$(git status --porcelain)" ]; then
   exit 1
 fi
 
-dry_run=false
-for arg in "$@"; do
-  if [ "$arg" = --dry-run ]; then dry_run=true; fi
-done
+# Nothing else reaches npm, which would read a later --no-dry-run or a
+# tarball's path in a way the checks here do not.
+case "$*" in
+  "") dry_run=false ;;
+  --dry-run) dry_run=true ;;
+  *)
+    echo "Usage: publish.sh [--dry-run]" >&2
+    exit 1
+    ;;
+esac
 # A version is never replaced, so it must be built from a commit on main.
 if [ "$(git rev-parse HEAD)" != "$(git ls-remote origin refs/heads/main | cut -f1)" ]; then
   if [ "$dry_run" = false ]; then
@@ -49,4 +55,8 @@ fi
 
 # npm, not pnpm: npm makes the exchange with GitHub that trusted publishing needs.
 echo "Publishing $name@$version with npm $(npm --version)"
-npm publish "$@"
+if [ "$dry_run" = true ]; then
+  npm publish --dry-run
+else
+  npm publish
+fi
