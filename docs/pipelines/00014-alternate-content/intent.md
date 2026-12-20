@@ -45,4 +45,4 @@ The outcome is true when:
 
 ## Open questions
 
-- Should the inspection report what the selected content holds, such as a picture? It would let an agent tell an equation or an ink stroke from other markup. Or should it keep reporting only the element name, as it does now?
+None.
