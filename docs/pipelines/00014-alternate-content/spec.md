@@ -14,15 +14,17 @@ These are not the builder's to change.
 
 Proposed: awaiting operator approval.
 
-The rule is [ECMA-376](https://ecma-international.org/publications-and-standards/standards/ecma-376/) Part 3, Markup Compatibility and Extensibility, 5th edition, December 2015. The clause numbers are not yet confirmed from the text. For an `mc:AlternateContent`, the engine selects:
+The rule is [ECMA-376](https://ecma-international.org/publications-and-standards/standards/ecma-376/) Part 3, Markup Compatibility and Extensibility, 5th edition, December 2015, §9.3. For an `mc:AlternateContent`, the engine selects:
 
 1. **the first `mc:Choice` whose `Requires` names only namespaces the engine understands;**
 2. **otherwise the `mc:Fallback`;**
 3. **otherwise nothing.**
 
+§9.4, item 3b, replaces the `mc:AlternateContent` with the content of the selected branch, and removes it when no branch is selected.
+
 `Requires` lists namespace prefixes, separated by white space. Each prefix is resolved where the `mc:Choice` is, so a declaration on the Choice itself counts.
 
-**The namespaces the engine understands** are the ones its shape reader models:
+**The namespaces the engine understands** are the ones its shape reader models. Part 3 calls this set the application configuration (§3.1), and the namespaces in it understood namespaces (§3.7):
 
 - PresentationML, `http://schemas.openxmlformats.org/presentationml/2006/main`;
 - DrawingML, `http://schemas.openxmlformats.org/drawingml/2006/main`;
@@ -30,7 +32,7 @@ The rule is [ECMA-376](https://ecma-international.org/publications-and-standards
 
 Every Office extension is outside that set, such as `p14`, `a14` and VML. So every `mc:AlternateContent` in the fixtures selects its fallback.
 
-**A Choice with no `Requires`, or with a prefix that is not declared, is not selected.** Such markup does not conform. Skipping the Choice takes the branch every reader can use.
+**A Choice with no `Requires`, or with a prefix that is not declared, is not selected.** Such markup does not conform: §7.6 requires `Requires` to list one or more namespace prefixes. Skipping the Choice takes the branch every reader can use.
 
 **Why not always take the fallback.** It gives the same drawing for every fixture, and it is a line shorter. But a Choice that needs only what the engine reads is content the rule says to show, and 00011 D8 makes the standard primary.
 

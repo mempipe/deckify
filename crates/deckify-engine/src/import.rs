@@ -677,10 +677,10 @@ fn legacy_parts(package: &Package, slide: &str) -> Option<(Vec<PartXml>, Vec<Leg
 /// those its shape reader models.
 const UNDERSTOOD: [&str; 3] = [P, A, R];
 
-/// The branch of `mc:AlternateContent` that ECMA-376 Part 3 has a consumer
-/// process: the first `mc:Choice` whose every required namespace it
+/// The branch of `mc:AlternateContent` that ECMA-376 Part 3 §9.3 has a
+/// consumer process: the first `mc:Choice` whose every required namespace it
 /// understands, otherwise the `mc:Fallback`. A Choice that requires nothing,
-/// or a prefix no one declared, does not conform and is not selected.
+/// or a prefix no one declared, does not conform (§7.6) and is not selected.
 fn selected_branch<'a, 'input>(alternate: Node<'a, 'input>) -> Option<Node<'a, 'input>> {
     if !xml::is(alternate, MC, "AlternateContent") {
         return None;
