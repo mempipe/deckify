@@ -57,5 +57,7 @@ Proposed: awaiting operator approval.
 
 A graphic frame that holds an embedded object is drawn as the picture of the `p:oleObj` that D1's selection gives. That is the image its `p:pic` fills with. Without such a picture, the frame is still drawn as an outline labelled `ole`.
 
+- **The picture is drawn as a `p:pic`'s is.** An image a browser shows is embedded. Any other is named by its content type, as [00002](../00002-slide-render/spec.md) names one.
+- **The fixture's object is named, not shown.** Its picture in `zenodo-5007775-ole-figures.pptx` is EMF, so it is drawn as an outline labelled `picture: image/x-emf`. The engine draws no EMF anywhere. Two of the 19 real-world decks hold EMF images, 8 in all. This does not meet the intent's outcome for the object, and is brought to the operator.
 - **The picture fills the graphic frame,** not the frame its own `p:pic` states. The graphic frame is what a move or a resize changes. [00008 D1](../00008-embedded-object-frames/spec.md#d1--a-moved-embedded-object-leaves-no-legacy-shape-behind) writes the picture's own frame equal to it on export.
 - **A `p:oleObj` outside any `mc:AlternateContent` is drawn the same way.** It is the only branch there is, and the same code reads it.
