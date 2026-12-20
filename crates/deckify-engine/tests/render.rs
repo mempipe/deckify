@@ -1,7 +1,7 @@
 mod common;
 
 use common::*;
-use deckify_engine::render;
+use deckify_engine::{Support, render};
 use roxmltree::{Document, Node};
 use serde_json::json;
 
@@ -1560,4 +1560,253 @@ fn drawn_text_names_each_paragraph_and_where_each_inline_starts() {
             ("span", "11", true)
         ]
     );
+}
+
+/// The `mc:AlternateContent` on the second slide of `basic.pptx`.
+const ALTERNATE: &str = r#"<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice xmlns:x="urn:example:unknown" Requires="x"><x:thing/></mc:Choice><mc:Fallback><p:sp><p:nvSpPr><p:cNvPr id="12" name="Fallback"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr/></p:sp></mc:Fallback></mc:AlternateContent>"#;
+
+/// A picture of `basic.pptx`'s image, `x` points from the left of its space.
+fn dot(x: i64) -> String {
+    format!(
+        r#"<p:pic><p:nvPicPr><p:cNvPr id="20" name="Dot"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="rId2"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm><a:off x="{}" y="0"/><a:ext cx="127000" cy="127000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>"#,
+        x * 12700
+    )
+}
+
+/// `basic.pptx` with its second slide's `mc:AlternateContent` holding
+/// `branches`, and a shape after it.
+fn alternate(branches: &str) -> Session {
+    let after = r#"<p:sp><p:nvSpPr><p:cNvPr id="30" name="After"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr/></p:sp>"#;
+    Session::open(&patched(
+        &fixture("basic.pptx"),
+        "ppt/slides/slide2.xml",
+        ALTERNATE,
+        &format!(
+            r#"<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">{branches}</mc:AlternateContent>{after}"#
+        ),
+    ))
+}
+
+/// The images drawn for what stands in place of the shape `owner`, each as
+/// its left edge in points.
+fn images_for(page: &Document, owner: &str) -> Vec<f64> {
+    let prefix = format!("{owner}/");
+    page.descendants()
+        .filter(|n| n.has_tag_name("image"))
+        .filter(|n| {
+            n.ancestors()
+                .find_map(|a| a.attribute("data-shape"))
+                .is_some_and(|id| id.starts_with(&prefix))
+        })
+        .map(|n| n.attribute("x").unwrap().parse().unwrap())
+        .collect()
+}
+
+#[test]
+fn alternate_content_draws_the_first_choice_the_engine_understands_or_else_its_fallback() {
+    let p = r#"xmlns:pp="http://schemas.openxmlformats.org/presentationml/2006/main""#;
+    let cases: [(String, &[f64]); 6] = [
+        (
+            format!(
+                r#"<mc:Choice Requires="x">{}</mc:Choice><mc:Fallback>{}</mc:Fallback>"#,
+                dot(100),
+                dot(200)
+            ),
+            &[200.0],
+        ),
+        (
+            format!(
+                r#"<mc:Choice Requires="x">{}</mc:Choice><mc:Choice Requires="p">{}</mc:Choice><mc:Fallback>{}</mc:Fallback>"#,
+                dot(100),
+                dot(300),
+                dot(200)
+            ),
+            &[300.0],
+        ),
+        // Every namespace a Choice requires must be understood.
+        (
+            format!(
+                r#"<mc:Choice Requires="p x">{}</mc:Choice><mc:Fallback>{}</mc:Fallback>"#,
+                dot(100),
+                dot(200)
+            ),
+            &[200.0],
+        ),
+        // A prefix is resolved where the Choice is.
+        (
+            format!(
+                r#"<mc:Choice {p} Requires="pp">{}</mc:Choice><mc:Fallback>{}</mc:Fallback>"#,
+                dot(300),
+                dot(200)
+            ),
+            &[300.0],
+        ),
+        // A Choice that requires nothing, or a prefix no one declared, does
+        // not conform, and is not selected.
+        (
+            format!(
+                r#"<mc:Choice>{}</mc:Choice><mc:Choice Requires="undeclared">{}</mc:Choice><mc:Fallback>{}</mc:Fallback>"#,
+                dot(100),
+                dot(300),
+                dot(200)
+            ),
+            &[200.0],
+        ),
+        (
+            format!(r#"<mc:Choice Requires="x">{}</mc:Choice>"#, dot(100)),
+            &[],
+        ),
+    ];
+    for (branches, expected) in cases {
+        let session = alternate(&branches);
+        let pages = drawn(&session);
+        let page = Document::parse(&pages[1]).unwrap();
+        assert_eq!(
+            images_for(&page, "slide:257/shape:11"),
+            expected,
+            "{branches}"
+        );
+
+        // The inspection, and the shapes after it, are as they were.
+        let deck = session.deck();
+        let opaque = deck.shape(&id("slide:257/shape:11")).unwrap();
+        assert_eq!(opaque.support, Support::Opaque);
+        assert_eq!(opaque.element.as_deref(), Some("mc:AlternateContent"));
+        assert!(opaque.children.is_empty() && opaque.frame.is_none());
+        assert_eq!(named(&session, 1, "After"), "slide:257/shape:12");
+    }
+}
+
+#[test]
+fn selected_content_is_drawn_in_its_groups_space_without_a_frame() {
+    let session = Session::open(&patched(
+        &fixture("basic.pptx"),
+        "ppt/slides/slide2.xml",
+        "</p:grpSp>",
+        &format!(
+            r#"<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice Requires="x"/><mc:Fallback>{}</mc:Fallback></mc:AlternateContent></p:grpSp>"#,
+            dot(100)
+        ),
+    ));
+    let pages = drawn(&session);
+    let page = Document::parse(&pages[1]).unwrap();
+    // The group is at 8,000,000 EMU and its child space starts at 0.
+    let in_group = (8_000_000.0 + 100.0 * 12700.0) / 12700.0;
+    assert_eq!(images_for(&page, "slide:257/shape:9"), [in_group]);
+    let dashed = page
+        .descendants()
+        .filter(|n| n.attribute("stroke-dasharray").is_some())
+        .any(|n| {
+            n.ancestors()
+                .find_map(|a| a.attribute("data-shape"))
+                .is_some_and(|id| id.starts_with("slide:257/shape:9/"))
+        });
+    assert!(!dashed, "selected content is drawn with a dashed frame");
+}
+
+#[test]
+fn a_selected_placeholder_without_a_frame_takes_its_layouts() {
+    let equation = r#"<p:sp><p:nvSpPr><p:cNvPr id="12" name="Equation"/><p:cNvSpPr/><p:nvPr><p:ph type="title"/></p:nvPr></p:nvSpPr><p:spPr><a:blipFill><a:blip r:embed="rId2"/><a:stretch><a:fillRect/></a:stretch></a:blipFill><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:sp>"#;
+    let session = alternate(&format!(
+        r#"<mc:Choice Requires="x"/><mc:Fallback>{equation}</mc:Fallback>"#
+    ));
+    let pages = drawn(&session);
+    let page = Document::parse(&pages[1]).unwrap();
+    let title = session
+        .deck()
+        .shape(&id("slide:257/shape:1"))
+        .unwrap()
+        .frame
+        .unwrap();
+    assert_eq!(
+        images_for(&page, "slide:257/shape:11"),
+        [title.x as f64 / 12700.0]
+    );
+}
+
+fn real_world_bytes(name: &str) -> Vec<u8> {
+    std::fs::read(format!(
+        "{}/../../fixtures/real-world/{name}",
+        env!("CARGO_MANIFEST_DIR")
+    ))
+    .unwrap()
+}
+
+fn real_world(name: &str) -> Session {
+    Session::open(&real_world_bytes(name))
+}
+
+#[test]
+fn the_fixtures_ink_and_equations_are_drawn_from_their_fallbacks() {
+    for (deck, expected) in [
+        ("zenodo-19727840-ink.pptx", 77),
+        ("zenodo-15563088-lesson-with-math.pptx", 2),
+    ] {
+        let session = real_world(deck);
+        let images: usize = drawn(&session)
+            .iter()
+            .map(|page| {
+                let page = Document::parse(page).unwrap();
+                page.descendants()
+                    .filter(|n| n.has_tag_name("image"))
+                    .filter(|n| {
+                        n.ancestors()
+                            .find_map(|a| a.attribute("data-shape"))
+                            .is_some_and(|id| id.contains("/drawn:"))
+                    })
+                    .count()
+            })
+            .sum();
+        assert_eq!(images, expected, "{deck}");
+    }
+}
+
+#[test]
+fn an_embedded_object_is_drawn_as_its_picture() {
+    let ole = "zenodo-5007775-ole-figures.pptx";
+    // The object's picture as the fixture holds it, then as if a browser
+    // could show it.
+    let emf = real_world_bytes(ole);
+    let png = rezip(&emf, |name, data| match name {
+        "[Content_Types].xml" => Some(
+            String::from_utf8(data)
+                .unwrap()
+                .replace(
+                    r#""emf" ContentType="image/x-emf""#,
+                    r#""emf" ContentType="image/png""#,
+                )
+                .into_bytes(),
+        ),
+        _ => Some(data),
+    });
+    for (bytes, shown) in [(emf, Some("picture: image/x-emf")), (png, None)] {
+        let session = Session::open(&bytes);
+        let deck = session.deck();
+        let (slide, object) = (deck.slides.iter().enumerate())
+            .find_map(|(i, s)| {
+                let found = s.shapes.iter().find(|s| {
+                    s.graphic.as_deref()
+                        == Some("http://schemas.openxmlformats.org/presentationml/2006/ole")
+                })?;
+                Some((i, found.id.clone()))
+            })
+            .unwrap();
+        let pages = drawn(&session);
+        let page = Document::parse(&pages[slide]).unwrap();
+        let object = shape(&page, object.as_str());
+        let image = object.descendants().find(|n| n.has_tag_name("image"));
+        match shown {
+            Some(label) => {
+                assert!(image.is_none());
+                assert_eq!(shown_text(object), label);
+            }
+            None => {
+                let image = image.expect("the object's picture");
+                let at = ["x", "y", "width", "height"]
+                    .map(|name| image.attribute(name).unwrap().parse::<f64>().unwrap());
+                assert_eq!(at, outline(object));
+                assert_eq!(shown_text(object), "");
+            }
+        }
+    }
 }

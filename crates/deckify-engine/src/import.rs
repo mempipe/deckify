@@ -168,6 +168,13 @@ pub(crate) struct SourceShape {
     pub children: Vec<SourceShape>,
     pub look: Look,
     pub embedded: Option<Embedded>,
+    /// For an embedded object, the image of the picture its selected
+    /// `p:oleObj` holds.
+    pub object_image: Option<String>,
+    /// For `mc:AlternateContent`, the shapes of the branch it selects. Only
+    /// the drawing shows them. They are numbered on their own, so the shapes
+    /// after them keep their IDs.
+    pub selected: Vec<SourceShape>,
     /// Why neither this shape's frame nor that of a group holding it can be
     /// set: it holds an embedded object whose legacy shape cannot be removed.
     pub frame_lock: Option<&'static str>,
@@ -666,6 +673,52 @@ fn legacy_parts(package: &Package, slide: &str) -> Option<(Vec<PartXml>, Vec<Leg
     Some((parts, shapes))
 }
 
+/// The namespaces a `mc:Choice` may require for the engine to select it:
+/// those its shape reader models.
+const UNDERSTOOD: [&str; 3] = [P, A, R];
+
+/// The branch of `mc:AlternateContent` that ECMA-376 Part 3 has a consumer
+/// process: the first `mc:Choice` whose every required namespace it
+/// understands, otherwise the `mc:Fallback`. A Choice that requires nothing,
+/// or a prefix no one declared, does not conform and is not selected.
+fn selected_branch<'a, 'input>(alternate: Node<'a, 'input>) -> Option<Node<'a, 'input>> {
+    if !xml::is(alternate, MC, "AlternateContent") {
+        return None;
+    }
+    xml::elements(alternate).find(|branch| {
+        if xml::is(*branch, MC, "Fallback") {
+            return true;
+        }
+        if !xml::is(*branch, MC, "Choice") {
+            return false;
+        }
+        let Some(requires) = branch.attribute("Requires") else {
+            return false;
+        };
+        let mut prefixes = requires.split_whitespace().peekable();
+        prefixes.peek().is_some()
+            && prefixes.all(|prefix| {
+                branch
+                    .lookup_namespace_uri(Some(prefix))
+                    .is_some_and(|uri| UNDERSTOOD.contains(&uri))
+            })
+    })
+}
+
+/// The elements a consumer processes in `parent`: each `mc:AlternateContent`
+/// stands for the elements of the branch it selects.
+fn processed<'a, 'input>(parent: Node<'a, 'input>) -> Vec<Node<'a, 'input>> {
+    xml::elements(parent)
+        .flat_map(|e| {
+            if xml::is(e, MC, "AlternateContent") {
+                selected_branch(e).map(processed).unwrap_or_default()
+            } else {
+                vec![e]
+            }
+        })
+        .collect()
+}
+
 impl ShapeReader<'_> {
     fn children(&mut self, parent: Node) -> Vec<SourceShape> {
         let skipped = ["nvGrpSpPr", "grpSpPr", "extLst"];
@@ -704,10 +757,17 @@ impl ShapeReader<'_> {
             children: Vec::new(),
             look: Look::default(),
             embedded: None,
+            object_image: None,
+            selected: Vec::new(),
             frame_lock: None,
         };
         if kind == ShapeKind::Opaque {
             shape.element = Some(xml::display_name(el));
+            if let Some(branch) = selected_branch(el) {
+                let ordinal = std::mem::take(&mut self.ordinal);
+                shape.selected = xml::elements(branch).map(|e| self.shape(e)).collect();
+                self.ordinal = ordinal;
+            }
             return shape;
         }
 
@@ -786,6 +846,13 @@ impl ShapeReader<'_> {
                     xml::child(el, A, "graphic").and_then(|g| xml::child(g, A, "graphicData"));
                 shape.graphic = data.and_then(|d| d.attribute("uri")).map(str::to_string);
                 if let Some(data) = data.filter(|_| shape.graphic.as_deref() == Some(OLE)) {
+                    shape.object_image = (processed(data).into_iter())
+                        .find(|e| xml::is(*e, P, "oleObj"))
+                        .and_then(|object| xml::child(object, P, "pic"))
+                        .and_then(|pic| xml::child(pic, P, "blipFill"))
+                        .and_then(|fill| xml::child(fill, A, "blip"))
+                        .and_then(|blip| blip.attribute((R, "embed")))
+                        .and_then(|rid| picture_part(self.package, self.part, rid));
                     let embedded = self.embedded(data);
                     shape.frame_lock = embedded.as_ref().err().copied();
                     shape.embedded = embedded.ok();

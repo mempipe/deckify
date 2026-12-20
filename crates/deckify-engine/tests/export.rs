@@ -371,3 +371,37 @@ fn an_embedded_object_whose_legacy_shape_cannot_be_removed_cannot_be_moved() {
         }
     }
 }
+
+#[test]
+fn alternate_content_is_exported_as_it_was_on_an_edited_slide() {
+    // One `mc:AlternateContent` on the slide, and one in a group.
+    let alternate = |name: &str| {
+        format!(
+            r#"<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice xmlns:u="urn:deckify-test:unknown" Requires="u"><u:thing/></mc:Choice><mc:Fallback><p:pic><p:nvPicPr><p:cNvPr id="40" name="{name}"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="rId2"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="127000" cy="127000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic></mc:Fallback></mc:AlternateContent>"#
+        )
+    };
+    let bytes = patched(
+        &fixture("basic.pptx"),
+        "ppt/slides/slide2.xml",
+        "</p:grpSp>",
+        &format!(
+            "{}</p:grpSp>{}",
+            alternate("In a group"),
+            alternate("On the slide")
+        ),
+    );
+    let mut s = Session::open(&bytes);
+    s.apply(&commands(json!([
+        {"type": "move_shape", "shape": "slide:257/shape:6", "x": 12, "y": 34},
+        {"type": "move_shape", "shape": "slide:257/shape:3", "x": 56, "y": 78},
+        {"type": "insert_text", "at": {"paragraph": "slide:257/shape:3/p:0", "offset": 3}, "text": "!"},
+    ])));
+    let exported = s.export();
+    let report = deckify_engine::validate_package(&exported);
+    assert!(report.valid, "{:?}", report.issues);
+    let slide = part_text(&exported, "ppt/slides/slide2.xml");
+    assert!(slide.contains("<a:t>Box! &amp; more</a:t>"), "{slide}");
+    for name in ["In a group", "On the slide"] {
+        assert!(slide.contains(&alternate(name)), "{name}: {slide}");
+    }
+}

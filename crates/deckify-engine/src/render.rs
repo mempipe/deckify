@@ -286,6 +286,20 @@ fn draw(
     layer: Layer,
     svg: &mut String,
 ) {
+    if let Origin::Own(source) = origin
+        && !shape.drawn.is_empty()
+    {
+        // No one can select what stands in for the markup, so it is drawn
+        // without the dashed frame of a shape the editor can select.
+        let layer = Layer {
+            framed: false,
+            ..layer
+        };
+        for (shape, source) in shape.drawn.iter().zip(&source.selected) {
+            draw(context, shape, Origin::Own(source), space, layer, svg);
+        }
+        return;
+    }
     let Some(frame) = &shape.frame else {
         return;
     };
@@ -435,10 +449,16 @@ fn draw(
                 table(context, shape, grid, at, layer.framed, svg);
             }
         }
-        ShapeKind::Graphic => {
-            let uri = shape.graphic.as_deref().unwrap_or("graphic");
-            label(at, uri.rsplit('/').next().unwrap_or(uri), svg);
-        }
+        ShapeKind::Graphic => match origin {
+            Origin::Own(SourceShape {
+                object_image: Some(part),
+                ..
+            }) => image(base, part, at, svg),
+            _ => {
+                let uri = shape.graphic.as_deref().unwrap_or("graphic");
+                label(at, uri.rsplit('/').next().unwrap_or(uri), svg);
+            }
+        },
         _ => {}
     }
     if clipped {
