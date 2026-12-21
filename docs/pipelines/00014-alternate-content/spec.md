@@ -7,12 +7,11 @@ These are not the builder's to change.
 - 2026-12-20, number: the operator chose 00014 for this pipeline. The earlier 00014 draft, in closed PR #28, never reached `main`.
 - 2026-12-20, what the inspection reports: the intent asked, "Should the inspection report what the selected content holds, such as a picture? It would let an agent tell an equation or an ink stroke from other markup. Or should it keep reporting only the element name, as it does now?" The operator ruled that the inspection keeps reporting only the element name for now.
 - 2026-12-20, approval: the operator approved the intent.
+- 2026-12-21, the embedded object: the operator accepted that the fixture's object is named by its content type, because its picture is EMF. Drawing EMF is deferred, and tracked in [issue 29](https://github.com/mempipe/deckify/issues/29). It comes back when a pipeline takes up that item.
 
 ## Selection
 
 ### D1 — The engine selects a branch by the rule of Part 3
-
-Proposed: awaiting operator approval.
 
 The rule is [ECMA-376](https://ecma-international.org/publications-and-standards/standards/ecma-376/) Part 3, Markup Compatibility and Extensibility, 5th edition, December 2015, §9.3. For an `mc:AlternateContent`, the engine selects:
 
@@ -42,8 +41,6 @@ Every Office extension is outside that set, such as `p14`, `a14` and VML. So eve
 
 ### D2 — The selected content is drawn, and nothing else sees it
 
-Proposed: awaiting operator approval.
-
 The shapes in the selected branch are read as a slide's shapes are. The drawing draws them where the `mc:AlternateContent` stands, inside the same group, in the same space. Nothing else changes:
 
 - **The inspection is unchanged.** The `mc:AlternateContent` is still one opaque shape with its element name, as the operator ruled. The selected shapes sit in a field of the deck that is not serialized.
@@ -55,11 +52,9 @@ The shapes in the selected branch are read as a slide's shapes are. The drawing 
 
 ### D3 — An embedded object is drawn as the picture of its selected `p:oleObj`
 
-Proposed: awaiting operator approval.
-
 A graphic frame that holds an embedded object is drawn as the picture of the `p:oleObj` that D1's selection gives. That is the image its `p:pic` fills with. Without such a picture, the frame is still drawn as an outline labelled `ole`.
 
 - **The picture is drawn as a `p:pic`'s is.** An image a browser shows is embedded. Any other is named by its content type, as [00002](../00002-slide-render/spec.md) names one.
-- **The fixture's object is named, not shown.** Its picture in `zenodo-5007775-ole-figures.pptx` is EMF, so it is drawn as an outline labelled `picture: image/x-emf`. The engine draws no EMF anywhere. Two of the 19 real-world decks hold EMF images, 8 in all. This does not meet the intent's outcome for the object, and is brought to the operator.
+- **The fixture's object is named, not shown.** Its picture in `zenodo-5007775-ole-figures.pptx` is EMF, so it is drawn as an outline labelled `picture: image/x-emf`. The engine draws no EMF anywhere. Two of the 19 real-world decks hold EMF images, 8 in all. So the intent's outcome is not met for this object. The operator accepted that and deferred drawing EMF, as recorded above.
 - **The picture fills the graphic frame,** not the frame its own `p:pic` states. The graphic frame is what a move or a resize changes. [00008 D1](../00008-embedded-object-frames/spec.md#d1--a-moved-embedded-object-leaves-no-legacy-shape-behind) writes the picture's own frame equal to it on export.
 - **A `p:oleObj` outside any `mc:AlternateContent` is drawn the same way.** It is the only branch there is, and the same code reads it.
