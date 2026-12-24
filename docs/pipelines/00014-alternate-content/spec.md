@@ -52,17 +52,6 @@ The shapes in the selected branch are read as a slide's shapes are. The drawing 
 - **A selected placeholder with no frame of its own takes its layout's,** as a slide's placeholder does. Both equations in `zenodo-15563088-lesson-with-math.pptx` are such placeholders.
 - **The selected shapes carry no dashed frame.** The dashed frame marks a shape the editor can select. These cannot be selected, as a layout's shapes cannot.
 
-### D4 — What the selected content draws stays out of the way
-
-Proposed: awaiting operator approval.
-
-The review of D2's build found two ways the selected content got in the way:
-
-- **A click passes through the selected shapes** to the shape under them. Unlike a layout's shapes, they are drawn over the slide's. Without this, a click on an ink stroke over a slide's text does not reach the text, and the editor clears the selection instead.
-- **A layout's or master's placeholder in the selected branch is not drawn,** since [00004 D3](../00004-fills-and-backgrounds/spec.md#d3--a-slides-background-and-the-shapes-behind-it) shows a layout's and master's placeholders only through the slide's. Without this, the placeholder's prompt shows on every slide using that layout.
-
-A placeholder inside a group on a layout or master is still drawn, with or without alternate content. That gap is 00004's, and is tracked on the pull request.
-
 ### D3 — An embedded object is drawn as the picture of its selected `p:oleObj`
 
 Overturns: 00002 D2, which labels an embedded object `ole`.
@@ -73,3 +62,14 @@ A graphic frame that holds an embedded object is drawn as the picture of the `p:
 - **The fixture's object is named, not shown.** Its picture in `zenodo-5007775-ole-figures.pptx` is EMF, so it is drawn as an outline labelled `picture: image/x-emf`. The engine draws no EMF anywhere. Two of the 19 real-world decks hold EMF images, 8 in all. So the intent's outcome is not met for this object. The operator accepted that and deferred drawing EMF, as recorded above.
 - **The picture fills the graphic frame,** not the frame its own `p:pic` states. The graphic frame is what a move or a resize changes. [00008 D1](../00008-embedded-object-frames/spec.md#d1--a-moved-embedded-object-leaves-no-legacy-shape-behind) writes the picture's own frame equal to it on export.
 - **A `p:oleObj` outside any `mc:AlternateContent` is drawn the same way.** It is the only branch there is, and the same code reads it.
+
+### D4 — What the selected content draws stays out of the way
+
+Proposed: awaiting operator approval.
+
+The review of D2's build found two ways the selected content got in the way:
+
+- **A click passes through the selected shapes** to the shape under them. Unlike a layout's shapes, they are drawn over the slide's. Without this, a click on an ink stroke over a slide's text does not reach the text, and the editor clears the selection instead.
+- **A layout's or master's placeholder in the selected branch is not drawn,** since [00004 D3](../00004-fills-and-backgrounds/spec.md#d3--a-slides-background-and-the-shapes-behind-it) shows a layout's and master's placeholders only through the slide's. Without this, the placeholder's prompt shows on every slide using that layout.
+
+A placeholder inside a group on a layout or master is still drawn, with or without alternate content. That gap is 00004's, and is tracked in the review follow-ups of [pull request 31](https://github.com/mempipe/deckify/pull/31).
