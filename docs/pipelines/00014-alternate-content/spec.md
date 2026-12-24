@@ -41,16 +41,21 @@ Every Office extension is outside that set, such as `p14`, `a14` and VML. So eve
 
 ### D2 — The selected content is drawn, and nothing else sees it
 
+Overturns: 00002 D2, which draws nothing for opaque markup.
+
 The shapes in the selected branch are read as a slide's shapes are. The drawing draws them where the `mc:AlternateContent` stands, inside the same group, in the same space. Nothing else changes:
 
-- **The inspection is unchanged.** The `mc:AlternateContent` is still one opaque shape with its element name, as the operator ruled. The selected shapes sit in a field of the deck that is not serialized.
+- **The inspection is unchanged.** The `mc:AlternateContent` is still one opaque shape with its element name, as the operator ruled. The drawing reads the selected shapes when it draws them, so the inspected deck never holds them.
 - **No command reaches them.** A command finds a shape through the inspection's shapes and their children, and the selected shapes are in neither.
 - **The export copies the markup as it was.** It walks a shape's children, not the selected shapes, so nothing in them is written.
 - **Later shapes keep their IDs.** A shape's ID counts the shapes before it on its slide. The selected shapes are counted on their own, under the ID of their `mc:AlternateContent`, so the shapes after it are numbered as before.
 - **A selected placeholder with no frame of its own takes its layout's,** as a slide's placeholder does. Both equations in `zenodo-15563088-lesson-with-math.pptx` are such placeholders.
-- **The selected shapes carry no dashed frame.** The dashed frame marks a shape the editor can select. These cannot be selected, as a layout's shapes cannot.
+- **A layout's or master's placeholder in the selected branch is not drawn,** since [00004 D3](../00004-fills-and-backgrounds/spec.md#d3--a-slides-background-and-the-shapes-behind-it) shows a layout's and master's placeholders only through the slide's.
+- **The selected shapes carry no dashed frame, and a click passes through them.** The dashed frame marks a shape the editor can select, and these cannot be selected. Unlike a layout's shapes they are drawn over the slide's, so a click on an ink stroke reaches the text under it.
 
 ### D3 — An embedded object is drawn as the picture of its selected `p:oleObj`
+
+Overturns: 00002 D2, which labels an embedded object `ole`.
 
 A graphic frame that holds an embedded object is drawn as the picture of the `p:oleObj` that D1's selection gives. That is the image its `p:pic` fills with. Without such a picture, the frame is still drawn as an outline labelled `ole`.
 

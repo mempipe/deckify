@@ -16,16 +16,18 @@ The goal is the outcome in the [intent](intent.md). The decisions are in the [sp
 
 | Outcome | Verified by |
 | --- | --- |
-| A Choice is selected when the engine understands every namespace it requires, otherwise the Fallback, otherwise nothing | `render.rs`: `alternate_content_draws_the_first_choice_the_engine_understands_or_else_its_fallback`, over six branch sets on `basic.pptx` |
+| A Choice is selected when the engine understands every namespace it requires, otherwise the Fallback, otherwise nothing | `render.rs`: `alternate_content_draws_the_first_choice_the_engine_understands_or_else_its_fallback`, over seven branch sets on `basic.pptx` |
 | The selected content is drawn in its group's space, without a dashed frame | `render.rs`: `selected_content_is_drawn_in_its_groups_space_without_a_frame` |
+| A click on the selected content reaches the shape under it | `render.rs`: `what_alternate_content_draws_lets_clicks_through_to_the_shapes_under_it` checks the drawing tells the browser so. The editor was not driven |
+| A layout's placeholder in the selected branch is not drawn | `render.rs`: `a_layouts_placeholder_inside_alternate_content_shows_only_through_the_slides` |
 | A selected placeholder takes its layout's frame | `render.rs`: `a_selected_placeholder_without_a_frame_takes_its_layouts` |
 | Each of the 77 ink strokes and both equations is drawn | `render.rs`: `the_fixtures_ink_and_equations_are_drawn_from_their_fallbacks`. `scripts/render_compare.py` on 2026-12-20: ink slides 3, 4 and 6 and math slides 4 and 21 line up with PowerPoint |
 | The embedded object is drawn as its picture | Not met for the fixture, whose picture is EMF. The operator deferred drawing EMF (D3). `render.rs`: `an_embedded_object_is_drawn_as_its_picture` checks the EMF is named, and that a picture a browser shows fills the frame |
-| An export keeps every `mc:AlternateContent` as it was | `export.rs`: `alternate_content_is_exported_as_it_was_on_an_edited_slide`, for one on a slide and one in a moved group. `fixtures.rs`: `every_deck_opens_validates_and_exports_unchanged` for an unedited deck |
-| The inspection and commands are unchanged | `render.rs`: the first test checks the inspection and the next shape's ID. `deckify inspect` and `deckify schema` built before and after the change, on all 26 fixtures on 2026-12-20: the output is byte for byte the same |
-| Nothing else is drawn differently | `deckify render` before and after, on all 26 fixtures: only the 6 slides above differ |
+| An export keeps every `mc:AlternateContent` as it was | `export.rs`: `alternate_content_is_exported_as_it_was_on_an_edited_slide`, for one on a slide and one in a moved group. `fixtures.rs`: `every_deck_opens_validates_and_exports_unchanged` for an unedited deck. One exception predates this pipeline: moving an embedded object writes its fallback picture's frame, by [00008 D1](../00008-embedded-object-frames/spec.md#d1--a-moved-embedded-object-leaves-no-legacy-shape-behind) |
+| The inspection and commands are unchanged | `render.rs`: the first test checks the inspection and the next shape's ID. `deckify inspect` and `deckify schema` built before and after the change, on all 26 fixtures on 2026-12-20: the output is byte for byte the same. Run again on 2026-12-25 after the review fixes, against the build before them: still the same |
+| Nothing else is drawn differently | `deckify render` before and after, on all 26 fixtures: only the 6 slides above differ. On 2026-12-25, against the build before the review fixes: the same 6 slides differ only in the selected shapes' IDs and the wrapper that lets clicks through |
 | The checks run in one command | `moon check --all`: 25 tasks passed on 2026-12-20 |
 
-The five render tests were seen failing against the engine before the change. The export test passes before the change too: export already copied the markup. It guards the outcome rather than a fix.
+The five render tests were seen failing against the engine before the change. So were the click and layout placeholder tests, against the first build of this pipeline. The export test passes before the change too: export already copied the markup. It guards the outcome rather than a fix.
 
 **Seen, not fixed:** on math slide 21, a bullet is drawn at the left of the equation's placeholder. The fallback's only run is a space with `a:noFill`, and the engine does not model a run's `a:noFill`, so the bullet takes the default colour.
