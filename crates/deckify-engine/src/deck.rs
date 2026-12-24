@@ -218,11 +218,6 @@ pub struct Shape {
     /// A group's shapes.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub children: Vec<Shape>,
-    /// What the drawing shows in place of `mc:AlternateContent`: the shapes
-    /// of the branch it selects. No command reaches them.
-    #[serde(skip)]
-    #[cfg_attr(feature = "schema", schemars(skip))]
-    pub(crate) drawn: Vec<Shape>,
 }
 
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]

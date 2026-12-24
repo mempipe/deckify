@@ -14,8 +14,8 @@ use crate::fill::{
 };
 use crate::geometry::{Definition, Drawn, Outline};
 use crate::import::{Backdrop, Base, Body, SourceShape};
-use crate::read::{created_placeholders, placeholder_sources, text_body};
-use crate::state::Basis;
+use crate::read::{created_placeholders, placeholder_sources, shapes, text_body};
+use crate::state::{Basis, State};
 use crate::style::{
     Align, Anchor, Bullet, Caps, Color, ColorBase, Levels, ParagraphStyle, Placement, RunStyle,
     Spacing, ThemeStyle, decode, encode,
@@ -278,6 +278,21 @@ fn behind(context: &Context, shapes: &[Shape], sources: &[SourceShape], svg: &mu
     }
 }
 
+/// The shapes of the branch `mc:AlternateContent` selects, named under its
+/// ID. They are read as a slide's are, with no command's facts, since no
+/// command reaches them.
+fn selected(context: &Context, shape: &Shape, source: &SourceShape) -> Vec<Shape> {
+    let none = &State::default();
+    shapes(
+        context.base,
+        none,
+        &shape.id,
+        &source.selected,
+        context.layout,
+        true,
+    )
+}
+
 fn draw(
     context: &Context,
     shape: &Shape,
@@ -287,7 +302,7 @@ fn draw(
     svg: &mut String,
 ) {
     if let Origin::Own(source) = origin
-        && !shape.drawn.is_empty()
+        && !source.selected.is_empty()
     {
         // No one can select what stands in for the markup, so it is drawn
         // without the dashed frame of a shape the editor can select.
@@ -295,7 +310,10 @@ fn draw(
             framed: false,
             ..layer
         };
-        for (shape, source) in shape.drawn.iter().zip(&source.selected) {
+        for (shape, source) in selected(context, shape, source)
+            .iter()
+            .zip(&source.selected)
+        {
             draw(context, shape, Origin::Own(source), space, layer, svg);
         }
         return;

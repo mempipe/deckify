@@ -229,16 +229,15 @@ fn frame(
     })
 }
 
-fn shapes(
+/// The shapes `source` holds, named under `owner`: their slide, at any depth.
+pub(crate) fn shapes(
     base: &Base,
     state: &State,
-    parent: &NodeId,
+    owner: &NodeId,
     source: &[SourceShape],
     layout: Option<&SourceLayout>,
     slide: bool,
 ) -> Vec<Shape> {
-    // Shapes are named after their slide, at any depth.
-    let owner = NodeId(parent.0.split('/').next().unwrap_or_default().to_string());
     source
         .iter()
         .map(|shape| {
@@ -294,54 +293,7 @@ fn shapes(
                 table: shape.table.as_ref().map(|rows| table(&id, rows)),
                 element: shape.element.clone(),
                 child_space: shape.child_space,
-                children: shapes(base, state, &id, &shape.children, layout, slide),
-                drawn: drawn(base, &id, &shape.selected, layout),
-                id,
-            }
-        })
-        .collect()
-}
-
-/// The shapes a branch of `mc:AlternateContent` holds, for the drawing. They
-/// are named under the markup's ID, and read no shared fact: no command
-/// writes one for them.
-fn drawn(
-    base: &Base,
-    owner: &NodeId,
-    source: &[SourceShape],
-    layout: Option<&SourceLayout>,
-) -> Vec<Shape> {
-    source
-        .iter()
-        .map(|shape| {
-            let id = owner.child("drawn", shape.ordinal);
-            let inherited = layout
-                .zip(shape.placeholder.as_ref())
-                .and_then(|(layout, ph)| inherited_frame(base, layout, ph));
-            let none = &State::default();
-            Shape {
-                kind: shape.kind,
-                support: Support::Opaque,
-                reason: None,
-                name: shape.name.clone(),
-                placeholder: shape.placeholder.as_ref().map(|p| Placeholder {
-                    kind: p.kind.clone(),
-                    index: p.index,
-                }),
-                frame: frame(none, &id, shape.xfrm.own, inherited, [None; 2]).map(|frame| {
-                    match &shape.grid {
-                        Some(grid) => table_size(frame, grid),
-                        None => frame,
-                    }
-                }),
-                text: (shape.body.as_ref()).map(|body| text_body(&id, &body.seed, Some(body))),
-                image: shape.image.clone(),
-                graphic: shape.graphic.clone(),
-                table: shape.table.as_ref().map(|rows| table(&id, rows)),
-                element: shape.element.clone(),
-                child_space: shape.child_space,
-                children: drawn(base, owner, &shape.children, layout),
-                drawn: drawn(base, &id, &shape.selected, layout),
+                children: shapes(base, state, owner, &shape.children, layout, slide),
                 id,
             }
         })
@@ -380,7 +332,6 @@ fn created_shapes(base: &Base, state: &State, slide: &NodeId, layout: &SourceLay
                 element: None,
                 child_space: None,
                 children: Vec::new(),
-                drawn: Vec::new(),
                 id,
             }
         })

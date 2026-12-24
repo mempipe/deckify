@@ -1752,7 +1752,7 @@ fn the_fixtures_ink_and_equations_are_drawn_from_their_fallbacks() {
                     .filter(|n| {
                         n.ancestors()
                             .find_map(|a| a.attribute("data-shape"))
-                            .is_some_and(|id| id.contains("/drawn:"))
+                            .is_some_and(|id| id.split('/').count() > 2)
                     })
                     .count()
             })
