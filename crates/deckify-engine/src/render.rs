@@ -257,10 +257,18 @@ impl Space {
 }
 
 /// The layout's or master's own shapes. Their placeholders only show
-/// through the slide's.
+/// through the slide's, those in the branch `mc:AlternateContent` selects
+/// too.
 fn behind(context: &Context, shapes: &[Shape], sources: &[SourceShape], svg: &mut String) {
     for (shape, source) in shapes.iter().zip(sources) {
-        if source.placeholder.is_none() {
+        if !source.selected.is_empty() {
+            behind(
+                context,
+                &selected(context, shape, source),
+                &source.selected,
+                svg,
+            );
+        } else if source.placeholder.is_none() {
             let layer = Layer {
                 framed: false,
                 group: None,
@@ -305,17 +313,20 @@ fn draw(
         && !source.selected.is_empty()
     {
         // No one can select what stands in for the markup, so it is drawn
-        // without the dashed frame of a shape the editor can select.
+        // without the dashed frame of a shape the editor can select, and a
+        // click on it reaches the shape under it.
         let layer = Layer {
             framed: false,
             ..layer
         };
+        svg.push_str(r#"<g pointer-events="none">"#);
         for (shape, source) in selected(context, shape, source)
             .iter()
             .zip(&source.selected)
         {
             draw(context, shape, Origin::Own(source), space, layer, svg);
         }
+        svg.push_str("</g>");
         return;
     }
     let Some(frame) = &shape.frame else {

@@ -1605,7 +1605,7 @@ fn images_for(page: &Document, owner: &str) -> Vec<f64> {
 #[test]
 fn alternate_content_draws_the_first_choice_the_engine_understands_or_else_its_fallback() {
     let p = r#"xmlns:pp="http://schemas.openxmlformats.org/presentationml/2006/main""#;
-    let cases: [(String, &[f64]); 6] = [
+    let cases: [(String, &[f64]); 7] = [
         (
             format!(
                 r#"<mc:Choice Requires="x">{}</mc:Choice><mc:Fallback>{}</mc:Fallback>"#,
@@ -1619,6 +1619,16 @@ fn alternate_content_draws_the_first_choice_the_engine_understands_or_else_its_f
                 r#"<mc:Choice Requires="x">{}</mc:Choice><mc:Choice Requires="p">{}</mc:Choice><mc:Fallback>{}</mc:Fallback>"#,
                 dot(100),
                 dot(300),
+                dot(200)
+            ),
+            &[300.0],
+        ),
+        // Of two Choices the engine understands, the first is selected.
+        (
+            format!(
+                r#"<mc:Choice Requires="p">{}</mc:Choice><mc:Choice Requires="a">{}</mc:Choice><mc:Fallback>{}</mc:Fallback>"#,
+                dot(300),
+                dot(100),
                 dot(200)
             ),
             &[300.0],
@@ -1705,6 +1715,52 @@ fn selected_content_is_drawn_in_its_groups_space_without_a_frame() {
 }
 
 #[test]
+fn what_alternate_content_draws_lets_clicks_through_to_the_shapes_under_it() {
+    let session = alternate(&format!(
+        r#"<mc:Choice Requires="x"/><mc:Fallback>{}</mc:Fallback>"#,
+        dot(100)
+    ));
+    let pages = drawn(&session);
+    let page = Document::parse(&pages[1]).unwrap();
+    let image = page
+        .descendants()
+        .find(|n| {
+            n.has_tag_name("image")
+                && n.ancestors()
+                    .find_map(|a| a.attribute("data-shape"))
+                    .is_some_and(|id| id.starts_with("slide:257/shape:11/"))
+        })
+        .expect("the selected picture");
+    assert!(
+        image
+            .ancestors()
+            .any(|a| a.attribute("pointer-events") == Some("none")),
+        "the selected picture takes the clicks meant for the shapes under it"
+    );
+}
+
+#[test]
+fn a_layouts_placeholder_inside_alternate_content_shows_only_through_the_slides() {
+    let title = r#"<p:sp><p:nvSpPr><p:cNvPr id="2" name="Title 1"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr><p:ph type="title"/></p:nvPr></p:nvSpPr><p:spPr></p:spPr><p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang="en-US"/><a:t>Layout title</a:t></a:r></a:p></p:txBody></p:sp>"#;
+    let wrapped = format!(
+        r#"<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice xmlns:x="urn:example:unknown" Requires="x"/><mc:Fallback>{}</mc:Fallback></mc:AlternateContent>"#,
+        title.replace(
+            "<p:spPr></p:spPr>",
+            r#"<p:spPr><a:xfrm><a:off x="1270000" y="1270000"/><a:ext cx="2540000" cy="1270000"/></a:xfrm></p:spPr>"#
+        )
+    );
+    let session = Session::open(&patched(
+        &fixture("basic.pptx"),
+        "ppt/slideLayouts/slideLayout2.xml",
+        title,
+        &wrapped,
+    ));
+    for page in drawn(&session) {
+        assert!(!page.contains("Layout title"), "{page}");
+    }
+}
+
+#[test]
 fn a_selected_placeholder_without_a_frame_takes_its_layouts() {
     let equation = r#"<p:sp><p:nvSpPr><p:cNvPr id="12" name="Equation"/><p:cNvSpPr/><p:nvPr><p:ph type="title"/></p:nvPr></p:nvSpPr><p:spPr><a:blipFill><a:blip r:embed="rId2"/><a:stretch><a:fillRect/></a:stretch></a:blipFill><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:sp>"#;
     let session = alternate(&format!(
@@ -1764,21 +1820,16 @@ fn the_fixtures_ink_and_equations_are_drawn_from_their_fallbacks() {
 #[test]
 fn an_embedded_object_is_drawn_as_its_picture() {
     let ole = "zenodo-5007775-ole-figures.pptx";
-    // The object's picture as the fixture holds it, then as if a browser
-    // could show it.
+    // The object's picture as the fixture holds it, then the deck's PNG in
+    // its place.
     let emf = real_world_bytes(ole);
-    let png = rezip(&emf, |name, data| match name {
-        "[Content_Types].xml" => Some(
-            String::from_utf8(data)
-                .unwrap()
-                .replace(
-                    r#""emf" ContentType="image/x-emf""#,
-                    r#""emf" ContentType="image/png""#,
-                )
-                .into_bytes(),
-        ),
-        _ => Some(data),
-    });
+    let png = patched(
+        &emf,
+        "ppt/slides/_rels/slide2.xml.rels",
+        "../media/image3.emf",
+        "../media/image1.png",
+    );
+    let png_size = parts(&emf)["ppt/media/image1.png"].len();
     for (bytes, shown) in [(emf, Some("picture: image/x-emf")), (png, None)] {
         let session = Session::open(&bytes);
         let deck = session.deck();
@@ -1805,6 +1856,11 @@ fn an_embedded_object_is_drawn_as_its_picture() {
                 let at = ["x", "y", "width", "height"]
                     .map(|name| image.attribute(name).unwrap().parse::<f64>().unwrap());
                 assert_eq!(at, outline(object));
+                // The deck's PNG, by its signature and its length in base64.
+                let href = image.attribute("href").unwrap();
+                let payload = href.strip_prefix("data:image/png;base64,").unwrap();
+                assert!(payload.starts_with("iVBORw0KGgo"), "{href:.40}");
+                assert_eq!(payload.len(), png_size.div_ceil(3) * 4);
                 assert_eq!(shown_text(object), "");
             }
         }
