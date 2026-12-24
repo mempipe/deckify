@@ -50,8 +50,18 @@ The shapes in the selected branch are read as a slide's shapes are. The drawing 
 - **The export copies the markup as it was.** It walks a shape's children, not the selected shapes, so nothing in them is written.
 - **Later shapes keep their IDs.** A shape's ID counts the shapes before it on its slide. The selected shapes are counted on their own, under the ID of their `mc:AlternateContent`, so the shapes after it are numbered as before.
 - **A selected placeholder with no frame of its own takes its layout's,** as a slide's placeholder does. Both equations in `zenodo-15563088-lesson-with-math.pptx` are such placeholders.
-- **A layout's or master's placeholder in the selected branch is not drawn,** since [00004 D3](../00004-fills-and-backgrounds/spec.md#d3--a-slides-background-and-the-shapes-behind-it) shows a layout's and master's placeholders only through the slide's.
-- **The selected shapes carry no dashed frame, and a click passes through them.** The dashed frame marks a shape the editor can select, and these cannot be selected. Unlike a layout's shapes they are drawn over the slide's, so a click on an ink stroke reaches the text under it.
+- **The selected shapes carry no dashed frame.** The dashed frame marks a shape the editor can select. These cannot be selected, as a layout's shapes cannot.
+
+### D4 — What the selected content draws stays out of the way
+
+Proposed: awaiting operator approval.
+
+The review of D2's build found two ways the selected content got in the way:
+
+- **A click passes through the selected shapes** to the shape under them. Unlike a layout's shapes, they are drawn over the slide's. Without this, a click on an ink stroke over a slide's text does not reach the text, and the editor clears the selection instead.
+- **A layout's or master's placeholder in the selected branch is not drawn,** since [00004 D3](../00004-fills-and-backgrounds/spec.md#d3--a-slides-background-and-the-shapes-behind-it) shows a layout's and master's placeholders only through the slide's. Without this, the placeholder's prompt shows on every slide using that layout.
+
+A placeholder inside a group on a layout or master is still drawn, with or without alternate content. That gap is 00004's, and is tracked on the pull request.
 
 ### D3 — An embedded object is drawn as the picture of its selected `p:oleObj`
 

@@ -229,7 +229,8 @@ fn frame(
     })
 }
 
-/// The shapes `source` holds, named under `owner`: their slide, at any depth.
+/// The shapes `source` holds, named under `owner` at any depth: their slide,
+/// layout or master, or the `mc:AlternateContent` whose branch they are.
 pub(crate) fn shapes(
     base: &Base,
     state: &State,

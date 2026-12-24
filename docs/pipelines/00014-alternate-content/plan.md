@@ -5,8 +5,8 @@ The goal is the outcome in the [intent](intent.md). The decisions are in the [sp
 ## Steps
 
 1. **Select a branch of an `mc:AlternateContent`** in `import.rs` (D1), and read the selected shapes into the source shape. Done.
-2. **Carry the selected shapes into the deck** in `read.rs`, in a field that is not serialized (D2). Done.
-3. **Draw the selected shapes** in `render.rs` where the `mc:AlternateContent` stands (D2). Done.
+2. **Draw the selected shapes** in `render.rs` where the `mc:AlternateContent` stands, building them with `read.rs`'s `shapes()` as they are drawn (D2). Done.
+3. **Keep the selected shapes out of the way** of clicks and of a layout's placeholders (D4). Done.
 4. **Draw an embedded object as its picture** (D3). Done. The fixture's picture is EMF, so it is named, not shown.
 5. **Check the three real-world decks against PowerPoint** with `scripts/render_compare.py`, as a benchmark. Done.
 
@@ -18,15 +18,15 @@ The goal is the outcome in the [intent](intent.md). The decisions are in the [sp
 | --- | --- |
 | A Choice is selected when the engine understands every namespace it requires, otherwise the Fallback, otherwise nothing | `render.rs`: `alternate_content_draws_the_first_choice_the_engine_understands_or_else_its_fallback`, over seven branch sets on `basic.pptx` |
 | The selected content is drawn in its group's space, without a dashed frame | `render.rs`: `selected_content_is_drawn_in_its_groups_space_without_a_frame` |
-| A click on the selected content reaches the shape under it | `render.rs`: `what_alternate_content_draws_lets_clicks_through_to_the_shapes_under_it` checks the drawing tells the browser so. The editor was not driven |
-| A layout's placeholder in the selected branch is not drawn | `render.rs`: `a_layouts_placeholder_inside_alternate_content_shows_only_through_the_slides` |
+| A click on the selected content reaches the shape under it (D4) | `render.rs`: `what_alternate_content_draws_lets_clicks_through_to_the_shapes_under_it` checks the drawing tells the browser so. The editor was not driven |
+| A layout's placeholder in the selected branch is not drawn (D4) | `render.rs`: `a_layouts_placeholder_inside_alternate_content_shows_only_through_the_slides` |
 | A selected placeholder takes its layout's frame | `render.rs`: `a_selected_placeholder_without_a_frame_takes_its_layouts` |
 | Each of the 77 ink strokes and both equations is drawn | `render.rs`: `the_fixtures_ink_and_equations_are_drawn_from_their_fallbacks`. `scripts/render_compare.py` on 2026-12-20: ink slides 3, 4 and 6 and math slides 4 and 21 line up with PowerPoint |
 | The embedded object is drawn as its picture | Not met for the fixture, whose picture is EMF. The operator deferred drawing EMF (D3). `render.rs`: `an_embedded_object_is_drawn_as_its_picture` checks the EMF is named, and that a picture a browser shows fills the frame |
 | An export keeps every `mc:AlternateContent` as it was | `export.rs`: `alternate_content_is_exported_as_it_was_on_an_edited_slide`, for one on a slide and one in a moved group. `fixtures.rs`: `every_deck_opens_validates_and_exports_unchanged` for an unedited deck. One exception predates this pipeline: moving an embedded object writes its fallback picture's frame, by [00008 D1](../00008-embedded-object-frames/spec.md#d1--a-moved-embedded-object-leaves-no-legacy-shape-behind) |
 | The inspection and commands are unchanged | `render.rs`: the first test checks the inspection and the next shape's ID. `deckify inspect` and `deckify schema` built before and after the change, on all 26 fixtures on 2026-12-20: the output is byte for byte the same. Run again on 2026-12-25 after the review fixes, against the build before them: still the same |
-| Nothing else is drawn differently | `deckify render` before and after, on all 26 fixtures: only the 6 slides above differ. On 2026-12-25, against the build before the review fixes: the same 6 slides differ only in the selected shapes' IDs and the wrapper that lets clicks through |
-| The checks run in one command | `moon check --all`: 25 tasks passed on 2026-12-20 |
+| Nothing else is drawn differently | `deckify render` against `main`, on all 26 fixtures: the 6 slides above differ, and slide 2 of `basic.pptx`, which only gains an empty wrapper because its selected shape has no frame. On 2026-12-25, against the build before the review fixes: the five ink and equation slides differ only in the selected shapes' IDs and that wrapper, and so does `basic.pptx` slide 2 |
+| The checks run in one command | `moon check --all`: 25 tasks passed on 2026-12-20, and again on 2026-12-25 after the review fixes |
 
 The five render tests were seen failing against the engine before the change. So were the click and layout placeholder tests, against the first build of this pipeline. The export test passes before the change too: export already copied the markup. It guards the outcome rather than a fix.
 
