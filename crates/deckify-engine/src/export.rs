@@ -21,6 +21,7 @@ use crate::import::{
 };
 use crate::package::{REL_SLIDE_LAYOUT, SLIDE_CONTENT_TYPE};
 use crate::read::{created_placeholders, read};
+use crate::space::{Place, Space, css};
 use crate::state::{self, Basis, Item, State};
 use crate::xml::{self, A, P, R};
 
@@ -45,7 +46,11 @@ pub fn export(base: &Base, state: &State) -> Result<Vec<u8>, ExportError> {
             source,
             &source.shapes,
             &slide.shapes,
-            false,
+            &Group {
+                space: Space::slide(),
+                shown: &|place| place,
+                moved: false,
+            },
             &mut splices,
         )?;
         let parts = std::iter::once((&source.part, splices.slide));
@@ -138,22 +143,30 @@ struct Splices {
     legacy: Vec<Vec<Splice>>,
 }
 
+/// The slide or group that holds some shapes.
+struct Group<'a> {
+    space: Space,
+    /// Where a place shows once this group and those holding it are turned.
+    shown: &'a dyn Fn(Place) -> Place,
+    /// Whether it or a group holding it has a frame other than its source's.
+    moved: bool,
+}
+
 /// What the facts change in a source slide's parts. `shapes` are the part's
-/// shapes, and `read` the same shapes as the deck shows them. `moved` says
-/// that a group holding them has a frame other than its source's.
+/// shapes, and `read` the same shapes as the deck shows them.
 fn slide_splices(
     state: &State,
     slide: &SourceSlide,
     shapes: &[SourceShape],
     read: &[Shape],
-    moved: bool,
+    group: &Group,
     splices: &mut Splices,
 ) -> Result<(), Corrupt> {
     let text = &slide.part.text;
     for (shape, read) in shapes.iter().zip(read) {
         let id = &read.id;
         let out = &mut splices.slide;
-        let mut changed = moved;
+        let mut changed = group.moved;
         match (&shape.xfrm.site, read.frame) {
             (XfrmSite::Elements { .. }, Some(frame)) => {
                 changed |= frame_values(&shape.xfrm, frame, out);
@@ -172,8 +185,10 @@ fn slide_splices(
             for fallback in &embedded.fallbacks {
                 frame_values(fallback, frame, out);
             }
+            let place = (group.shown)(group.space.place(&frame));
             for (part, at) in &embedded.legacy {
-                splices.legacy[*part].push((at.clone(), String::new()));
+                let style = placed(&slide.legacy[*part].text[at.clone()], place);
+                splices.legacy[*part].push((at.clone(), style));
             }
         }
         let out = &mut splices.slide;
@@ -197,16 +212,39 @@ fn slide_splices(
                 }
             });
         }
+        let turn = shape.look.turn.unwrap_or_default();
+        let at = read.frame.map(|frame| group.space.place(&frame));
+        let inner = Group {
+            space: match &read.frame {
+                Some(frame) => group.space.within(frame, read.child_space),
+                None => group.space,
+            },
+            shown: &|place| (group.shown)(at.map_or(place, |at| place.turned(turn, at))),
+            moved: changed,
+        };
         slide_splices(
             state,
             slide,
             &shape.children,
             &read.children,
-            changed,
+            &inner,
             splices,
         )?;
     }
     Ok(())
+}
+
+/// A legacy shape's `style` with the shape at `place`.
+fn placed(style: &str, place: Place) -> String {
+    let sides = ["left", "top", "width", "height"];
+    let kept = style.split(';').filter(|property| {
+        let name = property.split(':').next().unwrap_or_default().trim();
+        !name.is_empty() && !sides.contains(&name.strip_prefix("margin-").unwrap_or(name))
+    });
+    let values = [place.x, place.y, place.width, place.height];
+    let stated = (sides.iter().zip(values)).map(|(side, v)| format!("{side}:{}pt", css(v)));
+    let properties: Vec<String> = kept.map(str::to_string).chain(stated).collect();
+    properties.join(";")
 }
 
 /// Splices that write `frame` over the values a frame's elements state.

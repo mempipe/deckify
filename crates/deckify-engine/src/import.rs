@@ -176,7 +176,7 @@ pub(crate) struct SourceShape {
     /// after them keep their IDs.
     pub selected: Vec<SourceShape>,
     /// Why neither this shape's frame nor that of a group holding it can be
-    /// set: it holds an embedded object whose legacy shape cannot be removed.
+    /// set: it holds an embedded object whose legacy shape cannot be moved.
     pub frame_lock: Option<&'static str>,
 }
 
@@ -188,7 +188,7 @@ pub(crate) struct Embedded {
     /// Each fallback picture's frame.
     pub fallbacks: Vec<Xfrm>,
     /// The shapes its `spid` attributes name, as an index into the slide's
-    /// legacy drawing parts and a range there.
+    /// legacy drawing parts and the range of a `style` value there.
     pub legacy: Vec<(usize, Range<usize>)>,
 }
 
@@ -639,13 +639,12 @@ struct ShapeReader<'a> {
     ordinal: usize,
 }
 
-/// A legacy drawing part's shapes by ID.
-type LegacyShapes = HashMap<String, Range<usize>>;
+/// The `style` value that places each of a legacy drawing part's shapes, by
+/// the shape's ID. `None` for a shape in a `v:group`, whose place is in the
+/// group's own units, and for one with no `style`.
+type LegacyShapes = HashMap<String, Option<Range<usize>>>;
 
-const UNREADABLE: &str = "an embedded object here has a legacy drawing the engine cannot read; saving the deck in PowerPoint removes it";
-// PowerPoint asks to repair an object left with neither a picture nor the
-// legacy shape that stood for one.
-const PICTURELESS: &str = "an embedded object here has no picture besides its legacy drawing; saving the deck in PowerPoint gives it one";
+const LEGACY_LOCK: &str = "an embedded object here has a legacy drawing the engine cannot edit; saving the deck in PowerPoint removes it";
 
 /// The legacy drawing parts a slide relates to, and their shapes. `None`
 /// when one cannot be read as XML: PowerPoint still draws from such a part,
@@ -661,10 +660,13 @@ fn legacy_parts(package: &Package, slide: &str) -> Option<(Vec<PartXml>, Vec<Leg
             let shapes = (doc.descendants())
                 .filter(|n| xml::is(*n, VML, "shape"))
                 .flat_map(|n| {
+                    let grouped = n.ancestors().any(|a| xml::is(a, VML, "group"));
+                    let style = n.attribute_node("style").filter(|_| !grouped);
+                    let style = style.map(|style| style.range_value());
                     let ids = [n.attribute("id"), n.attribute((OFFICE, "spid"))];
                     ids.into_iter()
                         .flatten()
-                        .map(move |id| (id.to_string(), n.range()))
+                        .map(move |id| (id.to_string(), style.clone()))
                 })
                 .collect();
             Some(shapes)
@@ -876,18 +878,10 @@ impl ShapeReader<'_> {
     }
 
     /// Where an embedded object states itself besides its frame. An error
-    /// when its legacy shape cannot be removed, so its frame cannot be set.
+    /// when its legacy shape cannot be moved, so its frame cannot be set.
     fn embedded(&self, data: Node) -> Result<Embedded, &'static str> {
-        let objects: Vec<Node> = (data.descendants())
-            .filter(|n| xml::is(*n, P, "oleObj"))
-            .collect();
-        // Only a picture outside every Choice is one that a consumer that
-        // understands no Choice still has.
-        let pictured = (objects.iter())
-            .filter(|o| !o.ancestors().any(|a| xml::is(a, MC, "Choice")))
-            .any(|o| xml::child(*o, P, "pic").is_some());
         let mut embedded = Embedded::default();
-        for object in objects {
+        for object in (data.descendants()).filter(|n| xml::is(*n, P, "oleObj")) {
             let frame = xml::child(object, P, "pic")
                 .and_then(|pic| xml::child(pic, P, "spPr"))
                 .and_then(|properties| xml::child(properties, A, "xfrm"));
@@ -895,13 +889,12 @@ impl ShapeReader<'_> {
             let Some(spid) = object.attribute("spid") else {
                 continue;
             };
-            if !pictured {
-                return Err(PICTURELESS);
-            }
-            let legacy = self.legacy.ok_or(UNREADABLE)?;
-            for (i, shapes) in legacy.iter().enumerate() {
-                let found = shapes.get(spid).map(|range| (i, range.clone()));
-                if let Some(found) = found.filter(|found| !embedded.legacy.contains(found)) {
+            for (i, shapes) in self.legacy.ok_or(LEGACY_LOCK)?.iter().enumerate() {
+                let Some(style) = shapes.get(spid) else {
+                    continue;
+                };
+                let found = (i, style.clone().ok_or(LEGACY_LOCK)?);
+                if !embedded.legacy.contains(&found) {
                     embedded.legacy.push(found);
                 }
             }

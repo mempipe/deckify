@@ -1,6 +1,7 @@
 //! Where shapes go on the slide, through the groups that hold them.
 
 use crate::deck::{Frame, Rect};
+use crate::fill::Turn;
 
 pub(crate) const EMU_PER_POINT: f64 = 12700.0;
 
@@ -13,8 +14,30 @@ pub(crate) struct Place {
     pub height: f64,
 }
 
+impl Place {
+    /// Where this place shows once a group at `group` is turned: its centre
+    /// moves about the group's, and its size stays.
+    pub fn turned(self, turn: Turn, group: Place) -> Place {
+        let [cx, cy] = group.centre();
+        let [x, y] = self.centre();
+        let [flip_x, flip_y] = turn.flip.map(|f| if f { -1.0 } else { 1.0 });
+        let [dx, dy] = [(x - cx) * flip_x, (y - cy) * flip_y];
+        let (sin, cos) = turn.rotation.to_radians().sin_cos();
+        Place {
+            x: cx + dx * cos - dy * sin - self.width / 2.0,
+            y: cy + dx * sin + dy * cos - self.height / 2.0,
+            ..self
+        }
+    }
+
+    fn centre(self) -> [f64; 2] {
+        [self.x + self.width / 2.0, self.y + self.height / 2.0]
+    }
+}
+
 /// Where a space's shapes go on the slide: slide EMU are the space's EMU
 /// times `scale`, plus `offset`.
+#[derive(Clone, Copy)]
 pub(crate) struct Space {
     scale: [f64; 2],
     offset: [f64; 2],
