@@ -8,13 +8,14 @@ use std::cell::Cell;
 use std::collections::HashMap;
 use std::fmt::Write;
 
-use crate::deck::{Deck, Frame, InlineKind, Paragraph, Rect, Shape, ShapeKind, TextBody};
+use crate::deck::{Deck, InlineKind, Paragraph, Shape, ShapeKind, TextBody};
 use crate::fill::{
     Background, End, Fill, FormatScheme, Geometry, Gradient, GradientKind, Line, Turn,
 };
 use crate::geometry::{Definition, Drawn, Outline};
 use crate::import::{Backdrop, Base, Body, SourceShape};
 use crate::read::{created_placeholders, placeholder_sources, shapes, text_body};
+use crate::space::{EMU_PER_POINT, Place, Space, css};
 use crate::state::{Basis, State};
 use crate::style::{
     Align, Anchor, Bullet, Caps, Color, ColorBase, Levels, ParagraphStyle, Placement, RunStyle,
@@ -22,8 +23,6 @@ use crate::style::{
 };
 use crate::table::{Border, SourceTable, Styled};
 use crate::xml::{escape_attr, escape_text};
-
-const EMU_PER_POINT: f64 = 12700.0;
 
 /// A deck that states no slide size is drawn at 4:3, ten inches wide.
 const DEFAULT_SLIDE: [i64; 2] = [9144000, 6858000];
@@ -185,75 +184,6 @@ enum Origin<'a> {
     /// A new slide's placeholder, made from this layout placeholder.
     Layout(&'a SourceShape),
     None,
-}
-
-/// A rectangle in points on the slide.
-#[derive(Debug, Clone, Copy)]
-struct Place {
-    x: f64,
-    y: f64,
-    width: f64,
-    height: f64,
-}
-
-/// Where a space's shapes go on the slide: slide EMU are the space's EMU
-/// times `scale`, plus `offset`.
-struct Space {
-    scale: [f64; 2],
-    offset: [f64; 2],
-}
-
-impl Space {
-    fn slide() -> Space {
-        Space {
-            scale: [1.0; 2],
-            offset: [0.0; 2],
-        }
-    }
-
-    /// A frame on the slide, in points.
-    fn place(&self, frame: &Frame) -> Place {
-        let [x, y] = self.emu([frame.x, frame.y]);
-        Place {
-            x: x / EMU_PER_POINT,
-            y: y / EMU_PER_POINT,
-            width: frame.width as f64 * self.scale[0] / EMU_PER_POINT,
-            height: frame.height as f64 * self.scale[1] / EMU_PER_POINT,
-        }
-    }
-
-    fn emu(&self, [x, y]: [i64; 2]) -> [f64; 2] {
-        [
-            self.offset[0] + x as f64 * self.scale[0],
-            self.offset[1] + y as f64 * self.scale[1],
-        ]
-    }
-
-    /// The space a group places its shapes in: the child space's rectangle
-    /// is stretched over the group's frame.
-    fn within(&self, frame: &Frame, child: Option<Rect>) -> Space {
-        let [x, y] = self.emu([frame.x, frame.y]);
-        let child = child.unwrap_or(Rect {
-            x: frame.x,
-            y: frame.y,
-            width: frame.width,
-            height: frame.height,
-        });
-        // A child space with no extent places nothing, so it keeps the
-        // scale of the space around it.
-        let scale = |outer: i64, child: i64, around: f64| match child {
-            0 => around,
-            _ => outer as f64 * around / child as f64,
-        };
-        let scale = [
-            scale(frame.width, child.width, self.scale[0]),
-            scale(frame.height, child.height, self.scale[1]),
-        ];
-        Space {
-            offset: [x - child.x as f64 * scale[0], y - child.y as f64 * scale[1]],
-            scale,
-        }
-    }
 }
 
 /// The layout's or master's own shapes. Their placeholders only show
@@ -1696,12 +1626,6 @@ fn points(emu: i64) -> f64 {
 /// A number as SVG writes it, exactly as computed.
 fn number(value: f64) -> String {
     format!("{value}")
-}
-
-/// A number in CSS, to a thousandth.
-fn css(value: f64) -> String {
-    let rounded = (value * 1000.0).round() / 1000.0;
-    format!("{}", rounded + 0.0)
 }
 
 fn base64(bytes: &[u8]) -> String {

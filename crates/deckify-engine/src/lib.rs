@@ -16,6 +16,7 @@ mod import;
 mod package;
 mod read;
 mod render;
+mod space;
 pub mod state;
 mod style;
 mod table;
