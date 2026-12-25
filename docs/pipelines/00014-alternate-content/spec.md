@@ -8,6 +8,7 @@ These are not the builder's to change.
 - 2026-12-20, what the inspection reports: the intent asked, "Should the inspection report what the selected content holds, such as a picture? It would let an agent tell an equation or an ink stroke from other markup. Or should it keep reporting only the element name, as it does now?" The operator ruled that the inspection keeps reporting only the element name for now.
 - 2026-12-20, approval: the operator approved the intent.
 - 2026-12-21, the embedded object: the operator accepted that the fixture's object is named by its content type, because its picture is EMF. Drawing EMF is deferred, and tracked in [issue 29](https://github.com/mempipe/deckify/issues/29). It comes back when a pipeline takes up that item.
+- 2026-12-26, the standard comes first: the operator ruled that a decision that breaks the standard gives way to it, with PowerPoint followed for compatibility. They asked for the embedded object of 00008 to be fixed here. D5 is the fix.
 
 ## Selection
 
@@ -73,3 +74,49 @@ The review of D2's build found two ways the selected content got in the way:
 - **A layout's or master's placeholder in the selected branch is not drawn,** since [00004 D3](../00004-fills-and-backgrounds/spec.md#d3--a-slides-background-and-the-shapes-behind-it) shows a layout's and master's placeholders only through the slide's. Without this, the placeholder's prompt shows on every slide using that layout.
 
 A placeholder inside a group on a layout or master is still drawn, with or without alternate content. That gap is 00004's, and is tracked in the review follow-ups of [pull request 31](https://github.com/mempipe/deckify/pull/31).
+
+## Export
+
+### D5 — A moved embedded object takes its legacy shape with it
+
+Proposed: awaiting operator approval.
+
+Overturns: 00008 D1, for the legacy shape, which it removes.
+
+Overturns: 00008 D2, for an object with no fallback picture, which it locks.
+
+When an embedded object's frame, or the frame of a group holding it, changes, export writes the new place in every part of the file that states it:
+
+- the graphic frame;
+- the fallback picture's frame, as 00008 D1 has it;
+- the legacy shape the object's `spid` names, in the `left`, `top`, `width` and `height` of its `style`.
+
+Nothing is removed, so the `mc:AlternateContent` keeps its choices and fallback.
+
+**Why.** The `mc:Choice` of such an object holds a `spid` and no picture. ECMA-376 Part 4, 5th edition, December 2016, §16.4.1.2 says the shape a `spid` names "contains all coordinate anchoring information". 00008 D1 removed that shape and kept the `spid`. A consumer that understands VML selects the Choice (Part 3, §9.3), and was left with an object with no place and no picture. PowerPoint hid this, because it draws the fallback's picture.
+
+**The legacy shape's place is where the object shows on the slide,** in points. For an object in a group, that is its frame through each group's scale, rotation and flip. Its size is not turned. PowerPoint draws a second picture wherever the shape states another place.
+
+**What is locked.** The frame of the object, and of every group holding it, is locked when a legacy drawing part cannot be read, as in 00008 D2, or when the legacy shape cannot be placed:
+
+- it is inside a `v:group`, whose shapes state their place in the group's own units;
+- it has no `style`.
+
+An object with no fallback picture is no longer locked. Its legacy shape is its only picture, and it now stays. This makes the picture rule in D1's last paragraph moot.
+
+**Why not write the fallback's object alone.** That conforms too, and needs no geometry. But it drops the `mc:AlternateContent`, which the intent has every export keep.
+
+**The evidence, from 2026-12-26.** Each copy starts from `fixtures/real-world/zenodo-5007775-ole-figures.pptx`, slide 2. The engine moved the object or its group, and PowerPoint's shapes were read back through AppleScript.
+
+| Copy | Pictures of the object PowerPoint shows |
+| --- | --- |
+| Moved, in no group | One |
+| Moved, with no fallback picture | One |
+| In a group that scales it by half, moved | One |
+| The same, with the group flipped across | One |
+| The same, with the group turned 30° | One |
+| The same, with the group turned 90° and flipped down | One |
+| By hand: a scaled group, the legacy shape at the object's place in the group's child space | Two |
+| By hand: a turned or flipped group, the legacy shape at the object's place before the turn | Two |
+
+Not tested: programs other than PowerPoint, and a group in a turned group.
