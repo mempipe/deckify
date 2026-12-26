@@ -154,10 +154,10 @@ pub(crate) struct SourceShape {
     pub ordinal: usize,
     pub kind: ShapeKind,
     pub name: Option<String>,
-    pub placeholder: Option<SourcePlaceholder>,
-    pub xfrm: Xfrm,
     /// The file says not to display it.
     pub hidden: bool,
+    pub placeholder: Option<SourcePlaceholder>,
+    pub xfrm: Xfrm,
     pub body: Option<Body>,
     pub image: Option<String>,
     pub graphic: Option<String>,
@@ -711,7 +711,6 @@ fn selected_branch<'a, 'input>(alternate: Node<'a, 'input>) -> Option<Node<'a, '
 
 /// The elements a consumer processes in `parent`: each `mc:AlternateContent`
 /// stands for the elements of the branch it selects.
-            hidden: false,
 fn processed<'a, 'input>(parent: Node<'a, 'input>) -> Vec<Node<'a, 'input>> {
     xml::elements(parent)
         .flat_map(|e| {
@@ -747,6 +746,7 @@ impl ShapeReader<'_> {
             ordinal: self.ordinal,
             kind,
             name: None,
+            hidden: false,
             placeholder: None,
             xfrm: Xfrm {
                 own: None,
