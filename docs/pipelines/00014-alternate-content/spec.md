@@ -13,6 +13,7 @@ These are not the builder's to change.
 - 2026-12-26, decisions: the operator approved D4 to D7, and deferred shape locks to [issue 32](https://github.com/mempipe/deckify/issues/32).
 - 2026-12-26, two more places: the operator asked for a layout's placeholder and a paragraph's text inside alternate content to be fixed here. D2 records both.
 - 2026-12-26, one place for the rules: the operator chose to have every reader follow Part 3, and to lock what stands inside alternate content, over blocking only the edit that saved two text bodies. D8 records it. They also approved two more exceptions in D6, for gradients, and the locks added to D5.
+- 2026-12-26, closing: the operator approved D9, and confirmed the pipeline done. Three editor gaps found by the review are tracked apart: [issue 35](https://github.com/mempipe/deckify/issues/35), [issue 36](https://github.com/mempipe/deckify/issues/36) and [issue 37](https://github.com/mempipe/deckify/issues/37).
 
 ## Selection
 
@@ -218,8 +219,6 @@ Text beside alternate content in a paragraph is still edited, and the edit copie
 **Why lock instead of writing every branch.** The branches need not hold the same thing, so there is no one edit to make in each. No fixture has text, a frame or a slide's entry inside alternate content. What would overturn it: a real deck that does.
 
 ### D9 — The shared state has a new format, `deckify-engine.yrs/2`
-
-Proposed: awaiting operator approval.
 
 Overturns: 00001 D8, which names the format `deckify-engine.yrs/1`.
 
