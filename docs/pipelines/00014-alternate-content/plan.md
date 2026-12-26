@@ -39,7 +39,7 @@ The goal is the outcome in the [intent](intent.md). The decisions are in the [sp
 | What stands inside it is not edited (D8) | `export.rs`: `text_and_frames_inside_alternate_content_are_not_edited` and `a_slide_list_that_holds_more_than_its_entries_is_read_but_not_changed` |
 | A session saved in the older format is refused (D9) | `sync.rs` in `deckify-engine-yrs`: `joining_checks_the_format_and_the_base`. `collab-check.ts` in the demo runs a room under the new name |
 | D8 changes no fixture | `deckify inspect` and `deckify render` on all 26 fixtures on 2026-12-26, against the build before: the same. The saved files were not opened in PowerPoint again |
-| The checks run in one command | `moon check --all`: 25 tasks passed on 2026-12-20, on 2026-12-25 after the review fixes, and on 2026-12-26 after D5, after D7, after step 8 and after step 9 |
+| The checks run in one command | `moon check --all`: 25 tasks passed on 2026-12-20, on 2026-12-25 after the review fixes, and on 2026-12-26 after D5, after D7, after step 8, after step 9 and after step 10 |
 
 The five render tests were seen failing against the engine before the change. So were the click and layout placeholder tests, against the first build of this pipeline, and the four embedded object tests, against the export before D5. The tests for D7 and D8, and those for the locks added to D5, were seen failing against the engine before them. The export test passes before the change too: export already copied the markup. It guards the outcome rather than a fix.
 

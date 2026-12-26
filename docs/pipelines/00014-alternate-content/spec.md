@@ -225,7 +225,7 @@ Overturns: 00001 D8, which names the format `deckify-engine.yrs/1`.
 
 Every replica starts from a seed: all the text of the deck that can be edited, as numbered items. An edit names its place by those numbers. D8 locks some of that text and finds text the engine used to miss, so for some decks this engine writes another seed from the same file. An edit made by an older engine would then land in other text, with no error.
 
-The format is what keeps such engines apart. Joining a saved session checks it, and a shared room's name starts with it ([00011](../00011-browser-editor/spec.md)). So a session saved by an older engine is refused, and an older editor and a newer one given the same room do not exchange edits.
+The format is what keeps such engines apart. Joining a saved session checks it, and a shared room's name starts with it ([00011](../00011-browser-editor/spec.md)). So a session saved by an older engine is refused, and an older editor and a newer one given the same room do not exchange edits. An update on its own names no format, so a caller with its own transport must keep the formats apart, as 00001 D8 has it keep the bases apart.
 
 **What it costs.** Every session saved by an older engine is refused, for any deck, though the seed is the same for all 26 fixtures. The person still has the file, and loses the edits not yet exported from the session. The published editor package, 0.1.1, writes the older format.
 

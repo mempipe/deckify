@@ -315,7 +315,8 @@ impl Replica {
     }
 
     /// Takes another replica's update. Updates can arrive in any order and
-    /// more than once.
+    /// more than once. An update names neither its format nor its base, so
+    /// the caller must keep replicas that differ in either apart.
     pub fn apply_update(&mut self, update: &[u8]) -> Result<(), ReplicaError> {
         let update = Update::decode_v1(update).map_err(|e| ReplicaError::Update(e.to_string()))?;
         self.state = None;

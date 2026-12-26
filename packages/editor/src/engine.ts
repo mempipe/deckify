@@ -25,6 +25,11 @@ export interface DeckShared {
   save(): Uint8Array;
   /** What this person's own changes wrote since this was last called, to send. */
   takeUpdate(): Uint8Array | undefined;
+  /**
+   * Takes another replica's update. An update names neither its engine nor
+   * its deck, so a transport must keep apart replicas opened from different
+   * bytes, or by engines whose `roomPrefix` differs.
+   */
   applyUpdate(update: Uint8Array): void;
   /** The deck as a PPTX. */
   export(): Uint8Array;
