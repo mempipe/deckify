@@ -10,6 +10,7 @@ These are not the builder's to change.
 - 2026-12-21, the embedded object: the operator accepted that the fixture's object is named by its content type, because its picture is EMF. Drawing EMF is deferred, and tracked in [issue 29](https://github.com/mempipe/deckify/issues/29). It comes back when a pipeline takes up that item.
 - 2026-12-26, the standard comes first: the operator ruled that a decision that breaks the standard gives way to it, with PowerPoint followed for compatibility. They asked for the embedded object of 00008 to be fixed here. D5 is the fix.
 - 2026-12-26, exceptions: the operator ruled that the engine may differ from the standard only where PowerPoint does, for interoperability. They asked for the existing decisions to be checked against Part 1. D6 lists what stays as an exception, and D7 what changed.
+- 2026-12-26, decisions: the operator approved D4 to D7, and deferred shape locks to [issue 32](https://github.com/mempipe/deckify/issues/32).
 
 ## Selection
 
@@ -36,8 +37,6 @@ Every Office extension is outside that set, such as `p14`, `a14` and VML. So eve
 **A Choice with no `Requires`, or with a prefix that is not declared, is not selected.** Such markup does not conform: §7.6 requires `Requires` to list one or more namespace prefixes. Skipping the Choice takes the branch every reader can use.
 
 **Why not always take the fallback.** It gives the same drawing for every fixture, and it is a line shorter. But a Choice that needs only what the engine reads is content the rule says to show, and 00011 D8 makes the standard primary.
-
-**Embedded object locks keep their own rule.** [00008 D2](../00008-embedded-object-frames/spec.md#d2--an-embedded-object-whose-legacy-shape-cannot-be-removed-cannot-be-moved) counts a picture only outside every `mc:Choice`. That differs from D1 only for a Choice that needs nothing beyond the three namespaces above, and no fixture holds one. The intent keeps commands unchanged, so D2 is not touched.
 
 ## Drawing
 
@@ -67,8 +66,6 @@ A graphic frame that holds an embedded object is drawn as the picture of the `p:
 
 ### D4 — What the selected content draws stays out of the way
 
-Proposed: awaiting operator approval.
-
 The review of D2's build found two ways the selected content got in the way:
 
 - **A click passes through the selected shapes** to the shape under them. Unlike a layout's shapes, they are drawn over the slide's. Without this, a click on an ink stroke over a slide's text does not reach the text, and the editor clears the selection instead.
@@ -79,8 +76,6 @@ A placeholder inside a group on a layout or master is still drawn, with or witho
 ## Export
 
 ### D5 — A moved embedded object takes its legacy shape with it
-
-Proposed: awaiting operator approval.
 
 Overturns: 00008 D1, for the legacy shape, which it removes.
 
@@ -103,7 +98,7 @@ Nothing is removed, so the `mc:AlternateContent` keeps its choices and fallback.
 - it is inside a `v:group`, whose shapes state their place in the group's own units;
 - it has no `style`.
 
-An object with no fallback picture is no longer locked. Its legacy shape is its only picture, and it now stays. This makes the picture rule in D1's last paragraph moot.
+An object with no fallback picture is no longer locked. Its legacy shape is its only picture, and it now stays.
 
 **Why not write the fallback's object alone.** That conforms too, and needs no geometry. But it drops the `mc:AlternateContent`, which the intent has every export keep.
 
@@ -127,8 +122,6 @@ Not tested: programs other than PowerPoint, and a group in a turned group.
 The engine's recorded rules were checked on 2026-12-26 against ECMA-376 Part 1 (5th edition, December 2016), Part 3 (5th edition, December 2015) and Part 4 (5th edition, December 2016). Clauses below are in Part 1 unless they say otherwise. Part 2, on packaging, was not checked.
 
 ### D6 — The engine differs from the standard only where PowerPoint does
-
-Proposed: awaiting operator approval.
 
 These rules stay. In each, PowerPoint was seen to differ from the standard, and the engine follows it so a deck looks the same in both.
 
@@ -158,8 +151,6 @@ The probe decks are made by a script in the session's scratch space, not kept in
 What would overturn a row: PowerPoint following the standard there.
 
 ### D7 — The rules PowerPoint gives no reason to break follow the standard
-
-Proposed: awaiting operator approval.
 
 Overturns: 00001 D4, for `docProps/app.xml`, which it does not update.
 
@@ -192,4 +183,4 @@ D1's three namespaces are the ones `MustUnderstand` and `ProcessContent` are che
 
 - A table cell's gradient is still a CSS gradient. Its angle does not stretch when `scaled`, and a path gradient there is its first colour (00007 D7).
 - A colour stated as `a:hslClr` or `a:prstClr` is not read, so its fill is not drawn. PowerPoint draws both.
-- `a:spLocks` says an application should not move, resize or edit a shape it locks (§20.1.2.2.34). Commands still do. The clause recommends and does not require, and following it would change what commands refuse.
+- `a:spLocks` says an application should not move, resize or edit a shape it locks (§20.1.2.2.34). Commands still do. The clause recommends and does not require. The operator deferred it to [issue 32](https://github.com/mempipe/deckify/issues/32).
