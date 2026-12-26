@@ -9,6 +9,7 @@ These are not the builder's to change.
 - 2026-12-20, approval: the operator approved the intent.
 - 2026-12-21, the embedded object: the operator accepted that the fixture's object is named by its content type, because its picture is EMF. Drawing EMF is deferred, and tracked in [issue 29](https://github.com/mempipe/deckify/issues/29). It comes back when a pipeline takes up that item.
 - 2026-12-26, the standard comes first: the operator ruled that a decision that breaks the standard gives way to it, with PowerPoint followed for compatibility. They asked for the embedded object of 00008 to be fixed here. D5 is the fix.
+- 2026-12-26, exceptions: the operator ruled that the engine may differ from the standard only where PowerPoint does, for interoperability. They asked for the existing decisions to be checked against Part 1. D6 lists what stays as an exception, and D7 what changed.
 
 ## Selection
 
@@ -120,3 +121,75 @@ An object with no fallback picture is no longer locked. Its legacy shape is its 
 | By hand: a turned or flipped group, the legacy shape at the object's place before the turn | Two |
 
 Not tested: programs other than PowerPoint, and a group in a turned group.
+
+## Following the standard
+
+The engine's recorded rules were checked on 2026-12-26 against ECMA-376 Part 1 (5th edition, December 2016), Part 3 (5th edition, December 2015) and Part 4 (5th edition, December 2016). Clauses below are in Part 1 unless they say otherwise. Part 2, on packaging, was not checked.
+
+### D6 — The engine differs from the standard only where PowerPoint does
+
+Proposed: awaiting operator approval.
+
+These rules stay. In each, PowerPoint was seen to differ from the standard, and the engine follows it so a deck looks the same in both.
+
+| What the standard says | What PowerPoint and the engine do | Evidence |
+| --- | --- | --- |
+| An outline that states no width has a width of 0 (§20.1.2.2.24) | Draw it 0.75 pt wide | Below |
+| A line that states no cap has square ends (§20.1.2.2.24) | End it flat, at the line's end | Below |
+| `a:masterClrMapping` uses the master's colour mapping (§20.1.6.6) | On a slide, use its layout's override where there is one | Below, and [00003 D2](../00003-text-formatting/spec.md#d2--the-order-text-takes-properties-in) |
+| Text in a shape takes the master's other style, and text in a text box its body style (§19.3.1.35) | Both take the presentation's default style and neither of the master's | Below, and 00003 D2 |
+| The same clause, for a table cell | The table's font and colour cover the other style's | [00007 D6](../00007-tables/spec.md#d6--cell-text-takes-the-masters-other-style-and-the-tables-defaults) |
+| A graphic frame's stated size is the size shown (§19.3.1.53, §20.1.7.3) | A table is as wide as its columns and as tall as its rows need | [00009 D1](../00009-table-inspected-size/spec.md#d1--a-table-reads-as-wide-as-its-columns-and-as-tall-as-the-larger-of-its-frame-and-its-rows) |
+| A cell's own left and top lines are its borders (§21.1.3.7, §21.1.3.9) | Inside a table, the cell before the edge decides. An edge nothing states is a thin black line | [00007 D3](../00007-tables/spec.md#d3--each-edge-between-cells-takes-one-line) |
+| `useBgFill` fills a shape with the slide's background (§19.3.1.43) | A fill the shape states is over it | [00004 D6](../00004-fills-and-backgrounds/spec.md#d6--a-shape-can-be-filled-with-the-slides-background) |
+| The shape a `spid` names places an embedded object (Part 4, §16.4.1.2) | The graphic frame places it. D5 keeps the two the same | [00008](../00008-embedded-object-frames/spec.md#where-powerpoint-and-the-standard-differ) |
+
+**The evidence, from 2026-12-26.** Probe decks were made from `fixtures/generated/basic.pptx`, and PowerPoint saved each as a PDF, measured at 288 pixels an inch:
+
+| What the probe stated | What the PDF showed |
+| --- | --- |
+| Lines with no width, and of 0, 0.25, 0.5, 0.75 and 1 pt | The one with no width as thick as the 0.75 pt line. Nothing at 0 |
+| Four 20 pt lines, with no cap and with `flat`, `sq` and `rnd` | No cap ends where `flat` does. The other two reach 10 pt further |
+| A layout that overrides `tx1`; a slide with `a:masterClrMapping`, and one with no mapping | The layout's colour on both |
+| Master's body style 20 pt blue and other style 30 pt red. The presentation's default style absent, empty, stating only a size, and stating only a colour | A text box, a shape and a footer never blue or red, nor 20 or 30 pt |
+
+The probe decks are made by a script in the session's scratch space, not kept in the repository. The table states what each one held.
+
+What would overturn a row: PowerPoint following the standard there.
+
+### D7 — The rules PowerPoint gives no reason to break follow the standard
+
+Proposed: awaiting operator approval.
+
+Overturns: 00001 D4, for `docProps/app.xml`, which it does not update.
+
+Overturns: 00001 D6, which lists what a command refuses.
+
+Overturns: 00004 D4, which draws every path gradient as a circle and stretches every linear one with its shape.
+
+| What the standard says | What the engine did | What it does now |
+| --- | --- | --- |
+| A path gradient follows a circle, a rectangle or the shape (§20.1.10.38), out from its focus rectangle (§20.1.8.31) | Drew every one as a circle | Follows the path named, as 64 bands of colour |
+| A linear gradient's angle stretches with the shape only when `scaled` (§20.1.8.41) | Always stretched it | Stretches it only then |
+| `a:scrgbClr` holds linear light, so 50% is `BCBCBC` (§20.1.2.3.30) | Read it as sRGB, `808080` | `BCBCBC` |
+| `a:alphaMod` and `a:alphaOff` change the opacity (§20.1.2.3.2, §20.1.2.3.3) | Ignored both | Applies both |
+| A `hidden` shape is not displayed (§19.3.1.12) | Drew it | Does not draw it |
+| A length may carry its unit, and a percentage its sign (§20.1.10.16, §20.1.10.40) | Read `1in` as 0 and dropped `50%` | Reads both |
+| A `pin` guide checks its lower bound first (§20.1.9.11) | Sorted the bounds | Checks in order |
+| A place or size has a largest value (`ST_Coordinate`, §20.1.10.16) | Wrote any | Refuses a command beyond it |
+| `Slides`, `Words`, `TitlesOfParts` and the like describe this document (§22.2.2) | Left them as they were in the source | Writes the slide count, and drops the other counts and lists when slides or text change. All are optional |
+| A reader must stop at a namespace `mc:MustUnderstand` names and it does not understand (Part 3, §9.4) | Opened the deck | Refuses it, and names the namespace |
+| `mc:ProcessContent` shows what an ignorable element holds (Part 3, §7.3, §9.2) | Left it out | Draws it, as D2 draws a selected branch |
+| Alternate content is replaced wherever it stands (Part 3, §9.4) | Lost a slide's entry inside it, and did not see a paragraph | Reads both. Text with markup around its paragraphs cannot be edited, because an edit would lose the markup |
+
+The slide list is also written with the start tag the source gave it. An entry could otherwise name a prefix that only that tag declared.
+
+D1's three namespaces are the ones `MustUnderstand` and `ProcessContent` are checked against.
+
+**PowerPoint agrees.** In probes on 2026-12-26 it followed the standard on both gradient rules, `a:scrgbClr`, both opacity modifiers, `hidden`, units, percent signs and `ProcessContent`. A deck whose slide says `MustUnderstand` for an unknown namespace did not open within 45 seconds, and was not looked at further. The other rows were not probed.
+
+**What stays apart, and is not a rule:**
+
+- A table cell's gradient is still a CSS gradient. Its angle does not stretch when `scaled`, and a path gradient there is its first colour (00007 D7).
+- A colour stated as `a:hslClr` or `a:prstClr` is not read, so its fill is not drawn. PowerPoint draws both.
+- `a:spLocks` says an application should not move, resize or edit a shape it locks (§20.1.2.2.34). Commands still do. The clause recommends and does not require, and following it would change what commands refuse.
