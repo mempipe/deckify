@@ -466,3 +466,42 @@ fn alternate_content_is_exported_as_it_was_on_an_edited_slide() {
         assert!(slide.contains(&alternate(name)), "{name}: {slide}");
     }
 }
+
+#[test]
+fn alternate_content_around_a_slides_entry_or_a_paragraph_is_read() {
+    let mc = r#"xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006""#;
+    let wrapped = |content: &str| {
+        format!(
+            r#"<mc:AlternateContent {mc}><mc:Choice xmlns:x="urn:example:unknown" Requires="x"/><mc:Fallback>{content}</mc:Fallback></mc:AlternateContent>"#
+        )
+    };
+    let entry = r#"<p:sldId id="257" r:id="rId3"/>"#;
+    let paragraph = "<a:p><a:r><a:rPr lang=\"en-US\"/><a:t>Deck title</a:t></a:r></a:p>";
+    let source = fixture("basic.pptx");
+    let bytes = patched(&source, "ppt/presentation.xml", entry, &wrapped(entry));
+    let bytes = patched(
+        &bytes,
+        "ppt/slides/slide1.xml",
+        paragraph,
+        &wrapped(paragraph),
+    );
+    let mut s = Session::open(&bytes);
+    assert_eq!(
+        slide_ids(&s.deck()),
+        ["slide:256", "slide:257", "slide:258"]
+    );
+    assert_eq!(text(&s.deck(), "slide:256/shape:1"), ["Deck title"]);
+    // An edit would lose the markup around the paragraph.
+    let refusal = s.refusal(&commands(json!([
+        {"type": "insert_text", "at": {"paragraph": "slide:256/shape:1/p:0", "offset": 0}, "text": "x"},
+    ])));
+    assert_eq!(
+        refusal["reason"],
+        "the text holds markup the engine does not model"
+    );
+    s.apply(&commands(
+        json!([{"type": "move_slide", "slide": "slide:258"}]),
+    ));
+    let deck = Session::open(&s.export()).deck();
+    assert_eq!(slide_ids(&deck), ["slide:258", "slide:256", "slide:257"]);
+}

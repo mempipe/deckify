@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use roxmltree::Node;
 
+use crate::compat::{self, processed};
 use crate::deck::{Rect, ShapeKind, Size};
 use crate::error::OpenError;
 use crate::fill::{self, Background, FormatScheme, Look};
@@ -23,7 +24,6 @@ use crate::xml::{self, A, P, P14, R};
 pub(crate) const SLIDE_IDS: RangeInclusive<u32> = 256..=2_147_483_647;
 
 const OLE: &str = "http://schemas.openxmlformats.org/presentationml/2006/ole";
-const MC: &str = "http://schemas.openxmlformats.org/markup-compatibility/2006";
 const VML: &str = "urn:schemas-microsoft-com:vml";
 const OFFICE: &str = "urn:schemas-microsoft-com:office:office";
 
@@ -323,7 +323,7 @@ impl Base {
         }
 
         if let Some(part) = base.package.related_part(&main, REL_TABLE_STYLES) {
-            let text = base.package.read_text(&part)?;
+            let text = read_part(&base.package, &part)?;
             let doc = xml::parse(&part, &text.text)?;
             base.table_styles = table::styles(doc.root_element());
         }
@@ -343,7 +343,7 @@ impl Base {
 
         let mut seen = HashSet::new();
         let list = xml::child(root, P, "sldIdLst");
-        for entry in list.into_iter().flat_map(xml::elements) {
+        for entry in list.into_iter().flat_map(processed) {
             if !xml::is(entry, P, "sldId") {
                 continue;
             }
@@ -508,7 +508,7 @@ impl Base {
         if let Some(i) = self.themes.iter().position(|t| t.part == part) {
             return Ok(i);
         }
-        let text = self.package.read_text(part)?;
+        let text = read_part(&self.package, part)?;
         let doc = xml::parse(part, &text.text)?;
         let name = doc.root_element().attribute("name").map(str::to_string);
         let formats = fill::format_scheme(doc.root_element(), &|rid| {
@@ -568,6 +568,13 @@ fn unsupported(part: &str, reason: &str) -> OpenError {
 
 fn read_part(package: &Package, part: &str) -> Result<PartXml, OpenError> {
     let text = package.read_text(part)?;
+    if text.text.contains("MustUnderstand") {
+        let doc = xml::parse(part, &text.text)?;
+        if let Some(uri) = compat::mismatch(doc.root_element()) {
+            let reason = format!("it requires {uri}, which the engine does not understand");
+            return Err(unsupported(part, &reason));
+        }
+    }
     Ok(PartXml {
         name: part.to_string(),
         text: text.text,
@@ -677,52 +684,6 @@ fn legacy_parts(package: &Package, slide: &str) -> Option<(Vec<PartXml>, Vec<Leg
     Some((parts, shapes))
 }
 
-/// The namespaces a `mc:Choice` may require for the engine to select it:
-/// those its shape reader models.
-const UNDERSTOOD: [&str; 3] = [P, A, R];
-
-/// The branch of `mc:AlternateContent` that ECMA-376 Part 3 §9.3 has a
-/// consumer process: the first `mc:Choice` whose every required namespace it
-/// understands, otherwise the `mc:Fallback`. A Choice that requires nothing,
-/// or a prefix no one declared, does not conform (§7.6) and is not selected.
-fn selected_branch<'a, 'input>(alternate: Node<'a, 'input>) -> Option<Node<'a, 'input>> {
-    if !xml::is(alternate, MC, "AlternateContent") {
-        return None;
-    }
-    xml::elements(alternate).find(|branch| {
-        if xml::is(*branch, MC, "Fallback") {
-            return true;
-        }
-        if !xml::is(*branch, MC, "Choice") {
-            return false;
-        }
-        let Some(requires) = branch.attribute("Requires") else {
-            return false;
-        };
-        let mut prefixes = requires.split_whitespace().peekable();
-        prefixes.peek().is_some()
-            && prefixes.all(|prefix| {
-                branch
-                    .lookup_namespace_uri(Some(prefix))
-                    .is_some_and(|uri| UNDERSTOOD.contains(&uri))
-            })
-    })
-}
-
-/// The elements a consumer processes in `parent`: each `mc:AlternateContent`
-/// stands for the elements of the branch it selects.
-fn processed<'a, 'input>(parent: Node<'a, 'input>) -> Vec<Node<'a, 'input>> {
-    xml::elements(parent)
-        .flat_map(|e| {
-            if xml::is(e, MC, "AlternateContent") {
-                selected_branch(e).map(processed).unwrap_or_default()
-            } else {
-                vec![e]
-            }
-        })
-        .collect()
-}
-
 impl ShapeReader<'_> {
     fn children(&mut self, parent: Node) -> Vec<SourceShape> {
         let skipped = ["nvGrpSpPr", "grpSpPr", "extLst"];
@@ -768,7 +729,7 @@ impl ShapeReader<'_> {
         };
         if kind == ShapeKind::Opaque {
             shape.element = Some(xml::display_name(el));
-            if let Some(branch) = selected_branch(el) {
+            if let Some(branch) = compat::replacement(el) {
                 let ordinal = std::mem::take(&mut self.ordinal);
                 shape.selected = xml::elements(branch).map(|e| self.shape(e)).collect();
                 self.ordinal = ordinal;
@@ -944,7 +905,7 @@ impl ShapeReader<'_> {
             node.parent()
                 .is_some_and(|p| !node.namespaces().eq(p.namespaces()))
         };
-        for p in xml::elements(body).filter(|e| xml::is(*e, A, "p")) {
+        for p in (processed(body).into_iter()).filter(|e| xml::is(*e, A, "p")) {
             declares |= declared_here(p);
             if !paragraphs.is_empty() {
                 seed.push(Item::Mark(Some(paragraphs.len() as u32)));
@@ -1008,6 +969,8 @@ impl ShapeReader<'_> {
             Some("the text body has no paragraph")
         } else if declares {
             Some("the text declares namespaces below its text body")
+        } else if xml::elements(body).any(|e| !TEXT_BODY.iter().any(|name| xml::is(e, A, name))) {
+            Some("the text holds markup the engine does not model")
         } else {
             None
         };
@@ -1033,6 +996,9 @@ impl ShapeReader<'_> {
         }
     }
 }
+
+/// What a text body holds.
+const TEXT_BODY: [&str; 3] = ["bodyPr", "lstStyle", "p"];
 
 pub(crate) const NOT_A_SLIDE: &str = "layouts and masters are not editable";
 

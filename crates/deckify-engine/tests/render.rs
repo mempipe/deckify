@@ -1868,6 +1868,37 @@ fn an_embedded_object_is_drawn_as_its_picture() {
 }
 
 #[test]
+fn an_ignorable_wrapper_shows_its_content_only_where_it_says_to_process_it() {
+    let images = |root: &str, wrapper: &str| {
+        let bytes = patched(
+            &fixture("basic.pptx"),
+            SLIDE_2,
+            ALTERNATE,
+            &format!("<{wrapper}>{}</{wrapper}>", dot(100)),
+        );
+        let bytes = patched(
+            &bytes,
+            SLIDE_2,
+            "<p:sld ",
+            &format!(
+                r#"<p:sld xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:x="urn:example:unknown" {root} "#
+            ),
+        );
+        let session = Session::open(&bytes);
+        let page = drawn(&session).swap_remove(1);
+        let page = Document::parse(&page).unwrap();
+        images_for(&page, "slide:257/shape:11")
+    };
+    let ignorable = r#"mc:Ignorable="x""#;
+    let shown = [100.0];
+    let process = |names: &str| format!(r#"{ignorable} mc:ProcessContent="{names}""#);
+    assert_eq!(images(&process("x:wrap"), "x:wrap"), shown);
+    assert_eq!(images(&process("x:other x:*"), "x:wrap"), shown);
+    assert!(images(&process("x:other"), "x:wrap").is_empty());
+    assert!(images(ignorable, "x:wrap").is_empty());
+}
+
+#[test]
 fn colours_follow_the_standards_own_examples() {
     let fill = |color: &str| {
         let (session, page) = patched_rectangle(
