@@ -701,17 +701,8 @@ fn legacy_parts(package: &Package, slide: &str) -> Option<(Vec<PartXml>, Vec<Leg
 impl ShapeReader<'_> {
     fn children(&mut self, parent: Node) -> Vec<SourceShape> {
         let skipped = ["nvGrpSpPr", "grpSpPr", "extLst"];
-        let is_skipped = |e: Node| skipped.iter().any(|name| xml::is(e, P, name));
-        // A branch can hold shapes beside a group's properties.
-        let only_skipped = |e: Node| {
-            skipped.iter().any(|name| compat::stands_for(e, P, name))
-                && (compat::replacement(e)
-                    .into_iter()
-                    .flat_map(compat::elements))
-                .all(is_skipped)
-        };
         xml::elements(parent)
-            .filter(|e| !is_skipped(*e) && !only_skipped(*e))
+            .filter(|e| !skipped.iter().any(|name| xml::is(*e, P, name)))
             .map(|e| self.shape(e))
             .collect()
     }
@@ -974,14 +965,13 @@ impl ShapeReader<'_> {
                 end_style = style::run(el);
             }
             for child in xml::elements(p) {
+                if (PARAGRAPH_PROPERTIES.iter()).any(|name| xml::is(child, A, name)) {
+                    continue;
+                }
+                modelled &=
+                    !(PARAGRAPH_PROPERTIES.iter()).any(|name| compat::stands_for(child, A, name));
                 let n = leaves.len() as u32;
                 let leaf = leaf(child);
-                if (PARAGRAPH_PROPERTIES.iter()).any(|name| compat::stands_for(child, A, name)) {
-                    modelled &= child.tag_name().namespace() == Some(A);
-                    if leaf.selected.is_empty() {
-                        continue;
-                    }
-                }
                 match &leaf.kind {
                     LeafKind::Run(text) => {
                         modelled &= xml::elements(child)

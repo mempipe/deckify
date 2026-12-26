@@ -2178,7 +2178,7 @@ fn text_inside_alternate_content_is_drawn_as_one_character() {
 }
 
 #[test]
-fn a_branch_that_holds_a_groups_properties_and_a_shape_shows_the_shape() {
+fn alternate_content_around_a_groups_properties_counts_as_one_shape() {
     let source = fixture("basic.pptx");
     let text = part_text(&source, SLIDE_2);
     let start = text.find("<p:grpSpPr>").unwrap();
@@ -2186,6 +2186,19 @@ fn a_branch_that_holds_a_groups_properties_and_a_shape_shows_the_shape() {
     let both = &text[start..end];
     let session = Session::open(&patched(&source, SLIDE_2, both, &fallback(both)));
     assert!(drawn(&session)[1].contains("Second slide"));
+
+    // Holding nothing else, it still takes a number. A saved session names
+    // the shapes after it by theirs.
+    let properties = &both[..both.find("<p:sp>").unwrap()];
+    let bytes = patched(
+        &source,
+        SLIDE_2,
+        both,
+        &both.replace(properties, &fallback(properties)),
+    );
+    let deck = Session::open(&bytes).deck();
+    let title = deck.shape(&id("slide:257/shape:2")).unwrap();
+    assert_eq!(title.name.as_deref(), Some("Title 1"));
 }
 
 /// Part 3 removes an ignorable element with what it holds (§9.4).
@@ -2219,11 +2232,27 @@ fn an_element_inside_alternate_content_draws_as_it_does_outside_it() {
     let source = fixture("basic.pptx");
     let slide = "ppt/slides/slide2.xml";
     let text = part_text(&source, slide);
-    let expected = drawn(&Session::open(&source));
+    // The markup counts as one shape, or one character, so what follows it
+    // is numbered one higher.
+    let unnumbered = |s: &Session| {
+        let numbers = ["data-shape=", "data-paragraph=", "data-start="];
+        let pages = drawn(s).join("\"");
+        let pieces: Vec<&str> = pages.split('"').collect();
+        (pieces.windows(2))
+            .filter(|pair| !numbers.iter().any(|name| pair[0].ends_with(name)))
+            .map(|pair| pair[1].to_string())
+            .collect::<Vec<_>>()
+    };
+    let expected = unnumbered(&Session::open(&source));
     let cells = |s: &Session| {
-        let table = serde_json::to_value(s.deck().shape(&id("slide:257/shape:9"))).unwrap();
-        assert_eq!(table["kind"], "table");
-        table["table"].clone()
+        let deck = serde_json::to_value(&s.deck().slides[1].shapes).unwrap();
+        let table = (deck.as_array().unwrap().iter())
+            .find(|shape| shape["kind"] == "table")
+            .unwrap();
+        (table["table"]["rows"].as_array().unwrap().iter())
+            .flat_map(|row| row["cells"].as_array().unwrap())
+            .map(|cell| cell["paragraphs"].clone())
+            .collect::<Vec<_>>()
     };
     let first = |name: &str, after: &str| {
         let from = text.find(after).unwrap();
@@ -2275,7 +2304,7 @@ fn an_element_inside_alternate_content_draws_as_it_does_outside_it() {
             &text[at.end..]
         );
         let session = Session::open(&patched(&source, slide, &text, &wrapped));
-        assert!(drawn(&session) == expected, "{name} of {after}");
+        assert!(unnumbered(&session) == expected, "{name} of {after}");
         // An inspection reads a table's text once, not once a branch.
         assert_eq!(cells(&session), cells(&Session::open(&source)), "{name}");
     }

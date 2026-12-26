@@ -203,7 +203,7 @@ Overturns: 00001 D6, which lists what a command refuses.
 
 Part 3, §9.4, replaces alternate content wherever it stands. So `compat.rs` gives every reader of a part its elements, and no reader looks for alternate content itself. The same goes for an ignorable element: its content is given where the file says to process it, and nothing is given where it does not.
 
-Two things stay one opaque unit, because the inspection reports them as one: alternate content among a slide's shapes, and alternate content among a paragraph's runs. D2 says how each is drawn.
+**Among a slide's shapes and a paragraph's runs, the markup keeps its place.** Alternate content, or an ignorable element, is still one opaque shape or one opaque character there, even when it shows nothing. The inspection reports it, and the shapes and text after it are numbered past it. A saved session names shapes and text by those numbers, so leaving the markup out would move an edit to another shape. D2 says how what it holds is drawn.
 
 **What stands inside such markup is shown but not edited.** An edit writes one value. It would drop the markup around it, or leave the other branches with the old value. Each refusal says why:
 
