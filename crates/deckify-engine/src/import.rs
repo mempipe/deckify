@@ -744,6 +744,10 @@ impl ShapeReader<'_> {
                 shape.selected = xml::elements(branch).map(|e| self.shape(e)).collect();
                 self.ordinal = ordinal;
             }
+            // No command reaches an object in there, so no group holding it
+            // can take the object's legacy shape along.
+            let legacy = self.embedded(el).map(|e| !e.legacy.is_empty());
+            shape.frame_lock = legacy.unwrap_or(true).then_some(LEGACY_LOCK);
             return shape;
         }
 
@@ -876,6 +880,15 @@ impl ShapeReader<'_> {
                 let Some(style) = shapes.get(spid) else {
                     continue;
                 };
+                // One legacy shape cannot be where two objects are.
+                let others = (data.document().descendants())
+                    .filter(|n| xml::is(*n, P, "oleObj") && !n.ancestors().any(|a| a == data));
+                let shared = others
+                    .filter_map(|other| shapes.get(other.attribute("spid")?))
+                    .any(|other| other == style);
+                if shared {
+                    return Err(LEGACY_LOCK);
+                }
                 let found = (i, style.clone().ok_or(LEGACY_LOCK)?);
                 if !embedded.legacy.contains(&found) {
                     embedded.legacy.push(found);

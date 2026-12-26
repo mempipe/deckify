@@ -390,11 +390,16 @@ fn an_embedded_object_whose_legacy_shape_cannot_be_moved_cannot_be_moved() {
         shape,
         &format!("<v:group>{shape}</v:group>"),
     );
+    let slide = part_text(&source, SLIDE);
+    let end = slide.find("</p:graphicFrame>").unwrap() + "</p:graphicFrame>".len();
+    let object = slide[slide.find("<p:graphicFrame>").unwrap()..end].to_string();
     let cases = [
         patched(&source, LEGACY, "</xml>", ""),
         undecodable,
         // A grouped legacy shape states its place in the group's own units.
         in_legacy_group,
+        // Two objects name one legacy shape, which can be in one place.
+        patched(&source, SLIDE, &object, &format!("{object}{object}")),
     ];
     for deck in cases {
         // The object, and then a group holding it.
@@ -414,6 +419,20 @@ fn an_embedded_object_whose_legacy_shape_cannot_be_moved_cannot_be_moved() {
                 reason
             );
         }
+    }
+
+    // A group whose alternate content holds the object, in the branch the
+    // engine selects and in one it does not. No command reaches the object.
+    let mc = r#"xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006""#;
+    for requires in ["p", "x"] {
+        let wrapped = format!(
+            r#"<mc:AlternateContent {mc}><mc:Choice xmlns:x="urn:example:unknown" Requires="{requires}">{object}</mc:Choice></mc:AlternateContent>"#
+        );
+        let deck = patched(&grouped(&source), SLIDE, &object, &wrapped);
+        let refusal = Session::open(&deck).refusal(&commands(json!([
+            {"type": "move_shape", "shape": "slide:257/shape:2", "x": 1, "y": 1},
+        ])));
+        assert_eq!(refusal["reason"], reason);
     }
 }
 
