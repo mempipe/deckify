@@ -176,6 +176,58 @@ fn joining_checks_the_format_and_the_base() {
     );
 }
 
+/// Saved edits name places in the seed, so on another seed they would land
+/// in other text.
+#[test]
+fn joining_refuses_a_state_seeded_with_other_text() {
+    use yrs::{Any, Array, Map, Out, ReadTxn, Transact};
+    let bytes = fixture("contract.pptx");
+    let saved = Replica::open(1, &bytes).unwrap().save();
+    // The same format and base, and one item fewer than this engine reads.
+    let seeded = |items: usize| {
+        let read = yrs::Doc::with_client_id(7);
+        let meta = read.get_or_insert_map("meta");
+        let text = read.get_or_insert_array(format!("text:{A_BODY}"));
+        let update = yrs::updates::decoder::Decode::decode_v1(&saved).unwrap();
+        read.transact_mut().apply_update(update).unwrap();
+        let other = yrs::Doc::with_client_id(0);
+        let copy = other.get_or_insert_map("meta");
+        let copied = other.get_or_insert_array(format!("text:{A_BODY}"));
+        let (from, mut to) = (read.transact(), other.transact_mut());
+        for key in ["format", "base"] {
+            let Some(Out::Any(value)) = meta.get(&from, key) else {
+                panic!("no {key}");
+            };
+            copy.insert(&mut to, key, value);
+        }
+        let values: Vec<Any> = (text.iter(&from).take(items))
+            .map(|item| match item {
+                Out::Any(value) => value,
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        copied.insert_range(&mut to, 0, values);
+        drop(to);
+        other
+            .transact()
+            .encode_state_as_update_v1(&yrs::StateVector::default())
+    };
+    let refused = Replica::join(2, &bytes, &seeded(1)).err().unwrap();
+    assert_eq!(
+        refused.to_string(),
+        "the saved state was started by an engine that reads the deck's text differently"
+    );
+
+    // Edits, deletions among them, leave the seed as it was.
+    let mut alice = Replica::open(1, &bytes).unwrap();
+    alice
+        .apply(&commands(json!([
+            {"type": "delete_text", "paragraph": format!("{A_BODY}/p:0"), "start": 0, "end": 1},
+        ])))
+        .unwrap();
+    assert!(Replica::join(2, &bytes, &alice.save()).is_ok());
+}
+
 #[test]
 fn a_state_that_holds_what_no_command_writes_is_reported_not_read_around() {
     use yrs::{Array, Map, ReadTxn, Transact};

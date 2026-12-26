@@ -215,6 +215,22 @@ Part 3, §9.4, replaces alternate content wherever it stands. So `compat.rs` giv
 
 A session saved before a slide list was locked can hold a slide added, deleted or moved. Those facts are not read, as a locked frame's are not.
 
+A session's saved edits name places in the deck's text by number too, across all the text that can be edited. Locking some text, or finding a slide the engine used to miss, changes those numbers. D9 says what happens to such a session.
+
 Text beside alternate content in a paragraph is still edited, and the edit copies the markup.
 
 **Why lock instead of writing every branch.** The branches need not hold the same thing, so there is no one edit to make in each. No fixture has text, a frame or a slide's entry inside alternate content. What would overturn it: a real deck that does.
+
+### D9 — A session whose text the engine now reads differently is refused
+
+Proposed: awaiting operator approval.
+
+Overturns: 00001 D8, which has joining a saved session check only its format and its base.
+
+Every replica starts from a seed: all the text of the deck that can be edited, as numbered items. Saved edits name places by those numbers. When a newer engine locks some of that text, or reads text it used to miss, the same file gives another seed. The saved edits would then land in other text, with no error.
+
+So joining also compares how many items the saved seed has with how many this engine writes. When they differ, the session is refused, and the message says the engine reads the deck's text differently. The person still has the file, and loses the session's edits.
+
+**Why not a new format name.** `deckify-engine.yrs/2` would refuse every saved session, of any deck. The seed is the same for all 26 fixtures, so nearly every session can still be joined.
+
+**What it does not catch:** two seeds of the same length that differ, and updates sent straight between replicas of different engines. An update carries no seed to compare, as 00001 D8 says of the base.
