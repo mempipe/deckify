@@ -12,6 +12,7 @@ These are not the builder's to change.
 - 2026-12-26, exceptions: the operator ruled that the engine may differ from the standard only where PowerPoint does, for interoperability. They asked for the existing decisions to be checked against Part 1. D6 lists what stays as an exception, and D7 what changed.
 - 2026-12-26, decisions: the operator approved D4 to D7, and deferred shape locks to [issue 32](https://github.com/mempipe/deckify/issues/32).
 - 2026-12-26, two more places: the operator asked for a layout's placeholder and a paragraph's text inside alternate content to be fixed here. D2 records both.
+- 2026-12-26, one place for the rules: the operator chose to have every reader follow Part 3, and to lock what stands inside alternate content, over blocking only the edit that saved two text bodies. D8 records it. They also approved two more exceptions in D6, for gradients, and the locks added to D5.
 
 ## Selection
 
@@ -99,7 +100,10 @@ Nothing is removed, so the `mc:AlternateContent` keeps its choices and fallback.
 **What is locked.** The frame of the object, and of every group holding it, is locked when a legacy drawing part cannot be read, as in 00008 D2, or when the legacy shape cannot be placed:
 
 - it is inside a `v:group`, whose shapes state their place in the group's own units;
-- it has no `style`.
+- it has no `style`;
+- another embedded object names it too, and one shape cannot be where two objects are.
+
+A group is also locked when alternate content in it holds an embedded object with a legacy shape, in any branch. No command reaches that object, so its shape would stay behind.
 
 An object with no fallback picture is no longer locked. Its legacy shape is its only picture, and it now stays.
 
@@ -138,6 +142,8 @@ These rules stay. In each, PowerPoint was seen to differ from the standard, and 
 | A graphic frame's stated size is the size shown (§19.3.1.53, §20.1.7.3) | A table is as wide as its columns and as tall as its rows need | [00009 D1](../00009-table-inspected-size/spec.md#d1--a-table-reads-as-wide-as-its-columns-and-as-tall-as-the-larger-of-its-frame-and-its-rows) |
 | A cell's own left and top lines are its borders (§21.1.3.7, §21.1.3.9) | Inside a table, the cell before the edge decides. An edge nothing states is a thin black line | [00007 D3](../00007-tables/spec.md#d3--each-edge-between-cells-takes-one-line) |
 | `useBgFill` fills a shape with the slide's background (§19.3.1.43) | A fill the shape states is over it | [00004 D6](../00004-fills-and-backgrounds/spec.md#d6--a-shape-can-be-filled-with-the-slides-background) |
+| A `scaled` linear gradient runs along `(w cos x, h sin x)`, with its lines of one colour at right angles to that (§20.1.8.41) | Stretch the lines of one colour with the shape. At 45° they run along its other diagonal | Below |
+| A path gradient starts at the edges of its focus rectangle (§20.1.8.31) | A circle starts at the focus's centre, whatever its size | Below |
 | The shape a `spid` names places an embedded object (Part 4, §16.4.1.2) | The graphic frame places it. D5 keeps the two the same | [00008](../00008-embedded-object-frames/spec.md#where-powerpoint-and-the-standard-differ) |
 
 **The evidence, from 2026-12-26.** Probe decks were made from `fixtures/generated/basic.pptx`, and PowerPoint saved each as a PDF, measured at 288 pixels an inch:
@@ -148,6 +154,8 @@ These rules stay. In each, PowerPoint was seen to differ from the standard, and 
 | Four 20 pt lines, with no cap and with `flat`, `sq` and `rnd` | No cap ends where `flat` does. The other two reach 10 pt further |
 | A layout that overrides `tx1`; a slide with `a:masterClrMapping`, and one with no mapping | The layout's colour on both |
 | Master's body style 20 pt blue and other style 30 pt red. The presentation's default style absent, empty, stating only a size, and stating only a colour | A text box, a shape and a footer never blue or red, nor 20 or 30 pt |
+| A 300 by 100 pt shape, red to blue at 45° with `scaled="1"` | (189, 44, 187) at five points along the shape's other diagonal. Along the standard's line, from (228, 42, 133) to (135, 47, 226) |
+| Three circle gradients: no focus, a focus that is a point, and one inset 25% on each side | The same colours in all three |
 
 The probe decks are made by a script in the session's scratch space, not kept in the repository. The table states what each one held.
 
@@ -163,8 +171,8 @@ Overturns: 00004 D4, which draws every path gradient as a circle and stretches e
 
 | What the standard says | What the engine did | What it does now |
 | --- | --- | --- |
-| A path gradient follows a circle, a rectangle or the shape (§20.1.10.38), out from its focus rectangle (§20.1.8.31) | Drew every one as a circle | Follows the path named, as 64 bands of colour |
-| A linear gradient's angle stretches with the shape only when `scaled` (§20.1.8.41) | Always stretched it | Stretches it only then |
+| A path gradient follows a circle, a rectangle or the shape (§20.1.10.38), out from its focus rectangle (§20.1.8.31) | Drew every one as a circle | Follows the path named. A rectangle and the shape are drawn as 64 bands of colour, out from the focus. D6 has the circle's exception |
+| A linear gradient's angle stretches with the shape only when `scaled` (§20.1.8.41) | Always stretched it | Stretches it only then, as D6 says |
 | `a:scrgbClr` holds linear light, so 50% is `BCBCBC` (§20.1.2.3.30) | Read it as sRGB, `808080` | `BCBCBC` |
 | `a:alphaMod` and `a:alphaOff` change the opacity (§20.1.2.3.2, §20.1.2.3.3) | Ignored both | Applies both |
 | A `hidden` shape is not displayed (§19.3.1.12) | Drew it | Does not draw it |
@@ -174,16 +182,36 @@ Overturns: 00004 D4, which draws every path gradient as a circle and stretches e
 | `Slides`, `Words`, `TitlesOfParts` and the like describe this document (§22.2.2) | Left them as they were in the source | Writes the slide count, and drops the other counts and lists when slides or text change. All are optional |
 | A reader must stop at a namespace `mc:MustUnderstand` names and it does not understand (Part 3, §9.4) | Opened the deck | Refuses it, and names the namespace |
 | `mc:ProcessContent` shows what an ignorable element holds (Part 3, §7.3, §9.2) | Left it out | Draws it, as D2 draws a selected branch |
-| Alternate content is replaced wherever it stands (Part 3, §9.4) | Lost a slide's entry inside it, and did not see a paragraph | Reads both. Text with markup around its paragraphs cannot be edited, because an edit would lose the markup |
+| Alternate content is replaced wherever it stands (Part 3, §9.4) | Read it only around a slide's shapes and an embedded object | Reads it everywhere (D8) |
 
-The slide list is also written with the start tag the source gave it. An entry could otherwise name a prefix that only that tag declared.
+The slide list is also written with the tag the source gave it. An entry could otherwise name a prefix that only that tag declared.
 
 D1's three namespaces are the ones `MustUnderstand` and `ProcessContent` are checked against.
 
-**PowerPoint agrees.** In probes on 2026-12-26 it followed the standard on both gradient rules, `a:scrgbClr`, both opacity modifiers, `hidden`, units, percent signs and `ProcessContent`. A deck whose slide says `MustUnderstand` for an unknown namespace did not open within 45 seconds, and was not looked at further. The other rows were not probed.
+**PowerPoint agrees.** In probes on 2026-12-26 it followed the standard on rectangle and shape gradients, on a linear gradient's angle that is not `scaled`, and on `a:scrgbClr`, both opacity modifiers, `hidden`, units, percent signs and `ProcessContent`. A deck whose slide says `MustUnderstand` for an unknown namespace did not open within 45 seconds, and was not looked at further. The other rows were not probed.
 
 **What stays apart, and is not a rule:**
 
 - A table cell's gradient is still a CSS gradient. Its angle does not stretch when `scaled`, and a path gradient there is its first colour (00007 D7).
 - A colour stated as `a:hslClr` or `a:prstClr` is not read, so its fill is not drawn. PowerPoint draws both. This and the cell gradients are tracked in [issue 29](https://github.com/mempipe/deckify/issues/29).
 - `a:spLocks` says an application should not move, resize or edit a shape it locks (§20.1.2.2.34). Commands still do. The clause recommends and does not require. The operator deferred it to [issue 32](https://github.com/mempipe/deckify/issues/32).
+
+### D8 — Every reader follows Part 3, and no edit is made inside alternate content
+
+Overturns: 00001 D6, which lists what a command refuses.
+
+Part 3, §9.4, replaces alternate content wherever it stands. So `compat.rs` gives every reader of a part its elements, and no reader looks for alternate content itself. The same goes for an ignorable element whose content is processed.
+
+Two things stay one opaque unit, because the inspection reports them as one: alternate content among a slide's shapes, and alternate content among a paragraph's runs. D2 says how each is drawn.
+
+**What stands inside such markup is shown but not edited.** An edit writes one value. It would drop the markup around it, or leave the other branches with the old value. Each refusal says why:
+
+| What | Refused when |
+| --- | --- |
+| Editing a shape's text | The text body, or anything in it that an edit writes anew, is inside such markup. So is a shape's text when only a branch that is not selected holds a text body |
+| Moving or resizing a shape | Its frame is inside such markup, or only a branch that is not selected holds one |
+| Adding, deleting or moving a slide | The slide list, or an entry in it, is inside such markup, or the list holds anything else but entries |
+
+Text beside alternate content in a paragraph is still edited, and the edit copies the markup.
+
+**Why lock instead of writing every branch.** The branches need not hold the same thing, so there is no one edit to make in each. No fixture has text, a frame or a slide's entry inside alternate content. What would overturn it: a real deck that does.
