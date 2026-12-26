@@ -183,7 +183,10 @@ fn properties(base: &Base, slides: usize, replaced: &mut HashMap<String, Vec<u8>
     };
     let splices: Vec<Splice> = xml::elements(doc.root_element())
         .filter_map(|el| match el.tag_name().name() {
-            "Slides" => Some((el.first_child()?.range(), slides.to_string())),
+            "Slides" => {
+                let count = el.first_child()?.range().start..el.last_child()?.range().end;
+                Some((count, slides.to_string()))
+            }
             name => (COUNTED.contains(&name)).then(|| (el.range(), String::new())),
         })
         .collect();
@@ -283,16 +286,28 @@ fn slide_splices(
     Ok(())
 }
 
-/// A legacy shape's `style` with the shape at `place`.
+/// A legacy shape's `style`, as its attribute holds it, with the shape at
+/// `place`.
 fn placed(style: &str, place: Place) -> String {
     let sides = ["left", "top", "width", "height"];
-    let kept = style.split(';').filter(|property| {
+    let mut properties: Vec<String> = Vec::new();
+    for piece in style.split(';') {
+        // A semicolon also ends an entity, such as `&quot;`.
+        match properties.last_mut() {
+            Some(last) if last.rfind('&') > last.rfind(';') => {
+                last.push(';');
+                last.push_str(piece);
+            }
+            _ => properties.push(piece.to_string()),
+        }
+    }
+    properties.retain(|property| {
         let name = property.split(':').next().unwrap_or_default().trim();
         !name.is_empty() && !sides.contains(&name.strip_prefix("margin-").unwrap_or(name))
     });
     let values = [place.x, place.y, place.width, place.height];
     let stated = (sides.iter().zip(values)).map(|(side, v)| format!("{side}:{}pt", css(v)));
-    let properties: Vec<String> = kept.map(str::to_string).chain(stated).collect();
+    properties.extend(stated);
     properties.join(";")
 }
 

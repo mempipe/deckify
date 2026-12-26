@@ -475,8 +475,10 @@ fn an_edit_leaves_no_stale_count_in_the_documents_properties() {
         env!("CARGO_MANIFEST_DIR")
     );
     let source = std::fs::read(path).unwrap();
+    // A comment is no part of the count.
+    let commented = "<Slides><!-- 1 -->19</Slides>";
+    let source = patched(&source, name, "<Slides>19</Slides>", commented);
     let before = part_text(&source, name);
-    assert!(before.contains("<Slides>19</Slides>"), "{before}");
     let s = Session::open(&source);
     let deck = s.deck();
     let slide = deck.slides[0].id.clone();
@@ -584,4 +586,20 @@ fn alternate_content_around_a_slides_entry_or_a_paragraph_is_read() {
     ));
     let deck = Session::open(&s.export()).deck();
     assert_eq!(slide_ids(&deck), ["slide:258", "slide:256", "slide:257"]);
+}
+
+#[test]
+fn a_moved_embedded_object_keeps_a_quoted_name_in_its_legacy_style() {
+    let place = "left:96pt;top:79pt;width:338pt;height:199pt";
+    let font = "font-family:&quot;A &amp; B&quot;";
+    let bytes = patched(&embedded(), LEGACY, place, &format!("{font};{place}"));
+    let mut s = Session::open(&bytes);
+    s.apply(&commands(json!([
+        {"type": "move_shape", "shape": "slide:257/shape:2", "x": 127000, "y": 254000},
+    ])));
+    let legacy = part_text(&s.export(), LEGACY);
+    assert!(
+        legacy.contains(&format!("{font};left:10pt;top:20pt;")),
+        "{legacy}"
+    );
 }
