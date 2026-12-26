@@ -33,12 +33,12 @@ pub(crate) fn replacement<'a, 'input>(el: Node<'a, 'input>) -> Option<Node<'a, '
 }
 
 /// The elements a consumer processes in `parent`, with the content that
-/// stands in for an element in its place.
+/// stands in for an element in its place, and without those it ignores.
 pub(crate) fn elements<'a, 'input>(parent: Node<'a, 'input>) -> IntoIter<Node<'a, 'input>> {
     let processed: Vec<Node> = xml::elements(parent)
         .flat_map(|el| match replacement(el) {
             Some(content) => elements(content),
-            None if xml::is(el, MC, "AlternateContent") => Vec::new().into_iter(),
+            None if xml::is(el, MC, "AlternateContent") || ignorable(el) => Vec::new().into_iter(),
             None => vec![el].into_iter(),
         })
         .collect();

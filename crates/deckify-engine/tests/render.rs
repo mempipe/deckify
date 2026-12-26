@@ -2177,6 +2177,41 @@ fn text_inside_alternate_content_is_drawn_as_one_character() {
     assert!(slide.contains(&fallback(inner)), "{slide}");
 }
 
+#[test]
+fn a_branch_that_holds_a_groups_properties_and_a_shape_shows_the_shape() {
+    let source = fixture("basic.pptx");
+    let text = part_text(&source, SLIDE_2);
+    let start = text.find("<p:grpSpPr>").unwrap();
+    let end = start + text[start..].find("</p:sp>").unwrap() + "</p:sp>".len();
+    let both = &text[start..end];
+    let session = Session::open(&patched(&source, SLIDE_2, both, &fallback(both)));
+    assert!(drawn(&session)[1].contains("Second slide"));
+}
+
+/// Part 3 removes an ignorable element with what it holds (§9.4).
+#[test]
+fn an_element_the_file_says_to_ignore_is_not_read() {
+    let source = fixture("basic.pptx");
+    let expected = drawn(&Session::open(&source));
+    let declared = r#"<p:sld xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:x="urn:example:unknown" mc:Ignorable="x" "#;
+    let open = patched(&source, SLIDE_2, "<p:sld ", declared);
+    for (from, ignored) in [
+        (
+            r#"<a:srgbClr val="FF0000"/>"#,
+            r#"<x:srgbClr val="0000FF"/>"#,
+        ),
+        ("<p:nvSpPr>", "<x:nvNote/>"),
+        ("<a:lstStyle/>", r#"<x:bodyPr anchor="b"/>"#),
+        (
+            r#"<a:prstGeom prst="rect">"#,
+            r#"<x:prstGeom prst="ellipse"/>"#,
+        ),
+    ] {
+        let bytes = patched(&open, SLIDE_2, from, &format!("{ignored}{from}"));
+        assert!(drawn(&Session::open(&bytes)) == expected, "{ignored}");
+    }
+}
+
 /// Part 3 replaces alternate content wherever it stands (§9.4), so a deck
 /// draws the same with any of its elements inside one.
 #[test]

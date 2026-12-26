@@ -697,8 +697,17 @@ fn legacy_parts(package: &Package, slide: &str) -> Option<(Vec<PartXml>, Vec<Leg
 impl ShapeReader<'_> {
     fn children(&mut self, parent: Node) -> Vec<SourceShape> {
         let skipped = ["nvGrpSpPr", "grpSpPr", "extLst"];
+        let is_skipped = |e: Node| skipped.iter().any(|name| xml::is(e, P, name));
+        // A branch can hold shapes beside a group's properties.
+        let only_skipped = |e: Node| {
+            skipped.iter().any(|name| compat::stands_for(e, P, name))
+                && (compat::replacement(e)
+                    .into_iter()
+                    .flat_map(compat::elements))
+                .all(is_skipped)
+        };
         xml::elements(parent)
-            .filter(|e| !skipped.iter().any(|name| compat::stands_for(*e, P, name)))
+            .filter(|e| !is_skipped(*e) && !only_skipped(*e))
             .map(|e| self.shape(e))
             .collect()
     }
@@ -741,7 +750,7 @@ impl ShapeReader<'_> {
             shape.element = Some(xml::display_name(el));
             if let Some(branch) = compat::replacement(el) {
                 let ordinal = std::mem::take(&mut self.ordinal);
-                shape.selected = xml::elements(branch).map(|e| self.shape(e)).collect();
+                shape.selected = self.children(branch);
                 self.ordinal = ordinal;
             }
             // No command reaches an object in there, so no group holding it
