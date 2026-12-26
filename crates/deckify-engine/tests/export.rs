@@ -610,6 +610,19 @@ fn a_slide_list_that_holds_more_than_its_entries_is_read_but_not_changed() {
         ] {
             assert_eq!(s.refusal(&commands(json!([command])))["reason"], reason);
         }
+        // Neither does a fact from a session saved before the list was
+        // locked change it.
+        let mut free = Session::open(&source);
+        free.apply(&commands(json!([
+            {"type": "move_slide", "slide": "slide:258"},
+            {"type": "delete_slide", "slide": "slide:256"},
+            {"type": "add_slide", "layout": "layout:1"},
+        ])));
+        s.state = free.state;
+        assert_eq!(
+            slide_ids(&s.deck()),
+            ["slide:256", "slide:257", "slide:258"]
+        );
         // Any other edit leaves the list as it was.
         s.apply(&commands(json!([
             {"type": "insert_text", "at": {"paragraph": "slide:256/shape:1/p:0", "offset": 0}, "text": "x"},

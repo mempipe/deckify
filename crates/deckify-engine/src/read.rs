@@ -24,7 +24,14 @@ const TABLE_SIZE: &str =
 /// The deck every replica holding these facts shows.
 pub fn read(base: &Base, state: &State) -> Result<Deck, Corrupt> {
     let layout_id = |index: usize| NodeId(format!("layout:{}", index + 1));
-    let removed: BTreeSet<&str> = state.removals.iter().map(String::as_str).collect();
+    // No command changes a slide list that is locked, so a fact that would is
+    // not read.
+    let unchanged = State::default();
+    let list = match base.slide_list.lock {
+        Some(_) => &unchanged,
+        None => state,
+    };
+    let removed: BTreeSet<&str> = list.removals.iter().map(String::as_str).collect();
 
     // A removed slide stays while a shown slide links to it. Showing it can
     // hold further slides, so this runs until nothing changes.
@@ -59,7 +66,7 @@ pub fn read(base: &Base, state: &State) -> Result<Deck, Corrupt> {
     for (i, slide) in base.slides.iter().enumerate().filter(|(i, _)| shown[*i]) {
         let id = source_id(i);
         let layout = slide.layout.map(|l| &base.layouts[l]);
-        let position = state.positions.get(id.as_str()).cloned();
+        let position = list.positions.get(id.as_str()).cloned();
         slides.push(Slide {
             shapes: shapes(base, state, &id, &slide.shapes, layout, true),
             support: Support::Editable,
@@ -71,7 +78,7 @@ pub fn read(base: &Base, state: &State) -> Result<Deck, Corrupt> {
             id,
         });
     }
-    for (id, part) in &state.created {
+    for (id, part) in &list.created {
         if removed.contains(id.as_str()) {
             continue;
         }
@@ -87,7 +94,7 @@ pub fn read(base: &Base, state: &State) -> Result<Deck, Corrupt> {
             support: Support::Editable,
             part: None,
             layout: Some(layout_id(index)),
-            position: (state.positions.get(id.as_str()).cloned()).unwrap_or_else(Position::last),
+            position: (list.positions.get(id.as_str()).cloned()).unwrap_or_else(Position::last),
             source: None,
             layout_index: Some(index),
             id,
