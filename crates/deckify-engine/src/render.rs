@@ -1538,16 +1538,10 @@ fn paragraphs(styles: &Styles, body: &TextBody, html: &mut String) {
         }
         // Whether the last thing the line shows is a break. Markup can show
         // nothing.
-        let ends_in_break = paragraph.inlines.iter().rev().find_map(|inline| {
-            if inline.kind != InlineKind::Opaque {
-                return Some(inline.kind == InlineKind::Break);
-            }
-            let selected = styles.selected(inline.basis).iter().rev();
-            selected.map(|leaf| &leaf.kind).find_map(|kind| match kind {
-                LeafKind::Run(text) | LeafKind::Field(text) => (!text.is_empty()).then_some(false),
-                LeafKind::Break => Some(true),
-                LeafKind::Opaque(_) => None,
-            })
+        let ends_in_break = (paragraph.inlines.iter().rev()).find_map(|inline| match inline.kind {
+            InlineKind::Opaque => (styles.selected(inline.basis).last())
+                .map(|leaf| matches!(leaf.kind, LeafKind::Break)),
+            kind => Some(kind == InlineKind::Break),
         });
         // An empty paragraph shows no bullet, and does not break a numbered
         // list.

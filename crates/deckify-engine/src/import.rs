@@ -260,7 +260,8 @@ pub(crate) struct Leaf {
     pub range: Range<usize>,
     pub properties: Option<Range<usize>>,
     pub style: RunStyle,
-    /// What a consumer processes in place of opaque markup, drawn there.
+    /// What a consumer processes in place of opaque markup, and shows
+    /// something. It is drawn there.
     pub selected: Vec<Leaf>,
 }
 
@@ -1049,13 +1050,22 @@ fn leaf(el: Node) -> Leaf {
     let selected = (compat::replacement(el)
         .into_iter()
         .flat_map(compat::elements))
-    .filter(|e| !PARAGRAPH_PROPERTIES.iter().any(|name| xml::is(*e, A, name)));
+    .map(leaf);
     Leaf {
         kind,
         range: el.range(),
         properties: properties.map(|r| r.range()),
         style: properties.map(style::run).unwrap_or_default(),
-        selected: selected.map(leaf).collect(),
+        selected: selected.filter(shows).collect(),
+    }
+}
+
+/// Whether a leaf shows anything in a line.
+fn shows(leaf: &Leaf) -> bool {
+    match &leaf.kind {
+        LeafKind::Run(text) => !text.is_empty(),
+        LeafKind::Break | LeafKind::Field(_) => true,
+        LeafKind::Opaque(_) => false,
     }
 }
 

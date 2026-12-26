@@ -2187,8 +2187,8 @@ fn alternate_content_around_a_groups_properties_counts_as_one_shape() {
     let session = Session::open(&patched(&source, SLIDE_2, both, &fallback(both)));
     assert!(drawn(&session)[1].contains("Second slide"));
 
-    // Holding nothing else, it still takes a number. A saved session names
-    // the shapes after it by theirs.
+    // Holding nothing else, it still takes a number, so the shapes after it
+    // keep theirs.
     let properties = &both[..both.find("<p:sp>").unwrap()];
     let bytes = patched(
         &source,
@@ -2213,6 +2213,10 @@ fn a_line_ends_as_what_alternate_content_shows_does() {
         drawn(&Session::open(&bytes)).swap_remove(1)
     };
     assert!(!page("<a:r><a:t/></a:r>").contains('@'));
+    assert!(page(r#"<a:fld id="{0}" type="x"><a:t/></a:fld>"#).contains('@'));
+    // Nor does an empty run set the size of the line it is in.
+    let big = r#"<a:r><a:rPr sz="9000"/><a:t/></a:r>"#;
+    assert!(!page(&format!("{big}<a:r><a:t>Line</a:t></a:r>")).contains("90px"));
     assert!(page("<a:r><a:t>Line</a:t></a:r><a:br/>").contains("<br/></span><br/></p>"));
 }
 
