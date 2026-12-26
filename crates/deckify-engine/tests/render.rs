@@ -2272,6 +2272,9 @@ fn an_element_inside_alternate_content_draws_as_it_does_outside_it() {
         ("p:txBody", "Title 1"),
         ("a:pPr", "Bold"),
         ("a:endParaRPr", "Bold"),
+        // A paragraph with no text.
+        ("a:pPr", "Second point"),
+        ("a:endParaRPr", "Second point"),
         ("a:rPr", "Content Placeholder 2"),
         ("a:t", "Content Placeholder 2"),
         ("a:solidFill", "Content Placeholder 2"),
