@@ -79,6 +79,8 @@ impl Prefix {
 pub(crate) struct SlideList {
     /// The `p:sldIdLst` element, when the presentation has one.
     pub range: Option<Range<usize>>,
+    /// Where its start tag ends, when it holds anything.
+    pub opened: Option<usize>,
     /// Where one goes when it has none.
     pub insert_at: usize,
     pub p: Prefix,
@@ -612,6 +614,8 @@ fn slide_list(root: Node, text: &str) -> SlideList {
     let at = list.unwrap_or(root);
     SlideList {
         range: list.map(|l| l.range()),
+        opened: (list.filter(|l| l.has_children()))
+            .map(|l| xml::start_tag_end(text, l.range().start)),
         insert_at,
         p: Prefix::at(at, P, "p"),
         r: Prefix::at(at, R, "r"),

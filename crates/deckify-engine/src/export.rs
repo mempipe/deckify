@@ -19,7 +19,7 @@ use crate::import::{
     Base, Body, BodySite, LeafKind, SLIDE_IDS, SourceLayout, SourceShape, SourceSlide, Xfrm,
     XfrmSite,
 };
-use crate::package::{REL_SLIDE_LAYOUT, SLIDE_CONTENT_TYPE};
+use crate::package::{REL_EXTENDED_PROPERTIES, REL_SLIDE_LAYOUT, SLIDE_CONTENT_TYPE};
 use crate::read::{created_placeholders, read};
 use crate::space::{Place, Space, css};
 use crate::state::{self, Basis, Item, State};
@@ -33,6 +33,7 @@ type Splice = (Range<usize>, String);
 pub fn export(base: &Base, state: &State) -> Result<Vec<u8>, ExportError> {
     let deck = read(base, state)?;
     let mut replaced: HashMap<String, Vec<u8>> = HashMap::new();
+    let mut retyped = false;
     for slide in &deck.slides {
         let Some(source) = slide.source.map(|i| &base.slides[i]) else {
             continue;
@@ -40,6 +41,7 @@ pub fn export(base: &Base, state: &State) -> Result<Vec<u8>, ExportError> {
         let mut splices = Splices {
             slide: Vec::new(),
             legacy: vec![Vec::new(); source.legacy.len()],
+            text: false,
         };
         slide_splices(
             state,
@@ -53,6 +55,7 @@ pub fn export(base: &Base, state: &State) -> Result<Vec<u8>, ExportError> {
             },
             &mut splices,
         )?;
+        retyped |= splices.text;
         let parts = std::iter::once((&source.part, splices.slide));
         for (part, splices) in parts.chain(source.legacy.iter().zip(splices.legacy)) {
             if !splices.is_empty() {
@@ -71,6 +74,9 @@ pub fn export(base: &Base, state: &State) -> Result<Vec<u8>, ExportError> {
     let mut added = Vec::new();
     if !unmoved {
         slide_list(base, state, &deck, &mut replaced, &mut removed, &mut added)?;
+    }
+    if !unmoved || retyped {
+        properties(base, deck.slides.len(), &mut replaced);
     }
 
     let mut archive = base.package.archive()?;
@@ -141,6 +147,48 @@ fn damaged(key: &str, reason: &str) -> Corrupt {
 struct Splices {
     slide: Vec<Splice>,
     legacy: Vec<Vec<Splice>>,
+    /// Whether any of its text changed.
+    text: bool,
+}
+
+/// What the document's properties count or list of its slides and text.
+/// Every one is optional.
+const COUNTED: [&str; 12] = [
+    "Characters",
+    "CharactersWithSpaces",
+    "HLinks",
+    "HeadingPairs",
+    "HiddenSlides",
+    "Lines",
+    "MMClips",
+    "Notes",
+    "Pages",
+    "Paragraphs",
+    "TitlesOfParts",
+    "Words",
+];
+
+/// Writes how many slides the deck has into the document's properties, and
+/// drops the other counts, which the engine does not make.
+fn properties(base: &Base, slides: usize, replaced: &mut HashMap<String, Vec<u8>>) {
+    let Some(name) = base.package.related_part("", REL_EXTENDED_PROPERTIES) else {
+        return;
+    };
+    // Properties that cannot be read are no reason to refuse to save.
+    let Ok(part) = base.package.read_text(&name) else {
+        return;
+    };
+    let Ok(doc) = xml::parse(&name, &part.text) else {
+        return;
+    };
+    let splices: Vec<Splice> = xml::elements(doc.root_element())
+        .filter_map(|el| match el.tag_name().name() {
+            "Slides" => Some((el.first_child()?.range(), slides.to_string())),
+            name => (COUNTED.contains(&name)).then(|| (el.range(), String::new())),
+        })
+        .collect();
+    let text = spliced(&part.text, splices);
+    replaced.insert(name.to_ascii_lowercase(), with_bom(part.bom, text));
 }
 
 /// The slide or group that holds some shapes.
@@ -198,6 +246,7 @@ fn slide_splices(
             && body.lock.is_none()
             && items != &body.seed
         {
+            splices.text = true;
             let paragraphs = paragraphs_markup(text, Some(body), &body.a.name, items)
                 .map_err(|reason| damaged(id.as_str(), &reason))?;
             out.push(match &body.site {
@@ -593,13 +642,15 @@ fn slide_list(
         ));
     }
 
+    // The source's own start tag declares the namespaces its entries use.
+    let start = match (&base.slide_list.range, base.slide_list.opened) {
+        (Some(range), Some(opened)) => main.text[range.start..opened].to_string(),
+        _ => format!("<{}sldIdLst{}>", p.name, p.declaration),
+    };
     let list = match entries.is_empty() {
         // PowerPoint writes no list for a deck with no slide.
         true => String::new(),
-        false => format!(
-            "<{0}sldIdLst{1}>{entries}</{0}sldIdLst>",
-            p.name, p.declaration
-        ),
+        false => format!("{start}{entries}</{}sldIdLst>", p.name),
     };
     let at = match &base.slide_list.range {
         Some(range) => range.clone(),

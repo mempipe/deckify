@@ -468,6 +468,86 @@ fn alternate_content_is_exported_as_it_was_on_an_edited_slide() {
 }
 
 #[test]
+fn an_edit_leaves_no_stale_count_in_the_documents_properties() {
+    let name = "docProps/app.xml";
+    let path = format!(
+        "{}/../../fixtures/real-world/zenodo-6746-charts-and-tables.pptx",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let source = std::fs::read(path).unwrap();
+    let before = part_text(&source, name);
+    assert!(before.contains("<Slides>19</Slides>"), "{before}");
+    let s = Session::open(&source);
+    let deck = s.deck();
+    let slide = deck.slides[0].id.clone();
+    let shape = deck.slides[0]
+        .shapes
+        .iter()
+        .find(|s| s.text.is_some())
+        .unwrap();
+    let paragraph = shape.text.as_ref().unwrap().paragraphs[0].id.clone();
+    let properties = |command: serde_json::Value| {
+        let mut s = Session::open(&source);
+        s.apply(&commands(json!([command])));
+        part_text(&s.export(), name)
+    };
+
+    let typed = properties(
+        json!({"type": "insert_text", "at": {"paragraph": paragraph, "offset": 0}, "text": "New "}),
+    );
+    let added = properties(json!({"type": "add_slide", "layout": "layout:1", "after": slide}));
+    for (text, slides) in [(&typed, 19), (&added, 20)] {
+        assert!(
+            text.contains(&format!("<Slides>{slides}</Slides>")),
+            "{text}"
+        );
+        for gone in [
+            "Words",
+            "Paragraphs",
+            "Notes",
+            "HiddenSlides",
+            "HeadingPairs",
+            "TitlesOfParts",
+        ] {
+            assert!(before.contains(&format!("<{gone}>")), "{gone}");
+            assert!(!text.contains(gone), "{gone}: {text}");
+        }
+        for kept in ["<TotalTime>789</TotalTime>", "<ScaleCrop>false</ScaleCrop>"] {
+            assert!(text.contains(kept), "{kept}: {text}");
+        }
+    }
+
+    // A move changes nothing the properties count.
+    let moved = properties(json!({"type": "move_shape", "shape": shape.id, "x": 1, "y": 2}));
+    assert_eq!(moved, before);
+}
+
+#[test]
+fn a_rebuilt_slide_list_keeps_what_its_own_tag_declares() {
+    let presentation = "ppt/presentation.xml";
+    let relationships = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+    let bytes = rezip(&fixture("basic.pptx"), |name, data| {
+        if name != presentation {
+            return Some(data);
+        }
+        let text = String::from_utf8(data).unwrap();
+        let (before, list) = text.split_once("<p:sldIdLst>").unwrap();
+        let list = list.replace("r:id", "rr:id");
+        Some(format!(r#"{before}<p:sldIdLst xmlns:rr="{relationships}">{list}"#).into_bytes())
+    });
+    let mut s = Session::open(&bytes);
+    s.apply(&commands(json!([
+        {"type": "move_slide", "slide": "slide:258"},
+        {"type": "add_slide", "layout": "layout:1"},
+    ])));
+    let deck = Session::open(&s.export()).deck();
+    assert_eq!(
+        slide_ids(&deck),
+        ["slide:259", "slide:258", "slide:256", "slide:257"]
+    );
+}
+
+#[test]
 fn alternate_content_around_a_slides_entry_or_a_paragraph_is_read() {
     let mc = r#"xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006""#;
     let wrapped = |content: &str| {
