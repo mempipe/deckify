@@ -71,7 +71,7 @@ The review of D2's build found two ways the selected content got in the way:
 - **A click passes through the selected shapes** to the shape under them. Unlike a layout's shapes, they are drawn over the slide's. Without this, a click on an ink stroke over a slide's text does not reach the text, and the editor clears the selection instead.
 - **A layout's or master's placeholder in the selected branch is not drawn,** since [00004 D3](../00004-fills-and-backgrounds/spec.md#d3--a-slides-background-and-the-shapes-behind-it) shows a layout's and master's placeholders only through the slide's. Without this, the placeholder's prompt shows on every slide using that layout.
 
-A placeholder inside a group on a layout or master is still drawn, with or without alternate content. That gap is 00004's, and is tracked in the review follow-ups of [pull request 31](https://github.com/mempipe/deckify/pull/31).
+A placeholder inside a group on a layout or master is still drawn, with or without alternate content. That gap is 00004's, and is tracked in [issue 29](https://github.com/mempipe/deckify/issues/29).
 
 ## Export
 
@@ -119,7 +119,7 @@ Not tested: programs other than PowerPoint, and a group in a turned group.
 
 ## Following the standard
 
-The engine's recorded rules were checked on 2026-12-26 against ECMA-376 Part 1 (5th edition, December 2016), Part 3 (5th edition, December 2015) and Part 4 (5th edition, December 2016). Clauses below are in Part 1 unless they say otherwise. Part 2, on packaging, was not checked.
+The engine's recorded rules were checked on 2026-12-26 against ECMA-376 Part 1 (5th edition, December 2016), Part 3 (5th edition, December 2015) and Part 4 (5th edition, December 2016). Clauses below are in Part 1 unless they say otherwise. Part 2, on packaging, was not checked. [Issue 33](https://github.com/mempipe/deckify/issues/33) tracks it.
 
 ### D6 — The engine differs from the standard only where PowerPoint does
 
@@ -182,5 +182,5 @@ D1's three namespaces are the ones `MustUnderstand` and `ProcessContent` are che
 **What stays apart, and is not a rule:**
 
 - A table cell's gradient is still a CSS gradient. Its angle does not stretch when `scaled`, and a path gradient there is its first colour (00007 D7).
-- A colour stated as `a:hslClr` or `a:prstClr` is not read, so its fill is not drawn. PowerPoint draws both.
+- A colour stated as `a:hslClr` or `a:prstClr` is not read, so its fill is not drawn. PowerPoint draws both. This and the cell gradients are tracked in [issue 29](https://github.com/mempipe/deckify/issues/29).
 - `a:spLocks` says an application should not move, resize or edit a shape it locks (§20.1.2.2.34). Commands still do. The clause recommends and does not require. The operator deferred it to [issue 32](https://github.com/mempipe/deckify/issues/32).
