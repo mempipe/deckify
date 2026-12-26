@@ -259,6 +259,8 @@ pub(crate) struct Leaf {
     pub range: Range<usize>,
     pub properties: Option<Range<usize>>,
     pub style: RunStyle,
+    /// What a consumer processes in place of opaque markup, drawn there.
+    pub selected: Vec<Leaf>,
 }
 
 pub(crate) enum LeafKind {
@@ -928,18 +930,8 @@ impl ShapeReader<'_> {
                     continue;
                 }
                 let n = leaves.len() as u32;
-                let shown = || {
-                    xml::child(child, A, "t")
-                        .map(xml::character_data)
-                        .unwrap_or_default()
-                };
-                let kind = match (child.tag_name().namespace(), child.tag_name().name()) {
-                    (Some(A), "r") => LeafKind::Run(shown()),
-                    (Some(A), "br") => LeafKind::Break,
-                    (Some(A), "fld") => LeafKind::Field(shown()),
-                    _ => LeafKind::Opaque(xml::display_name(child)),
-                };
-                match &kind {
+                let leaf = leaf(child);
+                match &leaf.kind {
                     LeafKind::Run(text) => {
                         seed.extend(text.chars().map(|c| Item::Char(c, Basis::Leaf(n))));
                     }
@@ -947,16 +939,10 @@ impl ShapeReader<'_> {
                 }
                 // A run's properties are copied without the run, so they
                 // cannot lean on a namespace the run declares.
-                if !matches!(kind, LeafKind::Opaque(_)) {
+                if !matches!(leaf.kind, LeafKind::Opaque(_)) {
                     declares |= declared_here(child);
                 }
-                let run_properties = xml::child(child, A, "rPr");
-                leaves.push(Leaf {
-                    kind,
-                    range: child.range(),
-                    properties: run_properties.map(|r| r.range()),
-                    style: run_properties.map(style::run).unwrap_or_default(),
-                });
+                leaves.push(leaf);
             }
             paragraphs.push(SourceParagraph {
                 range: p.range(),
@@ -998,6 +984,30 @@ impl ShapeReader<'_> {
                 .map(Placement::read)
                 .unwrap_or_default(),
         }
+    }
+}
+
+/// A run, break, field or other markup in a paragraph.
+fn leaf(el: Node) -> Leaf {
+    let shown = || {
+        xml::child(el, A, "t")
+            .map(xml::character_data)
+            .unwrap_or_default()
+    };
+    let kind = match (el.tag_name().namespace(), el.tag_name().name()) {
+        (Some(A), "r") => LeafKind::Run(shown()),
+        (Some(A), "br") => LeafKind::Break,
+        (Some(A), "fld") => LeafKind::Field(shown()),
+        _ => LeafKind::Opaque(xml::display_name(el)),
+    };
+    let properties = xml::child(el, A, "rPr");
+    let selected = compat::replacement(el).map(processed).unwrap_or_default();
+    Leaf {
+        kind,
+        range: el.range(),
+        properties: properties.map(|r| r.range()),
+        style: properties.map(style::run).unwrap_or_default(),
+        selected: selected.into_iter().map(leaf).collect(),
     }
 }
 

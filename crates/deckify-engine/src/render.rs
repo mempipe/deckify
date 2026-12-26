@@ -13,7 +13,7 @@ use crate::fill::{
     Background, End, Fill, FormatScheme, Geometry, Gradient, GradientKind, Line, Path, Turn,
 };
 use crate::geometry::{Definition, Drawn, Outline};
-use crate::import::{Backdrop, Base, Body, SourceShape};
+use crate::import::{Backdrop, Base, Body, Leaf, LeafKind, SourceShape};
 use crate::read::{created_placeholders, placeholder_sources, shapes, text_body};
 use crate::space::{EMU_PER_POINT, Place, Space, css};
 use crate::state::{Basis, State};
@@ -1316,6 +1316,16 @@ impl<'a> Styles<'a> {
         }
     }
 
+    /// What is drawn in place of an opaque inline.
+    fn selected(&self, basis: Basis) -> &'a [Leaf] {
+        match (basis, self.body) {
+            (Basis::Leaf(n), Some(body)) => {
+                (body.leaves.get(n as usize)).map_or(&[], |leaf| &leaf.selected)
+            }
+            _ => &[],
+        }
+    }
+
     /// The properties an empty paragraph's line takes.
     fn end(&self, paragraph: &Paragraph, style: &ParagraphStyle) -> RunStyle {
         match paragraph.span.basis {
@@ -1448,14 +1458,15 @@ fn paragraphs(styles: &Styles, body: &TextBody, html: &mut String) {
     for (index, paragraph) in body.paragraphs.iter().enumerate() {
         let style = styles.paragraph(paragraph);
         let level = style.level.unwrap_or(0).min(8);
-        let first = paragraph
-            .inlines
-            .iter()
-            .find(|i| i.kind != InlineKind::Opaque);
-        let lead = match first {
-            Some(inline) => styles.run(inline.basis, &style),
-            None => styles.end(paragraph, &style),
-        };
+        let lead = (paragraph.inlines.iter())
+            .find_map(|inline| match inline.kind {
+                InlineKind::Opaque => {
+                    let leaf = styles.selected(inline.basis).first()?;
+                    Some(leaf.style.over(&style.run))
+                }
+                _ => Some(styles.run(inline.basis, &style)),
+            })
+            .unwrap_or_else(|| styles.end(paragraph, &style));
         let size = lead.size.unwrap_or(DEFAULT_SIZE) * styles.scale;
         let mut css_text = String::new();
         let mut declare = |name: &str, value: String| {
@@ -1572,7 +1583,34 @@ fn paragraphs(styles: &Styles, body: &TextBody, html: &mut String) {
                 InlineKind::Break => {
                     write!(html, r#"<br data-start="{}"/>"#, inline.start).expect("a string");
                 }
-                InlineKind::Opaque => {}
+                // What stands in for markup is one character of the text, as
+                // a field is.
+                InlineKind::Opaque => {
+                    let selected = styles.selected(inline.basis);
+                    if selected.is_empty() {
+                        continue;
+                    }
+                    write!(
+                        html,
+                        r#"<span data-start="{}" data-field="">"#,
+                        inline.start
+                    )
+                    .expect("a string");
+                    for leaf in selected {
+                        match &leaf.kind {
+                            LeafKind::Run(text) | LeafKind::Field(text) => write!(
+                                html,
+                                r#"<span style="{}">{}</span>"#,
+                                escape_attr(&styles.css(&leaf.style.over(&style.run))),
+                                escape_text(text),
+                            )
+                            .expect("a string"),
+                            LeafKind::Break => html.push_str("<br/>"),
+                            LeafKind::Opaque(_) => {}
+                        }
+                    }
+                    html.push_str("</span>");
+                }
             }
         }
         // An empty line still has a line's height.

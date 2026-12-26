@@ -157,19 +157,11 @@ pub(crate) fn placeholder_sources<'a>(
     layout: &'a SourceLayout,
     placeholder: &SourcePlaceholder,
 ) -> [Option<&'a SourceShape>; 2] {
-    let on_layout = (layout.shapes.iter())
-        .filter(|s| s.placeholder.is_some())
-        .find(|s| {
-            s.placeholder
-                .as_ref()
-                .is_some_and(|p| p.index == placeholder.index)
-        })
-        .or_else(|| {
-            layout
-                .shapes
-                .iter()
-                .find(|s| (s.placeholder.as_ref()).is_some_and(|p| p.kind == placeholder.kind))
-        });
+    let find = |shapes: &'a [SourceShape], wanted: &dyn Fn(&SourcePlaceholder) -> bool| {
+        (processed(shapes).into_iter()).find(|s| s.placeholder.as_ref().is_some_and(wanted))
+    };
+    let on_layout = find(&layout.shapes, &|p| p.index == placeholder.index)
+        .or_else(|| find(&layout.shapes, &|p| p.kind == placeholder.kind));
     // A master has one placeholder of each kind, and the kinds a layout can
     // hold fall back to the master's title or body.
     let kind = on_layout
@@ -180,11 +172,19 @@ pub(crate) fn placeholder_sources<'a>(
         "dt" | "ftr" | "sldNum" => kind,
         _ => "body",
     };
-    let on_master = layout.master.and_then(|m| {
-        (base.masters[m].shapes.iter())
-            .find(|s| s.placeholder.as_ref().is_some_and(|p| p.kind == on_master))
-    });
+    let on_master =
+        (layout.master).and_then(|m| find(&base.masters[m].shapes, &|p| p.kind == on_master));
     [on_layout, on_master]
+}
+
+/// Shapes, with those a selected branch puts in its markup's place.
+fn processed(shapes: &[SourceShape]) -> Vec<&SourceShape> {
+    (shapes.iter())
+        .flat_map(|shape| match shape.selected.is_empty() {
+            true => vec![shape],
+            false => processed(&shape.selected),
+        })
+        .collect()
 }
 
 /// A table's frame as near as the engine can tell to the size PowerPoint

@@ -2069,3 +2069,117 @@ fn a_hidden_shape_is_not_drawn() {
         );
     }
 }
+
+/// `content` as the fallback of an `mc:AlternateContent`.
+fn fallback(content: &str) -> String {
+    format!(
+        r#"<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice xmlns:x="urn:example:unknown" Requires="x"/><mc:Fallback>{content}</mc:Fallback></mc:AlternateContent>"#
+    )
+}
+
+#[test]
+fn a_placeholder_takes_from_a_layouts_and_masters_inside_alternate_content() {
+    // The body placeholder of `part`, stating a frame or a list style, and
+    // then inside alternate content.
+    let open = |part: &str, ph: &str, from: &str, to: &str, wrap: bool| {
+        let bytes = rezip(&fixture("basic.pptx"), |name, data| {
+            if name != part {
+                return Some(data);
+            }
+            let text = String::from_utf8(data).unwrap();
+            let at = text.find(ph).unwrap();
+            let start = text[..at].rfind("<p:sp>").unwrap();
+            let end = at + text[at..].find("</p:sp>").unwrap() + "</p:sp>".len();
+            assert!(text[start..end].contains(from), "{part}");
+            let shape = text[start..end].replacen(from, to, 1);
+            let shape = if wrap { fallback(&shape) } else { shape };
+            Some(format!("{}{shape}{}", &text[..start], &text[end..]).into_bytes())
+        });
+        let session = Session::open(&bytes);
+        let page = drawn(&session).swap_remove(2);
+        let page = Document::parse(&page).unwrap();
+        let body = shape(&page, "slide:258/shape:2");
+        let style = (body.descendants().find(|n| n.has_tag_name("p")))
+            .and_then(|n| n.attribute("style"))
+            .unwrap()
+            .to_string();
+        let frame = session
+            .deck()
+            .shape(&id("slide:258/shape:2"))
+            .unwrap()
+            .frame;
+        (frame.unwrap(), style)
+    };
+    let layout = "ppt/slideLayouts/slideLayout2.xml";
+    let frame = r#"<p:spPr><a:xfrm><a:off x="1" y="2"/><a:ext cx="3" cy="4"/></a:xfrm></p:spPr>"#;
+    let plain = open(
+        layout,
+        r#"<p:ph idx="1"/>"#,
+        "<p:spPr></p:spPr>",
+        frame,
+        false,
+    );
+    assert_eq!([plain.0.x, plain.0.height], [1, 4]);
+    let wrapped = open(
+        layout,
+        r#"<p:ph idx="1"/>"#,
+        "<p:spPr></p:spPr>",
+        frame,
+        true,
+    );
+    assert_eq!(wrapped, plain);
+
+    let master = "ppt/slideMasters/slideMaster1.xml";
+    let list = r#"<a:lstStyle><a:lvl1pPr algn="ctr"/></a:lstStyle>"#;
+    let ph = r#"<p:ph type="body" idx="1"/>"#;
+    let plain = open(master, ph, "<a:lstStyle/>", list, false);
+    assert!(plain.1.contains("text-align:center"), "{}", plain.1);
+    assert_eq!(open(master, ph, "<a:lstStyle/>", list, true), plain);
+}
+
+#[test]
+fn text_inside_alternate_content_is_drawn_as_one_character() {
+    let run = r#"<a:r><a:rPr lang="en-US"/><a:t>Deck title</a:t></a:r>"#;
+    let inner =
+        r#"<a:r><a:rPr sz="4000" b="1"/><a:t>x &lt; y</a:t></a:r><a:br/><a:r><a:t>z</a:t></a:r>"#;
+    let part = "ppt/slides/slide1.xml";
+    let bytes = patched(
+        &fixture("basic.pptx"),
+        part,
+        run,
+        &format!("{}{run}", fallback(inner)),
+    );
+    let mut session = Session::open(&bytes);
+    let title = "slide:256/shape:1";
+    // The text model does not change: one character no command edits.
+    assert_eq!(text(&session.deck(), title), ["\u{FFFC}Deck title"]);
+    let page = drawn(&session).swap_remove(0);
+    let page = Document::parse(&page).unwrap();
+    let marked: Vec<Node> = (shape(&page, title).descendants())
+        .filter(|n| n.has_attribute("data-start"))
+        .collect();
+    assert_eq!(marked.len(), 2);
+    let shown: String = marked[0]
+        .descendants()
+        .filter_map(|n| n.text().filter(|_| n.is_text()))
+        .collect();
+    assert_eq!(shown, "x < yz");
+    assert!(marked[0].descendants().any(|n| n.has_tag_name("br")));
+    // The editor takes it for one character, as it does a field.
+    assert!(marked[0].has_attribute("data-field"));
+    assert_eq!(marked[1].attribute("data-start"), Some("1"));
+    let style = (marked[0].children().next().unwrap())
+        .attribute("style")
+        .unwrap();
+    assert!(
+        style.contains("font-size:40px") && style.contains("bold"),
+        "{style}"
+    );
+
+    // An edit beside it keeps the markup.
+    session.apply(&commands(json!([
+        {"type": "insert_text", "at": {"paragraph": format!("{title}/p:0"), "offset": 1}, "text": "A "},
+    ])));
+    let slide = part_text(&session.export(), part);
+    assert!(slide.contains(&fallback(inner)), "{slide}");
+}
