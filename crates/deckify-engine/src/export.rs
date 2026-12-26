@@ -658,14 +658,17 @@ fn slide_list(
     }
 
     // The source's own start tag declares the namespaces its entries use.
-    let start = match (&base.slide_list.range, base.slide_list.opened) {
-        (Some(range), Some(opened)) => main.text[range.start..opened].to_string(),
-        _ => format!("<{}sldIdLst{}>", p.name, p.declaration),
-    };
-    let list = match entries.is_empty() {
+    let list = match &base.slide_list.range {
         // PowerPoint writes no list for a deck with no slide.
-        true => String::new(),
-        false => format!("{start}{entries}</{}sldIdLst>", p.name),
+        _ if entries.is_empty() => String::new(),
+        Some(range) => {
+            let open = xml::open_tag(&main.text, range);
+            format!("{open}{entries}</{}>", xml::qname(&main.text, range))
+        }
+        None => format!(
+            "<{0}sldIdLst{1}>{entries}</{0}sldIdLst>",
+            p.name, p.declaration
+        ),
     };
     let at = match &base.slide_list.range {
         Some(range) => range.clone(),

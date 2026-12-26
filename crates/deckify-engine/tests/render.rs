@@ -2070,13 +2070,6 @@ fn a_hidden_shape_is_not_drawn() {
     }
 }
 
-/// `content` as the fallback of an `mc:AlternateContent`.
-fn fallback(content: &str) -> String {
-    format!(
-        r#"<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice xmlns:x="urn:example:unknown" Requires="x"/><mc:Fallback>{content}</mc:Fallback></mc:AlternateContent>"#
-    )
-}
-
 #[test]
 fn a_placeholder_takes_from_a_layouts_and_masters_inside_alternate_content() {
     // The body placeholder of `part`, stating a frame or a list style, and
@@ -2182,4 +2175,73 @@ fn text_inside_alternate_content_is_drawn_as_one_character() {
     ])));
     let slide = part_text(&session.export(), part);
     assert!(slide.contains(&fallback(inner)), "{slide}");
+}
+
+/// Part 3 replaces alternate content wherever it stands (§9.4), so a deck
+/// draws the same with any of its elements inside one.
+#[test]
+fn an_element_inside_alternate_content_draws_as_it_does_outside_it() {
+    let source = fixture("basic.pptx");
+    let slide = "ppt/slides/slide2.xml";
+    let text = part_text(&source, slide);
+    let expected = drawn(&Session::open(&source));
+    let cells = |s: &Session| {
+        let table = serde_json::to_value(s.deck().shape(&id("slide:257/shape:9"))).unwrap();
+        assert_eq!(table["kind"], "table");
+        table["table"].clone()
+    };
+    let first = |name: &str, after: &str| {
+        let from = text.find(after).unwrap();
+        let start = from + text[from..].find(&format!("<{name}")).unwrap();
+        let tag = start + text[start..].find('>').unwrap() + 1;
+        if text[..tag].ends_with("/>") {
+            return start..tag;
+        }
+        let close = format!("</{name}>");
+        start..start + text[start..].find(&close).unwrap() + close.len()
+    };
+    for (name, after) in [
+        ("p:cSld", ""),
+        ("p:spTree", ""),
+        ("p:nvPr", "Title 1"),
+        ("p:ph", "Title 1"),
+        ("p:txBody", "Title 1"),
+        ("a:pPr", "Bold"),
+        ("a:endParaRPr", "Bold"),
+        ("a:rPr", "Content Placeholder 2"),
+        ("a:t", "Content Placeholder 2"),
+        ("a:solidFill", "Content Placeholder 2"),
+        ("a:srgbClr", "Content Placeholder 2"),
+        ("p:spPr", "TextBox 3"),
+        ("a:xfrm", "TextBox 3"),
+        ("a:off", "TextBox 3"),
+        ("a:bodyPr", "TextBox 3"),
+        ("a:prstGeom", "Rectangle 4"),
+        ("p:style", "Rectangle 4"),
+        ("a:fillRef", "Rectangle 4"),
+        ("a:schemeClr", "Rectangle 4"),
+        ("p:blipFill", "Picture 5"),
+        ("a:blip", "Picture 5"),
+        ("p:grpSpPr", "Group 6"),
+        ("a:chExt", "Group 6"),
+        ("p:xfrm", "Table 9"),
+        ("a:graphic", "graphicFrame>"),
+        ("a:tbl", "Table 9"),
+        ("a:gridCol", "Table 9"),
+        ("a:tr", "Table 9"),
+        ("a:tc", "Table 9"),
+        ("a:txBody", "Table 9"),
+    ] {
+        let at = first(name, after);
+        let wrapped = format!(
+            "{}{}{}",
+            &text[..at.start],
+            fallback(&text[at.clone()]),
+            &text[at.end..]
+        );
+        let session = Session::open(&patched(&source, slide, &text, &wrapped));
+        assert!(drawn(&session) == expected, "{name} of {after}");
+        // An inspection reads a table's text once, not once a branch.
+        assert_eq!(cells(&session), cells(&Session::open(&source)), "{name}");
+    }
 }

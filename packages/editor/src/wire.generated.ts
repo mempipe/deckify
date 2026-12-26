@@ -152,7 +152,7 @@ export interface Deck {
   masters: Master[];
   /**
    * Why slides cannot be reordered in this deck, if they cannot. Slides
-   * can still be added and deleted.
+   * can still be added and deleted in a deck with sections.
    */
   slide_order_locked?: string | null;
   /**

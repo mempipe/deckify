@@ -84,10 +84,8 @@ pub fn is(node: Node, ns: &str, local: &str) -> bool {
     node.is_element() && node.tag_name().namespace() == Some(ns) && node.tag_name().name() == local
 }
 
-pub fn child<'a, 'i>(node: Node<'a, 'i>, ns: &str, local: &str) -> Option<Node<'a, 'i>> {
-    node.children().find(|c| is(*c, ns, local))
-}
-
+/// The elements a part's markup holds in `node`. A reader wants those a
+/// consumer processes, which `compat::elements` gives.
 pub fn elements<'a, 'i>(node: Node<'a, 'i>) -> impl Iterator<Item = Node<'a, 'i>> {
     node.children().filter(|c| c.is_element())
 }

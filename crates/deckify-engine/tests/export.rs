@@ -527,65 +527,130 @@ fn an_edit_leaves_no_stale_count_in_the_documents_properties() {
 #[test]
 fn a_rebuilt_slide_list_keeps_what_its_own_tag_declares() {
     let presentation = "ppt/presentation.xml";
+    let source = fixture("basic.pptx");
+    let text = part_text(&source, presentation);
+    let (before, list) = text.split_once("<p:sldIdLst>").unwrap();
     let relationships = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
-    let bytes = rezip(&fixture("basic.pptx"), |name, data| {
-        if name != presentation {
-            return Some(data);
-        }
-        let text = String::from_utf8(data).unwrap();
-        let (before, list) = text.split_once("<p:sldIdLst>").unwrap();
-        let list = list.replace("r:id", "rr:id");
-        Some(format!(r#"{before}<p:sldIdLst xmlns:rr="{relationships}">{list}"#).into_bytes())
-    });
-    let mut s = Session::open(&bytes);
-    s.apply(&commands(json!([
-        {"type": "move_slide", "slide": "slide:258"},
-        {"type": "add_slide", "layout": "layout:1"},
-    ])));
-    let deck = Session::open(&s.export()).deck();
-    assert_eq!(
-        slide_ids(&deck),
-        ["slide:259", "slide:258", "slide:256", "slide:257"]
-    );
+    let main = "http://schemas.openxmlformats.org/presentationml/2006/main";
+    for (declared, list) in [
+        (
+            format!(r#"xmlns:rr="{relationships}""#),
+            list.replace("r:id", "rr:id"),
+        ),
+        // A second prefix for the namespace of the list itself.
+        (format!(r#"xmlns:q="{main}""#), list.to_string()),
+    ] {
+        let list = format!("{before}<p:sldIdLst {declared}>{list}");
+        let mut s = Session::open(&patched(&source, presentation, &text, &list));
+        s.apply(&commands(json!([
+            {"type": "move_slide", "slide": "slide:258"},
+            {"type": "add_slide", "layout": "layout:1"},
+        ])));
+        let deck = Session::open(&s.export()).deck();
+        assert_eq!(
+            slide_ids(&deck),
+            ["slide:259", "slide:258", "slide:256", "slide:257"]
+        );
+    }
 }
 
 #[test]
-fn alternate_content_around_a_slides_entry_or_a_paragraph_is_read() {
+fn a_slide_list_that_holds_more_than_its_entries_is_read_but_not_changed() {
+    let presentation = "ppt/presentation.xml";
+    let source = fixture("basic.pptx");
+    let entry = r#"<p:sldId id="257" r:id="rId3"/>"#;
+    let text = part_text(&source, presentation);
+    let end = text.find("</p:sldIdLst>").unwrap() + "</p:sldIdLst>".len();
+    let list = &text[text.find("<p:sldIdLst>").unwrap()..end];
+    for from in [entry, list] {
+        let bytes = patched(&source, presentation, from, &fallback(from));
+        let mut s = Session::open(&bytes);
+        let deck = s.deck();
+        assert_eq!(slide_ids(&deck), ["slide:256", "slide:257", "slide:258"]);
+        let reason = "the slide list holds markup the engine does not model";
+        assert_eq!(deck.slide_order_locked, Some(reason));
+        for command in [
+            json!({"type": "move_slide", "slide": "slide:258"}),
+            json!({"type": "delete_slide", "slide": "slide:258"}),
+            json!({"type": "add_slide", "layout": "layout:1"}),
+            json!({"type": "add_slide", "layout": "layout:1", "after": "slide:258"}),
+        ] {
+            assert_eq!(s.refusal(&commands(json!([command])))["reason"], reason);
+        }
+        // Any other edit leaves the list as it was.
+        s.apply(&commands(json!([
+            {"type": "insert_text", "at": {"paragraph": "slide:256/shape:1/p:0", "offset": 0}, "text": "x"},
+        ])));
+        assert_eq!(
+            part_text(&s.export(), presentation),
+            part_text(&bytes, presentation)
+        );
+    }
+}
+
+/// Writing a new value would drop the markup, or leave its other branches
+/// with the old one.
+#[test]
+fn text_and_frames_inside_alternate_content_are_not_edited() {
     let mc = r#"xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006""#;
-    let wrapped = |content: &str| {
+    // A branch the engine does not select can state what the shape itself
+    // does not.
+    let unselected = |content: &str| {
         format!(
-            r#"<mc:AlternateContent {mc}><mc:Choice xmlns:x="urn:example:unknown" Requires="x"/><mc:Fallback>{content}</mc:Fallback></mc:AlternateContent>"#
+            r#"<mc:AlternateContent {mc}><mc:Choice xmlns:x="urn:example:unknown" Requires="x">{content}</mc:Choice></mc:AlternateContent>"#
         )
     };
-    let entry = r#"<p:sldId id="257" r:id="rId3"/>"#;
-    let paragraph = "<a:p><a:r><a:rPr lang=\"en-US\"/><a:t>Deck title</a:t></a:r></a:p>";
-    let source = fixture("basic.pptx");
-    let bytes = patched(&source, "ppt/presentation.xml", entry, &wrapped(entry));
-    let bytes = patched(
-        &bytes,
-        "ppt/slides/slide1.xml",
-        paragraph,
-        &wrapped(paragraph),
-    );
-    let mut s = Session::open(&bytes);
-    assert_eq!(
-        slide_ids(&s.deck()),
-        ["slide:256", "slide:257", "slide:258"]
-    );
-    assert_eq!(text(&s.deck(), "slide:256/shape:1"), ["Deck title"]);
-    // An edit would lose the markup around the paragraph.
-    let refusal = s.refusal(&commands(json!([
-        {"type": "insert_text", "at": {"paragraph": "slide:256/shape:1/p:0", "offset": 0}, "text": "x"},
-    ])));
-    assert_eq!(
-        refusal["reason"],
-        "the text holds markup the engine does not model"
-    );
-    s.apply(&commands(
-        json!([{"type": "move_slide", "slide": "slide:258"}]),
-    ));
-    let deck = Session::open(&s.export()).deck();
-    assert_eq!(slide_ids(&deck), ["slide:258", "slide:256", "slide:257"]);
+    let text = "the text holds markup the engine does not model";
+    let frame = "the frame is inside markup the engine does not edit";
+    let title = "<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang=\"en-US\"/><a:t>Second slide</a:t></a:r></a:p></p:txBody>";
+    let [off, ext] = [
+        r#"<a:off x="1000000" y="5000000"/>"#,
+        r#"<a:ext cx="3000000" cy="400000"/>"#,
+    ];
+    let xfrm = format!(r#"<a:xfrm rot="600000">{off}{ext}</a:xfrm>"#);
+    let paragraph = "<a:p><a:r><a:rPr lang=\"en-US\"/><a:t>Second slide</a:t></a:r></a:p>";
+    let run = "<a:rPr lang=\"en-US\"/><a:t>Second slide</a:t>";
+    let shown = "<a:t>Second slide</a:t>";
+    let table =
+        r#"<p:xfrm><a:off x="1000000" y="5600000"/><a:ext cx="4000000" cy="740000"/></p:xfrm>"#;
+    let frameless = r#"<p:nvPr><p:ph type="title"/></p:nvPr></p:nvSpPr><p:spPr>"#;
+    let typed = |shape: u32| json!({"type": "insert_text", "at": {"paragraph": format!("slide:257/shape:{shape}/p:0"), "offset": 0}, "text": "x"});
+    let moved = |shape: u32| json!({"type": "move_shape", "shape": format!("slide:257/shape:{shape}"), "x": 1, "y": 1});
+    let no_body = "</a:fontRef></p:style>";
+    for (from, to, command, reason) in [
+        (title, fallback(title), typed(1), text),
+        (paragraph, fallback(paragraph), typed(1), text),
+        (run, fallback(run), typed(1), text),
+        (shown, fallback(shown), typed(1), text),
+        (
+            r#"<a:pPr lvl="0"/>"#,
+            fallback(r#"<a:pPr lvl="0"/>"#),
+            typed(2),
+            text,
+        ),
+        (
+            no_body,
+            format!("{no_body}{}", unselected(title)),
+            typed(4),
+            text,
+        ),
+        (&xfrm, fallback(&xfrm), moved(3), frame),
+        (off, fallback(off), moved(3), frame),
+        (table, fallback(table), moved(9), frame),
+        (
+            frameless,
+            format!("{frameless}{}", unselected(&xfrm)),
+            moved(1),
+            frame,
+        ),
+    ] {
+        let mut s = Session::open(&patched(&fixture("basic.pptx"), SLIDE, from, &to));
+        assert_eq!(
+            s.refusal(&commands(json!([command])))["reason"],
+            reason,
+            "{to}"
+        );
+    }
 }
 
 #[test]

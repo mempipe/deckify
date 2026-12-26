@@ -284,6 +284,7 @@ fn one(base: &Base, state: &State, deck: &Deck, command: &Command, minted: usize
                     },
                 });
             };
+            changeable(base, layout)?;
             let slide = NodeId::slide(&format!("{}.{}.{minted}", state.client, state.clock));
             let position = place(deck, after.as_ref(), None, state.client)?;
             let writes = vec![
@@ -300,6 +301,7 @@ fn one(base: &Base, state: &State, deck: &Deck, command: &Command, minted: usize
         }
         Command::DeleteSlide { slide: id } => {
             let slide = shown(deck, id)?;
+            changeable(base, id)?;
             if slide.source.is_some_and(|i| base.slides[i].in_custom_show) {
                 let reason =
                     "a custom show names it, and the engine does not rewrite custom shows yet";
@@ -362,6 +364,14 @@ fn shown<'a>(deck: &'a Deck, id: &NodeId) -> Result<&'a Slide, EditError> {
         },
         false => EditError::UnknownNode { node: id.clone() },
     })
+}
+
+/// Whether the engine can write the deck's slide list anew.
+fn changeable(base: &Base, node: &NodeId) -> Result<(), EditError> {
+    match base.slide_list.lock {
+        Some(reason) => Err(refused(node, reason)),
+        None => Ok(()),
+    }
 }
 
 fn unlocked(deck: &Deck, node: &NodeId) -> Result<(), EditError> {

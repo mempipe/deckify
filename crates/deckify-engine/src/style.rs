@@ -7,6 +7,7 @@ use std::collections::HashMap;
 
 use roxmltree::Node;
 
+use crate::compat;
 use crate::xml::{self, A, P};
 
 /// The properties of a run, from `a:rPr`, `a:endParaRPr` or `a:defRPr`.
@@ -111,7 +112,7 @@ impl Placement {
                 .and_then(xml::percent)
                 .map_or(default, |v| v / 100_000.0)
         };
-        let shrink = xml::elements(body).find_map(|el| match el.tag_name().name() {
+        let shrink = compat::elements(body).find_map(|el| match el.tag_name().name() {
             "normAutofit" => Some([
                 fraction(el, "fontScale", 1.0),
                 fraction(el, "lnSpcReduction", 0.0),
@@ -161,7 +162,7 @@ pub(crate) struct Levels {
 impl Levels {
     pub fn read(list: Node) -> Levels {
         let mut out = Levels::default();
-        for child in xml::elements(list) {
+        for child in compat::elements(list) {
             let name = child.tag_name().name();
             if name == "defPPr" {
                 out.default = Some(paragraph(child));
@@ -275,7 +276,7 @@ fn flag(node: Node, name: &str) -> Option<bool> {
 pub(crate) fn run(properties: Node) -> RunStyle {
     RunStyle {
         size: attribute::<f64>(properties, "sz").map(|sz| sz / 100.0),
-        typeface: xml::child(properties, A, "latin")
+        typeface: compat::child(properties, A, "latin")
             .and_then(|latin| latin.attribute("typeface"))
             .filter(|face| !face.is_empty())
             .map(str::to_string),
@@ -289,19 +290,21 @@ pub(crate) fn run(properties: Node) -> RunStyle {
             _ => Caps::None,
         }),
         baseline: fraction(properties, "baseline"),
-        color: xml::child(properties, A, "solidFill").and_then(color_in),
-        link: xml::child(properties, A, "hlinkClick").is_some(),
+        color: compat::child(properties, A, "solidFill").and_then(color_in),
+        link: compat::child(properties, A, "hlinkClick").is_some(),
     }
 }
 
 /// A paragraph's properties from `a:pPr` or a list style's level.
 pub(crate) fn paragraph(properties: Node) -> ParagraphStyle {
     let spacing = |name: &str| {
-        let el = xml::child(properties, A, name)?;
-        if let Some(points) = xml::child(el, A, "spcPts").and_then(|s| attribute::<f64>(s, "val")) {
+        let el = compat::child(properties, A, name)?;
+        if let Some(points) =
+            compat::child(el, A, "spcPts").and_then(|s| attribute::<f64>(s, "val"))
+        {
             return Some(Spacing::Points(points / 100.0));
         }
-        let lines = xml::child(el, A, "spcPct").and_then(|s| fraction(s, "val"))?;
+        let lines = compat::child(el, A, "spcPct").and_then(|s| fraction(s, "val"))?;
         Some(Spacing::Lines(lines))
     };
     let mut style = ParagraphStyle {
@@ -317,12 +320,12 @@ pub(crate) fn paragraph(properties: Node) -> ParagraphStyle {
         space_before: spacing("spcBef"),
         space_after: spacing("spcAft"),
         line: spacing("lnSpc"),
-        run: xml::child(properties, A, "defRPr")
+        run: compat::child(properties, A, "defRPr")
             .map(run)
             .unwrap_or_default(),
         ..ParagraphStyle::default()
     };
-    for child in xml::elements(properties) {
+    for child in compat::elements(properties) {
         match child.tag_name().name() {
             "buNone" => style.bullet = Some(Bullet::None),
             "buChar" => {
@@ -351,7 +354,7 @@ pub(crate) fn paragraph(properties: Node) -> ParagraphStyle {
 
 /// The colour an element such as `a:solidFill` holds.
 pub(crate) fn color_in(parent: Node) -> Option<Color> {
-    color(xml::elements(parent).next()?)
+    color(compat::elements(parent).next()?)
 }
 
 /// A colour element such as `a:srgbClr`.
@@ -370,7 +373,7 @@ pub(crate) fn color(el: Node) -> Option<Color> {
         }
         _ => return None,
     };
-    let modifiers = xml::elements(el)
+    let modifiers = compat::elements(el)
         .filter_map(|m| {
             let value = xml::percent(m.attribute("val")?)?;
             Some((m.tag_name().name().to_string(), value.round() as i64))
@@ -388,7 +391,8 @@ fn hex(value: &str) -> Option<[u8; 3]> {
 
 /// The theme font and text colour a shape's `p:style` gives its text.
 pub(crate) fn font_ref(shape: Node) -> Option<RunStyle> {
-    let reference = xml::child(shape, P, "style").and_then(|s| xml::child(s, A, "fontRef"))?;
+    let reference =
+        compat::child(shape, P, "style").and_then(|s| compat::child(s, A, "fontRef"))?;
     let typeface = match reference.attribute("idx") {
         Some("major") => Some("+mj-lt".to_string()),
         Some("minor") => Some("+mn-lt".to_string()),
@@ -403,19 +407,19 @@ pub(crate) fn font_ref(shape: Node) -> Option<RunStyle> {
 
 /// A theme part's fonts and colours.
 pub(crate) fn theme(root: Node) -> ThemeStyle {
-    let elements = xml::child(root, A, "themeElements");
-    let fonts = elements.and_then(|e| xml::child(e, A, "fontScheme"));
+    let elements = compat::child(root, A, "themeElements");
+    let fonts = elements.and_then(|e| compat::child(e, A, "fontScheme"));
     let latin = |name: &str| {
         let face = fonts
-            .and_then(|f| xml::child(f, A, name))
-            .and_then(|f| xml::child(f, A, "latin"))?
+            .and_then(|f| compat::child(f, A, name))
+            .and_then(|f| compat::child(f, A, "latin"))?
             .attribute("typeface")?;
         Some(face.to_string()).filter(|face| !face.is_empty())
     };
-    let scheme = elements.and_then(|e| xml::child(e, A, "clrScheme"));
+    let scheme = elements.and_then(|e| compat::child(e, A, "clrScheme"));
     let colors = scheme
         .into_iter()
-        .flat_map(xml::elements)
+        .flat_map(compat::elements)
         .filter_map(|slot| {
             let color = color_in(slot)?;
             match color.base {

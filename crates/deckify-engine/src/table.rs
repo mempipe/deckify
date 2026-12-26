@@ -4,6 +4,7 @@
 
 use roxmltree::Node;
 
+use crate::compat;
 use crate::fill::{self, Fill, Line, StyleRef};
 use crate::import::Body;
 use crate::style::{self, Anchor, Color, ColorBase, RunStyle, color_in};
@@ -148,19 +149,19 @@ pub(crate) fn read(
     picture: &dyn Fn(&str) -> Option<String>,
     body: &dyn Fn(Node) -> Option<Body>,
 ) -> SourceTable {
-    let properties = xml::child(table, A, "tblPr");
+    let properties = compat::child(table, A, "tblPr");
     let flag =
         |name: &str| properties.is_some_and(|p| matches!(p.attribute(name), Some("1" | "true")));
     let number = |node: Node, name: &str| node.attribute(name).and_then(xml::emu);
-    let columns = (xml::child(table, A, "tblGrid").into_iter())
-        .flat_map(xml::elements)
+    let columns = (compat::child(table, A, "tblGrid").into_iter())
+        .flat_map(compat::elements)
         .filter(|c| xml::is(*c, A, "gridCol"))
         .map(|c| number(c, "w").unwrap_or(0))
         .collect();
-    let rows = (xml::elements(table).filter(|r| xml::is(*r, A, "tr")))
+    let rows = (compat::elements(table).filter(|r| xml::is(*r, A, "tr")))
         .map(|row| SourceRow {
             height: number(row, "h").unwrap_or(0),
-            cells: (xml::elements(row).filter(|c| xml::is(*c, A, "tc")))
+            cells: (compat::elements(row).filter(|c| xml::is(*c, A, "tc")))
                 .map(|tc| cell(tc, picture, body))
                 .collect(),
         })
@@ -176,7 +177,7 @@ pub(crate) fn read(
             band_row: flag("bandRow"),
             band_col: flag("bandCol"),
         },
-        style: (properties.and_then(|p| xml::child(p, A, "tableStyleId")))
+        style: (properties.and_then(|p| compat::child(p, A, "tableStyleId")))
             .map(xml::character_data)
             .map(|id| id.trim().to_string()),
         fill: properties.and_then(|p| fill::fill_in(p, picture)),
@@ -188,7 +189,7 @@ fn cell(
     picture: &dyn Fn(&str) -> Option<String>,
     body: &dyn Fn(Node) -> Option<Body>,
 ) -> SourceCell {
-    let properties = xml::child(tc, A, "tcPr");
+    let properties = compat::child(tc, A, "tcPr");
     let span = |name: &str| {
         tc.attribute(name)
             .and_then(|v| v.parse::<usize>().ok())
@@ -202,7 +203,7 @@ fn cell(
         body: body(tc),
         fill: properties.and_then(|p| fill::fill_in(p, picture)),
         borders: ["lnL", "lnT", "lnR", "lnB"].map(|name| {
-            let ln = xml::child(properties?, A, name)?;
+            let ln = compat::child(properties?, A, name)?;
             Some(fill::line(ln, picture))
         }),
         margins: ["marL", "marT", "marR", "marB"].map(|name| xml::emu(attribute(name)?)),
@@ -217,11 +218,11 @@ fn cell(
 
 /// The table styles a `ppt/tableStyles.xml` part defines.
 pub(crate) fn styles(root: Node) -> Vec<TableStyle> {
-    (xml::elements(root).filter(|s| xml::is(*s, A, "tblStyle")))
+    (compat::elements(root).filter(|s| xml::is(*s, A, "tblStyle")))
         .filter_map(|el| {
             let id = el.attribute("styleId")?.to_string();
-            let background = xml::child(el, A, "tblBg").and_then(styled_fill);
-            let parts = (xml::elements(el))
+            let background = compat::child(el, A, "tblBg").and_then(styled_fill);
+            let parts = (compat::elements(el))
                 .filter_map(|p| Some((Part::named(p.tag_name().name())?, part(p))))
                 .collect();
             Some(TableStyle {
@@ -242,20 +243,20 @@ pub(crate) fn carried() -> Vec<TableStyle> {
 
 fn part(el: Node) -> CellStyle {
     let none = &|_: &str| None;
-    let text = xml::child(el, A, "tcTxStyle")
+    let text = compat::child(el, A, "tcTxStyle")
         .map(text_style)
         .unwrap_or_default();
-    let cell = xml::child(el, A, "tcStyle");
-    let borders = cell.and_then(|c| xml::child(c, A, "tcBdr"));
+    let cell = compat::child(el, A, "tcStyle");
+    let borders = cell.and_then(|c| compat::child(c, A, "tcBdr"));
     CellStyle {
         text,
         fill: cell.and_then(styled_fill),
         borders: ["left", "top", "right", "bottom", "insideH", "insideV"].map(|name| {
-            let side = xml::child(borders?, A, name)?;
-            if let Some(ln) = xml::child(side, A, "ln") {
+            let side = compat::child(borders?, A, name)?;
+            if let Some(ln) = compat::child(side, A, "ln") {
                 return Some(Styled::Own(fill::line(ln, none)));
             }
-            reference(xml::child(side, A, "lnRef")?).map(Styled::Ref)
+            reference(compat::child(side, A, "lnRef")?).map(Styled::Ref)
         }),
     }
 }
@@ -263,10 +264,10 @@ fn part(el: Node) -> CellStyle {
 /// The fill an element such as `a:tcStyle` or `a:tblBg` states, in an
 /// `a:fill` or by `a:fillRef`.
 fn styled_fill(el: Node) -> Option<Styled<Fill>> {
-    if let Some(wrapper) = xml::child(el, A, "fill") {
+    if let Some(wrapper) = compat::child(el, A, "fill") {
         return fill::fill_in(wrapper, &|_| None).map(Styled::Own);
     }
-    reference(xml::child(el, A, "fillRef")?).map(Styled::Ref)
+    reference(compat::child(el, A, "fillRef")?).map(Styled::Ref)
 }
 
 fn reference(el: Node) -> Option<StyleRef> {
@@ -283,9 +284,9 @@ fn text_style(el: Node) -> RunStyle {
         Some("off") => Some(false),
         _ => None,
     };
-    let font_ref = xml::child(el, A, "fontRef");
-    let typeface = match (xml::child(el, A, "font"), font_ref) {
-        (Some(font), _) => (xml::child(font, A, "latin"))
+    let font_ref = compat::child(el, A, "fontRef");
+    let typeface = match (compat::child(el, A, "font"), font_ref) {
+        (Some(font), _) => (compat::child(font, A, "latin"))
             .and_then(|latin| latin.attribute("typeface"))
             .filter(|face| !face.is_empty())
             .map(str::to_string),
@@ -296,7 +297,7 @@ fn text_style(el: Node) -> RunStyle {
         },
         (None, None) => None,
     };
-    let own = xml::elements(el).find(|c| c.tag_name().name().ends_with("Clr"));
+    let own = compat::elements(el).find(|c| c.tag_name().name().ends_with("Clr"));
     RunStyle {
         bold: on("b"),
         italic: on("i"),

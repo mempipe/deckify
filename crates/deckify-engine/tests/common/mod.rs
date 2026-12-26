@@ -147,3 +147,10 @@ pub fn text(deck: &Deck, shape: &str) -> Vec<String> {
 pub fn slide_ids(deck: &Deck) -> Vec<&str> {
     deck.slides.iter().map(|s| s.id.as_str()).collect()
 }
+
+/// Alternate content whose fallback is `content`.
+pub fn fallback(content: &str) -> String {
+    format!(
+        r#"<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice xmlns:x="urn:example:unknown" Requires="x"/><mc:Fallback>{content}</mc:Fallback></mc:AlternateContent>"#
+    )
+}

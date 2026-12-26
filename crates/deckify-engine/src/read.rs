@@ -133,7 +133,7 @@ pub fn read(base: &Base, state: &State) -> Result<Deck, Corrupt> {
             })
             .collect(),
         held,
-        slide_order_locked: base.sections.then_some(SECTIONS),
+        slide_order_locked: (base.slide_list.lock).or(base.sections.then_some(SECTIONS)),
     })
 }
 

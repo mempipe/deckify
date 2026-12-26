@@ -4,6 +4,7 @@
 
 use roxmltree::Node;
 
+use crate::compat;
 use crate::geometry::{self, Definition, Guide};
 use crate::style::{Color, ColorBase, color_in};
 use crate::xml::{self, A, P, R};
@@ -135,7 +136,7 @@ pub(crate) struct FormatScheme {
 /// The fill an element such as `p:spPr` or `a:ln` states, if any. `picture`
 /// finds the part a relationship ID names.
 pub(crate) fn fill_in(parent: Node, picture: &dyn Fn(&str) -> Option<String>) -> Option<Fill> {
-    xml::elements(parent).find_map(|el| fill(el, picture))
+    compat::elements(parent).find_map(|el| fill(el, picture))
 }
 
 fn fill(el: Node, picture: &dyn Fn(&str) -> Option<String>) -> Option<Fill> {
@@ -146,17 +147,17 @@ fn fill(el: Node, picture: &dyn Fn(&str) -> Option<String>) -> Option<Fill> {
         "noFill" => Fill::None,
         "solidFill" => Fill::Solid(color_in(el)?),
         "gradFill" => {
-            let stops = (xml::child(el, A, "gsLst")
+            let stops = (compat::child(el, A, "gsLst")
                 .into_iter()
-                .flat_map(xml::elements))
+                .flat_map(compat::elements))
             .filter_map(|stop| {
                 let position = xml::percent(stop.attribute("pos")?)? / 100_000.0;
                 Some((position, color_in(stop)?))
             })
             .collect();
-            let kind = match xml::child(el, A, "path") {
+            let kind = match compat::child(el, A, "path") {
                 Some(path) => {
-                    let rect = xml::child(path, A, "fillToRect");
+                    let rect = compat::child(path, A, "fillToRect");
                     let side = |rect: Node, name: &str| {
                         let inset = rect.attribute(name).and_then(xml::percent);
                         inset.unwrap_or(0.0) / 100_000.0
@@ -175,7 +176,7 @@ fn fill(el: Node, picture: &dyn Fn(&str) -> Option<String>) -> Option<Fill> {
                     }
                 }
                 None => {
-                    let lin = xml::child(el, A, "lin");
+                    let lin = compat::child(el, A, "lin");
                     let angle = lin.and_then(|lin| lin.attribute("ang")?.parse::<f64>().ok());
                     GradientKind::Linear {
                         degrees: angle.unwrap_or(0.0) / 60_000.0,
@@ -188,7 +189,7 @@ fn fill(el: Node, picture: &dyn Fn(&str) -> Option<String>) -> Option<Fill> {
             Fill::Gradient(Gradient { stops, kind })
         }
         "pattFill" => {
-            let color = |name: &str| xml::child(el, A, name).and_then(color_in);
+            let color = |name: &str| compat::child(el, A, name).and_then(color_in);
             let preset = el.attribute("prst").unwrap_or("pct5");
             let share = (preset.strip_prefix("pct"))
                 .and_then(|n| n.parse::<f64>().ok())
@@ -200,7 +201,7 @@ fn fill(el: Node, picture: &dyn Fn(&str) -> Option<String>) -> Option<Fill> {
             }
         }
         "blipFill" => Fill::Picture(
-            xml::child(el, A, "blip")
+            compat::child(el, A, "blip")
                 .and_then(|blip| blip.attribute((R, "embed")))
                 .and_then(picture),
         ),
@@ -223,11 +224,11 @@ pub(crate) fn line(ln: Node, picture: &dyn Fn(&str) -> Option<String>) -> Line {
     Line {
         fill: fill_in(ln, picture),
         width: ln.attribute("w").and_then(|w| w.parse().ok()),
-        dash: (xml::child(ln, A, "prstDash"))
+        dash: (compat::child(ln, A, "prstDash"))
             .and_then(|d| d.attribute("val"))
             .map(str::to_string),
         ends: ["headEnd", "tailEnd"].map(|name| {
-            let end = xml::child(ln, A, name)?;
+            let end = compat::child(ln, A, name)?;
             let size = |name: &str| end.attribute(name).unwrap_or("med").to_string();
             Some(End {
                 kind: end.attribute("type").unwrap_or("none").to_string(),
@@ -241,10 +242,10 @@ pub(crate) fn line(ln: Node, picture: &dyn Fn(&str) -> Option<String>) -> Line {
 /// How a shape looks, from its `p:spPr` or `p:grpSpPr` and its `p:style`.
 pub(crate) fn look(shape: Node, picture: &dyn Fn(&str) -> Option<String>) -> Look {
     let properties =
-        xml::elements(shape).find(|e| xml::is(*e, P, "spPr") || xml::is(*e, P, "grpSpPr"));
-    let style = xml::child(shape, P, "style");
+        compat::elements(shape).find(|e| xml::is(*e, P, "spPr") || xml::is(*e, P, "grpSpPr"));
+    let style = compat::child(shape, P, "style");
     let reference = |name: &str| {
-        let el = xml::child(style?, A, name)?;
+        let el = compat::child(style?, A, name)?;
         Some(StyleRef {
             index: el.attribute("idx")?.parse().ok()?,
             color: color_in(el),
@@ -257,21 +258,21 @@ pub(crate) fn look(shape: Node, picture: &dyn Fn(&str) -> Option<String>) -> Loo
     });
     Look {
         fill,
-        line: (properties.and_then(|p| xml::child(p, A, "ln"))).map(|ln| line(ln, picture)),
+        line: (properties.and_then(|p| compat::child(p, A, "ln"))).map(|ln| line(ln, picture)),
         fill_ref: reference("fillRef"),
         line_ref: reference("lnRef"),
         geometry: properties.and_then(|p| {
-            if let Some(custom) = xml::child(p, A, "custGeom") {
+            if let Some(custom) = compat::child(p, A, "custGeom") {
                 return Some(Geometry::Custom(Definition::read(custom)));
             }
-            let preset = xml::child(p, A, "prstGeom")?;
+            let preset = compat::child(p, A, "prstGeom")?;
             Some(Geometry::Preset {
                 name: preset.attribute("prst")?.to_string(),
                 adjust: geometry::adjustments(preset),
             })
         }),
         turn: properties.and_then(|p| {
-            let xfrm = xml::child(p, A, "xfrm")?;
+            let xfrm = compat::child(p, A, "xfrm")?;
             let flag = |name: &str| matches!(xfrm.attribute(name), Some("1" | "true"));
             Some(Turn {
                 rotation: (xfrm.attribute("rot").and_then(|r| r.parse::<f64>().ok()))
@@ -287,11 +288,11 @@ pub(crate) fn background(
     root: Node,
     picture: &dyn Fn(&str) -> Option<String>,
 ) -> Option<Background> {
-    let bg = xml::child(root, P, "cSld").and_then(|c| xml::child(c, P, "bg"))?;
-    if let Some(properties) = xml::child(bg, P, "bgPr") {
+    let bg = compat::child(root, P, "cSld").and_then(|c| compat::child(c, P, "bg"))?;
+    if let Some(properties) = compat::child(bg, P, "bgPr") {
         return Some(Background::Fill(fill_in(properties, picture)?));
     }
-    let reference = xml::child(bg, P, "bgRef")?;
+    let reference = compat::child(bg, P, "bgRef")?;
     Some(Background::Ref(StyleRef {
         index: reference.attribute("idx")?.parse().ok()?,
         color: color_in(reference),
@@ -300,11 +301,12 @@ pub(crate) fn background(
 
 /// A theme's format scheme.
 pub(crate) fn format_scheme(root: Node, picture: &dyn Fn(&str) -> Option<String>) -> FormatScheme {
-    let scheme = xml::child(root, A, "themeElements").and_then(|e| xml::child(e, A, "fmtScheme"));
+    let scheme =
+        compat::child(root, A, "themeElements").and_then(|e| compat::child(e, A, "fmtScheme"));
     let list = |name: &str| {
-        (scheme.and_then(|s| xml::child(s, A, name)))
+        (scheme.and_then(|s| compat::child(s, A, name)))
             .into_iter()
-            .flat_map(xml::elements)
+            .flat_map(compat::elements)
     };
     FormatScheme {
         fills: list("fillStyleLst")
