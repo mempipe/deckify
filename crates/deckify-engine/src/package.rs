@@ -337,6 +337,15 @@ impl Package {
             .unwrap_or(&[])
     }
 
+    /// Whether a part other than `from` relates to `part` too.
+    pub fn related_elsewhere(&self, part: &str, from: &str) -> bool {
+        (self.rels.iter())
+            .filter(|(source, _)| !source.eq_ignore_ascii_case(from))
+            .flat_map(|(_, rels)| rels)
+            .filter_map(|rel| rel.part.as_deref())
+            .any(|target| target.eq_ignore_ascii_case(part))
+    }
+
     pub fn relationship(&self, part: &str, id: &str) -> Option<&Relationship> {
         self.relationships(part).iter().find(|r| r.id == id)
     }

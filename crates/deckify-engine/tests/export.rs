@@ -421,6 +421,20 @@ fn an_embedded_object_whose_legacy_shape_cannot_be_moved_cannot_be_moved() {
         }
     }
 
+    // A copy of the slide that relates to the same legacy drawing.
+    let relationships = "ppt/slides/_rels/slide2.xml.rels";
+    let copied = rezip(&source, |name, data| match name {
+        "ppt/slides/slide1.xml" => Some(slide.clone().into_bytes()),
+        "ppt/slides/_rels/slide1.xml.rels" => Some(part_text(&source, relationships).into_bytes()),
+        _ => Some(data),
+    });
+    for shape in ["slide:257/shape:2", "slide:258/shape:2"] {
+        let refusal = Session::open(&copied).refusal(&commands(json!([
+            {"type": "move_shape", "shape": shape, "x": 1, "y": 1},
+        ])));
+        assert_eq!(refusal["reason"], reason, "{shape}");
+    }
+
     // A group whose alternate content holds the object, in the branch the
     // engine selects and in one it does not. No command reaches the object.
     let mc = r#"xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006""#;

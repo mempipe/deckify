@@ -652,8 +652,8 @@ struct ShapeReader<'a> {
     package: &'a Package,
     part: &'a str,
     slide: bool,
-    /// The shapes of the slide's legacy drawing parts, or `None` when one
-    /// of them cannot be read.
+    /// The shapes of the slide's legacy drawing parts, or `None` when the
+    /// engine cannot edit one of them.
     legacy: Option<&'a [LegacyShapes]>,
     ordinal: usize,
 }
@@ -666,12 +666,16 @@ type LegacyShapes = HashMap<String, Option<Range<usize>>>;
 const LEGACY_LOCK: &str = "an embedded object here has a legacy drawing the engine cannot edit; saving the deck in PowerPoint removes it";
 
 /// The legacy drawing parts a slide relates to, and their shapes. `None`
-/// when one cannot be read as XML: PowerPoint still draws from such a part,
-/// but the engine cannot splice it.
+/// when the engine cannot edit one: it cannot be read as XML, though
+/// PowerPoint still draws from it, or another slide uses it too.
 fn legacy_parts(package: &Package, slide: &str) -> Option<(Vec<PartXml>, Vec<LegacyShapes>)> {
     let parts = (package.relationships(slide).iter())
         .filter(|rel| rel.rel_type == REL_VML_DRAWING && !rel.external)
-        .map(|rel| read_part(package, rel.part.as_deref()?).ok())
+        .map(|rel| {
+            let part = rel.part.as_deref()?;
+            let shared = package.related_elsewhere(part, slide);
+            read_part(package, part).ok().filter(|_| !shared)
+        })
         .collect::<Option<Vec<PartXml>>>()?;
     let shapes = (parts.iter())
         .map(|part| {
