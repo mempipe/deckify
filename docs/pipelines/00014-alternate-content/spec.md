@@ -11,6 +11,7 @@ These are not the builder's to change.
 - 2026-12-26, the standard comes first: the operator ruled that a decision that breaks the standard gives way to it, with PowerPoint followed for compatibility. They asked for the embedded object of 00008 to be fixed here. D5 is the fix.
 - 2026-12-26, exceptions: the operator ruled that the engine may differ from the standard only where PowerPoint does, for interoperability. They asked for the existing decisions to be checked against Part 1. D6 lists what stays as an exception, and D7 what changed.
 - 2026-12-26, decisions: the operator approved D4 to D7, and deferred shape locks to [issue 32](https://github.com/mempipe/deckify/issues/32).
+- 2026-12-26, two more places: the operator asked for a layout's placeholder and a paragraph's text inside alternate content to be fixed here. D2 records both.
 
 ## Selection
 
@@ -51,6 +52,8 @@ The shapes in the selected branch are read as a slide's shapes are. The drawing 
 - **The export copies the markup as it was.** It walks a shape's children, not the selected shapes, so nothing in them is written.
 - **Later shapes keep their IDs.** A shape's ID counts the shapes before it on its slide. The selected shapes are counted on their own, under the ID of their `mc:AlternateContent`, so the shapes after it are numbered as before.
 - **A selected placeholder with no frame of its own takes its layout's,** as a slide's placeholder does. Both equations in `zenodo-15563088-lesson-with-math.pptx` are such placeholders.
+- **A slide's placeholder also takes from a selected one.** A layout's or master's placeholder inside alternate content gives its frame and text styles as any other does. A new slide still gets only the layout's placeholders outside alternate content, because the intent keeps commands unchanged.
+- **Text inside alternate content in a paragraph is drawn in its place.** It is still one opaque character of the paragraph's text, so offsets and commands do not change, and an edit beside it copies the markup. The drawing marks it as one character for the editor, as it marks a field.
 - **The selected shapes carry no dashed frame.** The dashed frame marks a shape the editor can select. These cannot be selected, as a layout's shapes cannot.
 
 ### D3 — An embedded object is drawn as the picture of its selected `p:oleObj`
