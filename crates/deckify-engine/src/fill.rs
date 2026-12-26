@@ -38,10 +38,20 @@ pub(crate) struct Gradient {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum GradientKind {
-    /// Along a direction, in degrees clockwise from left to right.
-    Linear(f64),
-    /// Out from a centre, as fractions of the shape's width and height.
-    Path([f64; 2]),
+    /// Along a direction, in degrees clockwise from left to right. A scaled
+    /// one is stretched with the shape.
+    Linear { degrees: f64, scaled: bool },
+    /// Out from a focus to the shape's edges. The focus is a rectangle's
+    /// left, top, right and bottom, as fractions of the shape's.
+    Path { path: Path, focus: [f64; 4] },
+}
+
+/// What a path gradient's bands of colour follow.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum Path {
+    Circle,
+    Rectangle,
+    Shape,
 }
 
 /// An outline as the file states it. What it leaves unset is `None`.
@@ -147,19 +157,32 @@ fn fill(el: Node, picture: &dyn Fn(&str) -> Option<String>) -> Option<Fill> {
             let kind = match xml::child(el, A, "path") {
                 Some(path) => {
                     let rect = xml::child(path, A, "fillToRect");
-                    let side = |name: &str| {
-                        let value = rect.and_then(|r| r.attribute(name)?.parse::<f64>().ok());
-                        value.unwrap_or(0.0) / 100_000.0
+                    let side = |rect: Node, name: &str| {
+                        let inset = rect.attribute(name).and_then(xml::percent);
+                        inset.unwrap_or(0.0) / 100_000.0
                     };
-                    GradientKind::Path([
-                        (side("l") + 1.0 - side("r")) / 2.0,
-                        (side("t") + 1.0 - side("b")) / 2.0,
-                    ])
+                    GradientKind::Path {
+                        path: match path.attribute("path") {
+                            Some("rect") => Path::Rectangle,
+                            Some("shape") => Path::Shape,
+                            _ => Path::Circle,
+                        },
+                        focus: rect.map_or([0.5; 4], |rect| {
+                            let [left, top] = ["l", "t"].map(|name| side(rect, name));
+                            let [right, bottom] = ["r", "b"].map(|name| 1.0 - side(rect, name));
+                            [left, top, right, bottom]
+                        }),
+                    }
                 }
                 None => {
-                    let angle = (xml::child(el, A, "lin"))
-                        .and_then(|lin| lin.attribute("ang")?.parse::<f64>().ok());
-                    GradientKind::Linear(angle.unwrap_or(0.0) / 60_000.0)
+                    let lin = xml::child(el, A, "lin");
+                    let angle = lin.and_then(|lin| lin.attribute("ang")?.parse::<f64>().ok());
+                    GradientKind::Linear {
+                        degrees: angle.unwrap_or(0.0) / 60_000.0,
+                        scaled: lin.is_some_and(|lin| {
+                            matches!(lin.attribute("scaled"), Some("1" | "true"))
+                        }),
+                    }
                 }
             };
             Fill::Gradient(Gradient { stops, kind })
@@ -434,7 +457,13 @@ mod tests {
         let Some(Fill::Gradient(gradient)) = formats.fill(&accent(2)) else {
             panic!("a gradient");
         };
-        assert_eq!(gradient.kind, GradientKind::Linear(90.0));
+        assert_eq!(
+            gradient.kind,
+            GradientKind::Linear {
+                degrees: 90.0,
+                scaled: false,
+            }
+        );
         assert_eq!(
             gradient.stops[0],
             (0.0, scheme("accent1", &[("shade", 15000), ("tint", 50000)]))

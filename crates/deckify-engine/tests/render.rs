@@ -978,6 +978,107 @@ fn a_gradient_blends_in_linear_light() {
     }
 }
 
+/// Rectangle 4 of basic.pptx, 1000000 by 500000 EMU, in a geometry and
+/// filled from red to blue as `kind` states.
+fn gradient_page(geometry: &str, kind: &str) -> (Session, String) {
+    patched_rectangle(
+        RECTANGLE,
+        &format!(
+            r#"<a:prstGeom prst="{geometry}"><a:avLst/></a:prstGeom><a:gradFill><a:gsLst><a:gs pos="0"><a:srgbClr val="FF0000"/></a:gs><a:gs pos="100000"><a:srgbClr val="0000FF"><a:alpha val="50000"/></a:srgbClr></a:gs></a:gsLst>{kind}</a:gradFill></p:spPr><p:style>"#
+        ),
+    )
+}
+
+#[test]
+fn a_linear_gradients_angle_scales_with_the_shape_only_where_it_says_so() {
+    let ends = |scaled: &str| {
+        let (session, page) = gradient_page("rect", &format!(r#"<a:lin ang="2700000"{scaled}/>"#));
+        let page = Document::parse(&page).unwrap();
+        let gradient = rectangle(&session, &page)
+            .descendants()
+            .find(|n| n.has_tag_name("linearGradient"))
+            .unwrap();
+        let ends = ["x1", "y1", "x2", "y2"].map(|name| gradient.attribute(name).unwrap());
+        (
+            gradient.attribute("gradientUnits").unwrap().to_string(),
+            rounded(&ends.join(" ")),
+        )
+    };
+    // At 45° to the slide, from corner to corner of a shape 78.74 by 39.37
+    // points at 393.701, 393.701.
+    let unscaled = (
+        "userSpaceOnUse".to_string(),
+        "403.543 383.858 462.598 442.913".to_string(),
+    );
+    assert_eq!(ends(r#" scaled="0""#), unscaled);
+    assert_eq!(ends(""), unscaled);
+    let scaled = ("objectBoundingBox".to_string(), "0 0 1 1".to_string());
+    assert_eq!(ends(r#" scaled="1""#), scaled);
+}
+
+#[test]
+fn a_path_gradient_follows_a_rectangle_or_its_shape() {
+    // Each layer's colour, and its place as fractions of the shape's.
+    let layers = |geometry: &str, path: &str, focus: &str| {
+        let (session, page) = gradient_page(
+            geometry,
+            &format!(r#"<a:path path="{path}"><a:fillToRect {focus}/></a:path>"#),
+        );
+        let page = Document::parse(&page).unwrap();
+        let shape = rectangle(&session, &page);
+        let outline = (shape.descendants())
+            .find(|n| n.has_tag_name("path") && n.attribute("id").is_some())
+            .unwrap();
+        let layers: Vec<(String, [f64; 4])> = (shape.descendants())
+            .filter(|n| n.has_tag_name("use"))
+            .filter(|n| n.ancestors().all(|a| !a.has_tag_name("mask")))
+            .map(|n| {
+                let matrix = n.attribute("transform").unwrap();
+                let matrix = matrix.strip_prefix("matrix(").unwrap();
+                let m: Vec<f64> = (matrix.strip_suffix(')').unwrap().split(' '))
+                    .map(|n| n.parse().unwrap())
+                    .collect();
+                let [x, y, width, height] = [393.7008, 393.7008, 78.7402, 39.3701];
+                let left = (m[0] * x + m[4] - x) / width;
+                let top = (m[3] * y + m[5] - y) / height;
+                let place = [left, top, left + m[0], top + m[3]];
+                (
+                    n.attribute("fill").unwrap().to_string(),
+                    place.map(|n| (n * 1000.0).round() / 1000.0 + 0.0),
+                )
+            })
+            .collect();
+        (outline.attribute("d").unwrap().to_string(), layers)
+    };
+    let middle = r#"l="50000" t="50000" r="50000" b="50000""#;
+    let (outline, rect) = layers("rect", "rect", middle);
+    assert!(
+        !outline.contains('C') && !outline.contains('A'),
+        "{outline}"
+    );
+    // Blue at the edge, red at the middle, and a rectangle of the blend
+    // halfway.
+    assert_eq!(rect[0], ("#0000ff".to_string(), [0.0, 0.0, 1.0, 1.0]));
+    let half = rect.iter().find(|(color, _)| color == "#bc00bc").unwrap();
+    assert_eq!(half.1, [0.25, 0.25, 0.75, 0.75]);
+    let last = rect.last().unwrap();
+    assert_eq!(*last, ("#ff0000".to_string(), [0.5, 0.5, 0.5, 0.5]));
+
+    // Towards a focus the file states away from the middle.
+    let (_, corner) = layers("rect", "rect", r#"l="100000" t="25000" b="25000""#);
+    assert_eq!(corner.last().unwrap().1, [1.0, 0.25, 1.0, 0.75]);
+
+    // An ellipse's own outline, not its frame.
+    let (outline, shape) = layers("ellipse", "shape", middle);
+    assert!(outline.contains('C') || outline.contains('A'), "{outline}");
+    assert_eq!(shape, rect);
+    let (outline, _) = layers("ellipse", "rect", middle);
+    assert!(
+        !outline.contains('C') && !outline.contains('A'),
+        "{outline}"
+    );
+}
+
 /// The second page of basic.pptx with one patch, and Rectangle 4's group on
 /// it. The rectangle's frame is at 393.701 by 393.701 points, 78.74 wide
 /// and 39.37 high.
