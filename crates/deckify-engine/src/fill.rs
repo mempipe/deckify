@@ -140,7 +140,7 @@ fn fill(el: Node, picture: &dyn Fn(&str) -> Option<String>) -> Option<Fill> {
                 .into_iter()
                 .flat_map(xml::elements))
             .filter_map(|stop| {
-                let position = stop.attribute("pos")?.parse::<f64>().ok()? / 100_000.0;
+                let position = xml::percent(stop.attribute("pos")?)? / 100_000.0;
                 Some((position, color_in(stop)?))
             })
             .collect();

@@ -2,6 +2,8 @@
 //! its author sees. A batch applies whole or is refused, and a refusal
 //! changes nothing.
 
+use std::ops::RangeInclusive;
+
 use serde::{Deserialize, Serialize};
 
 use crate::deck::{Deck, Frame, NodeId, Paragraph, Shape, ShapeKind, Slide, Support};
@@ -10,6 +12,10 @@ use crate::import::Base;
 use crate::read::read;
 use crate::state::{Basis, Item, Position, State, Write};
 use crate::xml;
+
+/// The places and sizes a file can state, in EMU: `ST_Coordinate` in
+/// ECMA-376 Part 1 §20.1.10.16.
+const COORDINATES: RangeInclusive<i64> = -27_273_042_329_600..=27_273_042_316_900;
 
 /// A place in a paragraph's text.
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -234,6 +240,11 @@ fn one(base: &Base, state: &State, deck: &Deck, command: &Command, minted: usize
             if let Some(reason) = framed(deck, shape)?.move_locked {
                 return Err(refused(shape, reason));
             }
+            if ![x, y].iter().all(|at| COORDINATES.contains(at)) {
+                let [from, to] = [COORDINATES.start(), COORDINATES.end()];
+                let reason = format!("an offset must be from {from} to {to} EMU");
+                return Err(refused(shape, &reason));
+            }
             let write = Write::Offset {
                 shape: shape.0.clone(),
                 value: [*x, *y],
@@ -250,6 +261,10 @@ fn one(base: &Base, state: &State, deck: &Deck, command: &Command, minted: usize
             }
             if *width < 0 || *height < 0 {
                 return Err(refused(shape, "a size cannot be negative"));
+            }
+            if width.max(height) > COORDINATES.end() {
+                let reason = format!("a size cannot be over {} EMU", COORDINATES.end());
+                return Err(refused(shape, &reason));
             }
             let write = Write::Size {
                 shape: shape.0.clone(),

@@ -156,6 +156,8 @@ pub(crate) struct SourceShape {
     pub name: Option<String>,
     pub placeholder: Option<SourcePlaceholder>,
     pub xfrm: Xfrm,
+    /// The file says not to display it.
+    pub hidden: bool,
     pub body: Option<Body>,
     pub image: Option<String>,
     pub graphic: Option<String>,
@@ -709,6 +711,7 @@ fn selected_branch<'a, 'input>(alternate: Node<'a, 'input>) -> Option<Node<'a, '
 
 /// The elements a consumer processes in `parent`: each `mc:AlternateContent`
 /// stands for the elements of the branch it selects.
+            hidden: false,
 fn processed<'a, 'input>(parent: Node<'a, 'input>) -> Vec<Node<'a, 'input>> {
     xml::elements(parent)
         .flat_map(|e| {
@@ -775,7 +778,10 @@ impl ShapeReader<'_> {
 
         let non_visual = xml::elements(el).find(|e| e.tag_name().name().starts_with("nv"));
         if let Some(nv) = non_visual {
-            shape.name = xml::child(nv, P, "cNvPr")
+            let named = xml::child(nv, P, "cNvPr");
+            shape.hidden =
+                named.is_some_and(|c| matches!(c.attribute("hidden"), Some("1" | "true")));
+            shape.name = named
                 .and_then(|c| c.attribute("name"))
                 .filter(|name| !name.is_empty())
                 .map(str::to_string);
@@ -1036,7 +1042,7 @@ fn read_xfrm(xfrm: Node) -> Xfrm {
         let value = |name: &str| {
             let mut attributes = el.attributes();
             let attribute = attributes.find(|a| a.namespace().is_none() && a.name() == name)?;
-            Some((attribute.value().parse().ok()?, attribute.range_value()))
+            Some((xml::emu(attribute.value())?, attribute.range_value()))
         };
         let ((x, at_x), (y, at_y)) = (value(x)?, value(y)?);
         Some(([x, y], [at_x, at_y]))
@@ -1063,10 +1069,7 @@ fn read_xfrm(xfrm: Node) -> Xfrm {
 
 fn child_space(xfrm: Node) -> Option<Rect> {
     let value = |name: &str, attribute: &str| -> Option<i64> {
-        xml::child(xfrm, A, name)?
-            .attribute(attribute)?
-            .parse()
-            .ok()
+        xml::emu(xml::child(xfrm, A, name)?.attribute(attribute)?)
     };
     Some(Rect {
         x: value("chOff", "x")?,

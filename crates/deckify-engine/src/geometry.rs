@@ -466,7 +466,11 @@ fn evaluate(formula: &str, values: &HashMap<String, f64>) -> f64 {
         "max" => x.max(y),
         "min" => x.min(y),
         "mod" => (x * x + y * y + z * z).sqrt(),
-        "pin" => y.clamp(x.min(z), z.max(x)),
+        "pin" => match () {
+            _ if y < x => x,
+            _ if y > z => z,
+            _ => y,
+        },
         "sqrt" => x.max(0.0).sqrt(),
         _ => x,
     };
@@ -502,6 +506,15 @@ mod tests {
             .filter(|t| !t.is_empty())
             .map(|t| t.parse().unwrap())
             .collect()
+    }
+
+    #[test]
+    fn a_pin_checks_its_lower_bound_first() {
+        let pin = |formula: &str| evaluate(formula, &HashMap::new());
+        assert_eq!(pin("pin 0 5 10"), 5.0);
+        assert_eq!(pin("pin 0 -5 10"), 0.0);
+        assert_eq!(pin("pin 0 15 10"), 10.0);
+        assert_eq!(pin("pin 10 5 0"), 10.0);
     }
 
     #[test]

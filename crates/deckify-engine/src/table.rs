@@ -151,7 +151,7 @@ pub(crate) fn read(
     let properties = xml::child(table, A, "tblPr");
     let flag =
         |name: &str| properties.is_some_and(|p| matches!(p.attribute(name), Some("1" | "true")));
-    let number = |node: Node, name: &str| node.attribute(name).and_then(|v| v.parse::<i64>().ok());
+    let number = |node: Node, name: &str| node.attribute(name).and_then(xml::emu);
     let columns = (xml::child(table, A, "tblGrid").into_iter())
         .flat_map(xml::elements)
         .filter(|c| xml::is(*c, A, "gridCol"))
@@ -205,7 +205,7 @@ fn cell(
             let ln = xml::child(properties?, A, name)?;
             Some(fill::line(ln, picture))
         }),
-        margins: ["marL", "marT", "marR", "marB"].map(|name| attribute(name)?.parse().ok()),
+        margins: ["marL", "marT", "marR", "marB"].map(|name| xml::emu(attribute(name)?)),
         anchor: match attribute("anchor") {
             Some("t") => Some(Anchor::Top),
             Some("ctr") => Some(Anchor::Middle),

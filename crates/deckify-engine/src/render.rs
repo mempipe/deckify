@@ -239,6 +239,9 @@ fn draw(
     layer: Layer,
     svg: &mut String,
 ) {
+    if matches!(origin, Origin::Own(source) if source.hidden) {
+        return;
+    }
     if let Origin::Own(source) = origin
         && !source.selected.is_empty()
     {

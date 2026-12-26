@@ -108,7 +108,7 @@ impl Placement {
         };
         let fraction = |el: Node, name: &str, default: f64| {
             el.attribute(name)
-                .and_then(|v| v.parse::<f64>().ok())
+                .and_then(xml::percent)
                 .map_or(default, |v| v / 100_000.0)
         };
         let shrink = xml::elements(body).find_map(|el| match el.tag_name().name() {
@@ -121,7 +121,7 @@ impl Placement {
         });
         Placement {
             anchor,
-            insets: ["lIns", "tIns", "rIns", "bIns"].map(|n| body.attribute(n)?.parse().ok()),
+            insets: ["lIns", "tIns", "rIns", "bIns"].map(|n| xml::emu(body.attribute(n)?)),
             wrap: body.attribute("wrap").map(|w| w != "none"),
             shrink,
             edge_spacing: body
@@ -262,6 +262,11 @@ fn attribute<T: std::str::FromStr>(node: Node, name: &str) -> Option<T> {
     node.attribute(name)?.parse().ok()
 }
 
+/// A percentage, 100% as 1.
+fn fraction(node: Node, name: &str) -> Option<f64> {
+    Some(xml::percent(node.attribute(name)?)? / 100_000.0)
+}
+
 fn flag(node: Node, name: &str) -> Option<bool> {
     node.attribute(name).map(|v| v == "1" || v == "true")
 }
@@ -283,7 +288,7 @@ pub(crate) fn run(properties: Node) -> RunStyle {
             "small" => Caps::Small,
             _ => Caps::None,
         }),
-        baseline: attribute::<f64>(properties, "baseline").map(|b| b / 100_000.0),
+        baseline: fraction(properties, "baseline"),
         color: xml::child(properties, A, "solidFill").and_then(color_in),
         link: xml::child(properties, A, "hlinkClick").is_some(),
     }
@@ -296,8 +301,8 @@ pub(crate) fn paragraph(properties: Node) -> ParagraphStyle {
         if let Some(points) = xml::child(el, A, "spcPts").and_then(|s| attribute::<f64>(s, "val")) {
             return Some(Spacing::Points(points / 100.0));
         }
-        let percent = xml::child(el, A, "spcPct").and_then(|s| attribute::<f64>(s, "val"))?;
-        Some(Spacing::Lines(percent / 100_000.0))
+        let lines = xml::child(el, A, "spcPct").and_then(|s| fraction(s, "val"))?;
+        Some(Spacing::Lines(lines))
     };
     let mut style = ParagraphStyle {
         level: attribute::<usize>(properties, "lvl").filter(|l| *l < 9),
@@ -336,7 +341,7 @@ pub(crate) fn paragraph(properties: Node) -> ParagraphStyle {
             "buClr" => style.bullet_color = Some(color_in(child)),
             "buSzTx" => style.bullet_size = Some(None),
             "buSzPct" => {
-                style.bullet_size = Some(attribute::<f64>(child, "val").map(|v| v / 100_000.0));
+                style.bullet_size = Some(fraction(child, "val"));
             }
             _ => {}
         }
@@ -356,16 +361,20 @@ pub(crate) fn color(el: Node) -> Option<Color> {
         "sysClr" => ColorBase::Rgb(hex(el.attribute("lastClr")?)?),
         "schemeClr" => ColorBase::Scheme(el.attribute("val")?.to_string()),
         "scrgbClr" => {
+            // Its channels are in linear light.
             let channel = |name: &str| {
-                let percent = attribute::<f64>(el, name)? / 100_000.0;
-                Some((percent.clamp(0.0, 1.0) * 255.0).round() as u8)
+                let light = fraction(el, name)?.clamp(0.0, 1.0);
+                Some((encode(light) * 255.0).round() as u8)
             };
             ColorBase::Rgb([channel("r")?, channel("g")?, channel("b")?])
         }
         _ => return None,
     };
     let modifiers = xml::elements(el)
-        .filter_map(|m| Some((m.tag_name().name().to_string(), attribute(m, "val")?)))
+        .filter_map(|m| {
+            let value = xml::percent(m.attribute("val")?)?;
+            Some((m.tag_name().name().to_string(), value.round() as i64))
+        })
         .collect();
     Some(Color { base, modifiers })
 }
@@ -476,6 +485,8 @@ impl ThemeStyle {
                 "shade" => rgb = rgb.map(|c| encode(decode(c) * v)),
                 "tint" => rgb = rgb.map(|c| encode(decode(c) + (1.0 - decode(c)) * (1.0 - v))),
                 "alpha" => alpha = v,
+                "alphaMod" => alpha = (alpha * v).min(1.0),
+                "alphaOff" => alpha = (alpha + v).clamp(0.0, 1.0),
                 _ => {}
             }
         }

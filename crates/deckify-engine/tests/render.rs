@@ -1866,3 +1866,74 @@ fn an_embedded_object_is_drawn_as_its_picture() {
         }
     }
 }
+
+#[test]
+fn colours_follow_the_standards_own_examples() {
+    let fill = |color: &str| {
+        let (session, page) = patched_rectangle(
+            RECTANGLE,
+            &format!(
+                r#"<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill>{color}</a:solidFill></p:spPr><p:style>"#
+            ),
+        );
+        let page = Document::parse(&page).unwrap();
+        let mut painted = paint(rectangle(&session, &page));
+        painted.remove(0).remove("fill").unwrap()
+    };
+    // Part 1 §20.1.2.3.30: half of each channel is BCBCBC.
+    let half = r#"<a:scrgbClr r="50000" g="50000" b="50000"/>"#;
+    assert_eq!(fill(half), "#bcbcbc");
+    assert_eq!(fill(r#"<a:scrgbClr r="50%" g="50%" b="50%"/>"#), "#bcbcbc");
+    let red = |modifiers: &str| {
+        fill(&format!(
+            r#"<a:srgbClr val="FF0000">{modifiers}</a:srgbClr>"#
+        ))
+    };
+    assert_eq!(red(r#"<a:alpha val="50%"/>"#), "rgba(255,0,0,0.5)");
+    assert_eq!(red(r#"<a:alphaMod val="50000"/>"#), "rgba(255,0,0,0.5)");
+    assert_eq!(
+        red(r#"<a:alpha val="50000"/><a:alphaMod val="50000"/>"#),
+        "rgba(255,0,0,0.25)"
+    );
+    assert_eq!(red(r#"<a:alphaOff val="-25000"/>"#), "rgba(255,0,0,0.75)");
+    assert_eq!(red(r#"<a:alphaMod val="200000"/>"#), "#ff0000");
+}
+
+#[test]
+fn a_frame_may_state_its_units() {
+    let frame = r#"<a:off x="5000000" y="5000000"/><a:ext cx="1000000" cy="500000"/>"#;
+    let units = r#"<a:off x="1in" y="25.4mm"/><a:ext cx="2.54cm" cy="6pc"/>"#;
+    let (mut session, page) = patched_rectangle(frame, units);
+    let page = Document::parse(&page).unwrap();
+    let id = named(&session, 1, "Rectangle 4");
+    assert_eq!(paint_at(shape(&page, &id)), [72.0, 72.0]);
+    let read = session
+        .deck()
+        .shape(&common::id(&id))
+        .unwrap()
+        .frame
+        .unwrap();
+    assert_eq!([read.width, read.height], [914400, 914400]);
+    session.apply(&commands(
+        json!([{"type": "move_shape", "shape": id, "x": 1, "y": 2}]),
+    ));
+    let slide = part_text(&session.export(), SLIDE_2);
+    let moved = r#"<a:off x="1" y="2"/><a:ext cx="2.54cm" cy="6pc"/>"#;
+    assert!(slide.contains(moved), "{slide}");
+}
+
+#[test]
+fn a_hidden_shape_is_not_drawn() {
+    for (hidden, drawn) in [("1", false), ("true", false), ("0", true)] {
+        let (session, page) = patched_rectangle(
+            r#"name="Rectangle 4""#,
+            &format!(r#"name="Rectangle 4" hidden="{hidden}""#),
+        );
+        let id = named(&session, 1, "Rectangle 4");
+        assert_eq!(
+            page.contains(&format!(r#"data-shape="{id}""#)),
+            drawn,
+            "{hidden}"
+        );
+    }
+}

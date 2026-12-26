@@ -53,6 +53,33 @@ pub fn parse<'a>(part: &str, text: &'a str) -> Result<roxmltree::Document<'a>, O
     })
 }
 
+/// A length or a place in EMU. The file states it as a number of them or
+/// with its unit, such as `1.5in`.
+pub fn emu(value: &str) -> Option<i64> {
+    if let Ok(emu) = value.parse() {
+        return Some(emu);
+    }
+    let (number, unit) = value.split_at_checked(value.len().checked_sub(2)?)?;
+    let per_unit = match unit {
+        "mm" => 36_000.0,
+        "cm" => 360_000.0,
+        "in" => 914_400.0,
+        "pt" => 12_700.0,
+        "pc" | "pi" => 152_400.0,
+        _ => return None,
+    };
+    Some((number.parse::<f64>().ok()? * per_unit).round() as i64)
+}
+
+/// A percentage in thousandths of a percent. The file states it as a number
+/// of them or with a percent sign, such as `50%`.
+pub fn percent(value: &str) -> Option<f64> {
+    match value.strip_suffix('%') {
+        Some(percent) => Some(percent.parse::<f64>().ok()? * 1000.0),
+        None => value.parse().ok(),
+    }
+}
+
 pub fn is(node: Node, ns: &str, local: &str) -> bool {
     node.is_element() && node.tag_name().namespace() == Some(ns) && node.tag_name().name() == local
 }
