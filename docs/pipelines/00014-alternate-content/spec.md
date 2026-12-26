@@ -101,7 +101,8 @@ Nothing is removed, so the `mc:AlternateContent` keeps its choices and fallback.
 
 - it is inside a `v:group`, whose shapes state their place in the group's own units;
 - it has no `style`;
-- another embedded object names it too, and one shape cannot be where two objects are.
+- another embedded object names it too, and one shape cannot be where two objects are;
+- another slide relates to the same legacy drawing part, as a script that copies a slide with its relationships leaves it.
 
 A group is also locked when alternate content in it holds an embedded object with a legacy shape, in any branch. No command reaches that object, so its shape would stay behind.
 
@@ -200,7 +201,7 @@ D1's three namespaces are the ones `MustUnderstand` and `ProcessContent` are che
 
 Overturns: 00001 D6, which lists what a command refuses.
 
-Part 3, §9.4, replaces alternate content wherever it stands. So `compat.rs` gives every reader of a part its elements, and no reader looks for alternate content itself. The same goes for an ignorable element whose content is processed.
+Part 3, §9.4, replaces alternate content wherever it stands. So `compat.rs` gives every reader of a part its elements, and no reader looks for alternate content itself. The same goes for an ignorable element: its content is given where the file says to process it, and nothing is given where it does not.
 
 Two things stay one opaque unit, because the inspection reports them as one: alternate content among a slide's shapes, and alternate content among a paragraph's runs. D2 says how each is drawn.
 
@@ -211,6 +212,8 @@ Two things stay one opaque unit, because the inspection reports them as one: alt
 | Editing a shape's text | The text body, or anything in it that an edit writes anew, is inside such markup. So is a shape's text when only a branch that is not selected holds a text body |
 | Moving or resizing a shape | Its frame is inside such markup, or only a branch that is not selected holds one |
 | Adding, deleting or moving a slide | The slide list, or an entry in it, is inside such markup, or the list holds anything else but entries |
+
+A session saved before a slide list was locked can hold a slide added, deleted or moved. Those facts are not read, as a locked frame's are not.
 
 Text beside alternate content in a paragraph is still edited, and the edit copies the markup.
 
