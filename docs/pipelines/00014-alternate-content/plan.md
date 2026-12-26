@@ -13,7 +13,7 @@ The goal is the outcome in the [intent](intent.md). The decisions are in the [sp
 7. **Check the recorded rules against the standard,** keep those PowerPoint breaks too (D6), and fix the rest (D7). `compat.rs` holds the rules of Part 3. Done.
 8. **Read alternate content around a layout's placeholder and within a paragraph** (D2). Done.
 9. **Give every reader its elements through `compat.rs`,** and lock what stands inside alternate content (D8). Lock an embedded object whose legacy shape cannot follow it (D5). Done.
-10. **Refuse a saved session whose seed differs** from the one the engine writes (D9). Done.
+10. **Name a new format for the shared state** (D9). Done.
 
 ## What is verified, and by what
 
@@ -37,7 +37,7 @@ The goal is the outcome in the [intent](intent.md). The decisions are in the [sp
 | D7 changes no fixture | `deckify inspect` and `deckify render` on all 26 fixtures on 2026-12-26, against the build before: the same. `scripts/powerpoint_check.py` on two decks whose document properties are rewritten: 12 copies, none failed |
 | An element inside alternate content reads as it does outside it (D8) | `render.rs`: `an_element_inside_alternate_content_draws_as_it_does_outside_it`, over 30 elements of one slide, `alternate_content_around_a_groups_properties_counts_as_one_shape` and `an_element_the_file_says_to_ignore_is_not_read` |
 | What stands inside it is not edited (D8) | `export.rs`: `text_and_frames_inside_alternate_content_are_not_edited` and `a_slide_list_that_holds_more_than_its_entries_is_read_but_not_changed` |
-| A saved session is refused when the engine reads the deck's text differently (D9) | `sync.rs` in `deckify-engine-yrs`: `joining_refuses_a_state_seeded_with_other_text`, seen failing before the check |
+| A session saved in the older format is refused (D9) | `sync.rs` in `deckify-engine-yrs`: `joining_checks_the_format_and_the_base`. `collab-check.ts` in the demo runs a room under the new name |
 | D8 changes no fixture | `deckify inspect` and `deckify render` on all 26 fixtures on 2026-12-26, against the build before: the same. The saved files were not opened in PowerPoint again |
 | The checks run in one command | `moon check --all`: 25 tasks passed on 2026-12-20, on 2026-12-25 after the review fixes, and on 2026-12-26 after D5, after D7, after step 8 and after step 9 |
 

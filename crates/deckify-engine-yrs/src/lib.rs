@@ -26,8 +26,9 @@ use yrs::{
 };
 
 /// The shared state's format. Replicas of different formats cannot share a
-/// session.
-pub const FORMAT: &str = "deckify-engine.yrs/1";
+/// session. Edits name places in the seed by number, so an engine that reads
+/// other text, or locks other text, in the same bytes needs a new one.
+pub const FORMAT: &str = "deckify-engine.yrs/2";
 
 /// Every replica writes the seed as this client, so the seeds of two replicas
 /// opened from the same bytes are the same items.
@@ -63,8 +64,6 @@ pub enum ReplicaError {
     Format { found: Option<String> },
     #[error("the saved state was started from base {expected}, not {found}")]
     BaseMismatch { expected: String, found: String },
-    #[error("the saved state was started by an engine that reads the deck's text differently")]
-    SeedMismatch,
 }
 
 impl From<PrepareError> for ReplicaError {
@@ -276,7 +275,7 @@ impl Replica {
 
     /// Opens a PPTX and joins the session a replica saved. The session has
     /// to have been started from the same bytes, by an engine of the same
-    /// format that reads the same text in them.
+    /// format.
     pub fn join(client: u64, bytes: &[u8], saved: &[u8]) -> Result<Replica, ReplicaError> {
         let mut replica = Replica::open(client, bytes)?;
         let update = Update::decode_v1(saved).map_err(|e| ReplicaError::Update(e.to_string()))?;
@@ -294,13 +293,6 @@ impl Replica {
         let found = digest(bytes);
         if expected != found {
             return Err(ReplicaError::BaseMismatch { expected, found });
-        }
-        // Saved edits name places in the seed by number. An engine that locks
-        // or finds other text writes another seed, and they would land in
-        // other text.
-        let seeded = |state: StateVector| state.get(&ClientID::new(SEED_CLIENT));
-        if seeded(txn.state_vector()) != seeded(replica.doc.transact().state_vector()) {
-            return Err(ReplicaError::SeedMismatch);
         }
         replica.apply_update(saved)?;
         Ok(replica)

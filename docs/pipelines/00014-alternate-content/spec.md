@@ -203,7 +203,7 @@ Overturns: 00001 D6, which lists what a command refuses.
 
 Part 3, §9.4, replaces alternate content wherever it stands. So `compat.rs` gives every reader of a part its elements, and no reader looks for alternate content itself. The same goes for an ignorable element: its content is given where the file says to process it, and nothing is given where it does not.
 
-**Among a slide's shapes and a paragraph's runs, the markup keeps its place.** Alternate content, or an ignorable element, is still one opaque shape or one opaque character there, even when it shows nothing. The inspection reports it, and the shapes and text after it are numbered past it. A saved session names shapes and text by those numbers, so leaving the markup out would move an edit to another shape. D2 says how what it holds is drawn.
+**Among a slide's shapes and a paragraph's runs, the markup keeps its place.** Alternate content, or an ignorable element, is still one opaque shape or one opaque character there, even when it shows nothing. The inspection reports it, and the shapes and text after it are numbered past it. Commands name shapes and text by those numbers, and D2 keeps them as they were. D2 says how what it holds is drawn.
 
 **What stands inside such markup is shown but not edited.** An edit writes one value. It would drop the markup around it, or leave the other branches with the old value. Each refusal says why:
 
@@ -213,24 +213,20 @@ Part 3, §9.4, replaces alternate content wherever it stands. So `compat.rs` giv
 | Moving or resizing a shape | Its frame is inside such markup, or only a branch that is not selected holds one |
 | Adding, deleting or moving a slide | The slide list, or an entry in it, is inside such markup, or the list holds anything else but entries |
 
-A session saved before a slide list was locked can hold a slide added, deleted or moved. Those facts are not read, as a locked frame's are not.
-
-A session's saved edits name places in the deck's text by number too, across all the text that can be edited. Locking some text, or finding a slide the engine used to miss, changes those numbers. D9 says what happens to such a session.
-
 Text beside alternate content in a paragraph is still edited, and the edit copies the markup.
 
 **Why lock instead of writing every branch.** The branches need not hold the same thing, so there is no one edit to make in each. No fixture has text, a frame or a slide's entry inside alternate content. What would overturn it: a real deck that does.
 
-### D9 — A session whose text the engine now reads differently is refused
+### D9 — The shared state has a new format, `deckify-engine.yrs/2`
 
 Proposed: awaiting operator approval.
 
-Overturns: 00001 D8, which has joining a saved session check only its format and its base.
+Overturns: 00001 D8, which names the format `deckify-engine.yrs/1`.
 
-Every replica starts from a seed: all the text of the deck that can be edited, as numbered items. Saved edits name places by those numbers. When a newer engine locks some of that text, or reads text it used to miss, the same file gives another seed. The saved edits would then land in other text, with no error.
+Every replica starts from a seed: all the text of the deck that can be edited, as numbered items. An edit names its place by those numbers. D8 locks some of that text and finds text the engine used to miss, so for some decks this engine writes another seed from the same file. An edit made by an older engine would then land in other text, with no error.
 
-So joining also compares how many items the saved seed has with how many this engine writes. When they differ, the session is refused, and the message says the engine reads the deck's text differently. The person still has the file, and loses the session's edits.
+The format is what keeps such engines apart. Joining a saved session checks it, and a shared room's name starts with it ([00011](../00011-browser-editor/spec.md)). So a session saved by an older engine is refused, and an older editor and a newer one given the same room do not exchange edits.
 
-**Why not a new format name.** `deckify-engine.yrs/2` would refuse every saved session, of any deck. The seed is the same for all 26 fixtures, so nearly every session can still be joined.
+**What it costs.** Every session saved by an older engine is refused, for any deck, though the seed is the same for all 26 fixtures. The person still has the file, and loses the edits not yet exported from the session. The published editor package, 0.1.1, writes the older format.
 
-**What it does not catch:** two seeds of the same length that differ, and updates sent straight between replicas of different engines. An update carries no seed to compare, as 00001 D8 says of the base.
+**Why not refuse only the decks whose seed differs.** That was built and dropped. Comparing the seeds' lengths missed two seeds of the same length. It also never saw an older editor that joined a newer room, because the check is not in the older editor and an update carries no seed.
