@@ -1536,14 +1536,22 @@ fn paragraphs(styles: &Styles, body: &TextBody, html: &mut String) {
         for deeper in &mut numbers[level + 1..] {
             *deeper = None;
         }
-        // Markup that shows nothing leaves a paragraph empty.
-        let mut shown = (paragraph.inlines.iter()).filter(|inline| {
-            inline.kind != InlineKind::Opaque || !styles.selected(inline.basis).is_empty()
+        // Whether the last thing the line shows is a break. Markup can show
+        // nothing.
+        let ends_in_break = paragraph.inlines.iter().rev().find_map(|inline| {
+            if inline.kind != InlineKind::Opaque {
+                return Some(inline.kind == InlineKind::Break);
+            }
+            let selected = styles.selected(inline.basis).iter().rev();
+            selected.map(|leaf| &leaf.kind).find_map(|kind| match kind {
+                LeafKind::Run(text) | LeafKind::Field(text) => (!text.is_empty()).then_some(false),
+                LeafKind::Break => Some(true),
+                LeafKind::Opaque(_) => None,
+            })
         });
-        let last_shown = shown.next_back().map(|inline| inline.kind);
         // An empty paragraph shows no bullet, and does not break a numbered
         // list.
-        if last_shown.is_some() {
+        if ends_in_break.is_some() {
             let shown = match &style.bullet {
                 Some(Bullet::Char(c)) => {
                     numbers[level] = None;
@@ -1619,7 +1627,7 @@ fn paragraphs(styles: &Styles, body: &TextBody, html: &mut String) {
             }
         }
         // An empty line still has a line's height.
-        if matches!(last_shown, None | Some(InlineKind::Break)) {
+        if ends_in_break != Some(false) {
             html.push_str("<br/>");
         }
         html.push_str("</p>");

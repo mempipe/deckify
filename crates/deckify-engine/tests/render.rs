@@ -2201,6 +2201,21 @@ fn alternate_content_around_a_groups_properties_counts_as_one_shape() {
     assert_eq!(title.name.as_deref(), Some("Title 1"));
 }
 
+#[test]
+fn a_line_ends_as_what_alternate_content_shows_does() {
+    let empty = r#"<a:pPr lvl="1"/><a:endParaRPr lang="en-US"/>"#;
+    let page = |content: &str| {
+        let line = format!(
+            r#"<a:pPr><a:buChar char="@"/></a:pPr>{}"#,
+            fallback(content)
+        );
+        let bytes = patched(&fixture("basic.pptx"), SLIDE_2, empty, &line);
+        drawn(&Session::open(&bytes)).swap_remove(1)
+    };
+    assert!(!page("<a:r><a:t/></a:r>").contains('@'));
+    assert!(page("<a:r><a:t>Line</a:t></a:r><a:br/>").contains("<br/></span><br/></p>"));
+}
+
 /// Part 3 removes an ignorable element with what it holds (§9.4).
 #[test]
 fn an_element_the_file_says_to_ignore_is_not_read() {
