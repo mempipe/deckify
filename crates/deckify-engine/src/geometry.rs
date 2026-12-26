@@ -419,7 +419,10 @@ fn value(token: &str, values: &HashMap<String, f64>) -> f64 {
     match token.parse::<f64>() {
         Ok(number) if number.is_finite() => number,
         Ok(_) => 0.0,
-        Err(_) => values.get(token).copied().unwrap_or(0.0),
+        // A guide's name, or a coordinate with its unit.
+        Err(_) => (values.get(token).copied())
+            .or_else(|| Some(xml::emu(token)? as f64))
+            .unwrap_or(0.0),
     }
 }
 
@@ -609,6 +612,14 @@ mod tests {
         let definition = Definition::read(document.root_element());
         let outline = definition.outline(&[], [0.0, 0.0, 100.0, 50.0]);
         assert_eq!(outline.paths[0].d, "M50 0L100 50L0 50Z");
+    }
+
+    #[test]
+    fn a_coordinate_may_state_its_unit() {
+        let values = builtins(1000.0, 500.0);
+        assert_eq!(value("1in", &values), 914_400.0);
+        assert_eq!(value("w", &values), 1000.0);
+        assert_eq!(value("notAGuide", &values), 0.0);
     }
 
     #[test]
