@@ -396,6 +396,19 @@ fn each_refusal_says_why() {
         ),
         json!({"command": 0, "code": "refused", "node": "slide:257/shape:3", "reason": "a size cannot be negative"})
     );
+    let place = "an offset must be from -27273042329600 to 27273042316900 EMU";
+    for x in [27273042316901_i64, -27273042329601] {
+        assert_eq!(
+            refuse(json!({"type": "move_shape", "shape": "slide:257/shape:3", "x": 0, "y": x})),
+            json!({"command": 0, "code": "refused", "node": "slide:257/shape:3", "reason": place})
+        );
+    }
+    assert_eq!(
+        refuse(
+            json!({"type": "resize_shape", "shape": "slide:257/shape:3", "width": 27273042316901_i64, "height": 5})
+        ),
+        json!({"command": 0, "code": "refused", "node": "slide:257/shape:3", "reason": "a size cannot be over 27273042316900 EMU"})
+    );
     assert_eq!(
         refuse(json!({"type": "move_shape", "shape": "slide:257", "x": 0, "y": 0})),
         json!({"command": 0, "code": "wrong_kind", "node": "slide:257", "expected": "a shape on a slide"})

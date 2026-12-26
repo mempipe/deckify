@@ -7,6 +7,7 @@
 //! every part no edit reached is copied from the source.
 
 mod command;
+mod compat;
 mod deck;
 mod error;
 mod export;
@@ -16,6 +17,7 @@ mod import;
 mod package;
 mod read;
 mod render;
+mod space;
 pub mod state;
 mod style;
 mod table;

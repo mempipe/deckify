@@ -8,6 +8,7 @@ use std::sync::OnceLock;
 
 use roxmltree::Node;
 
+use crate::compat;
 use crate::xml::{self, A};
 
 /// The standard's own definitions of its preset shapes, from ECMA-376 Part 1
@@ -83,7 +84,7 @@ impl Definition {
         let all = ALL.get_or_init(|| {
             let text = PRESETS.trim_start_matches('\u{feff}');
             let document = roxmltree::Document::parse(text).expect("the preset definitions parse");
-            xml::elements(document.root_element())
+            compat::elements(document.root_element())
                 .map(|shape| (shape.tag_name().name().to_string(), Definition::read(shape)))
                 .collect()
         });
@@ -92,16 +93,16 @@ impl Definition {
 
     /// Reads an `a:custGeom`, or a preset's element in the definitions.
     pub fn read(geometry: Node) -> Definition {
-        let text = xml::child(geometry, A, "rect").and_then(|rect| {
+        let text = compat::child(geometry, A, "rect").and_then(|rect| {
             Some(["l", "t", "r", "b"].map(|side| rect.attribute(side).map(str::to_string)))
                 .and_then(|sides| {
                     let [l, t, r, b] = sides;
                     Some([l?, t?, r?, b?])
                 })
         });
-        let paths = (xml::child(geometry, A, "pathLst")
+        let paths = (compat::child(geometry, A, "pathLst")
             .into_iter()
-            .flat_map(xml::elements))
+            .flat_map(compat::elements))
         .map(|path| {
             let length = |name: &str| path.attribute(name).and_then(|v| v.parse().ok());
             Path {
@@ -115,7 +116,7 @@ impl Definition {
                     _ => 0.0,
                 },
                 stroked: !matches!(path.attribute("stroke"), Some("0" | "false")),
-                commands: xml::elements(path).filter_map(command).collect(),
+                commands: compat::elements(path).filter_map(command).collect(),
             }
         })
         .collect();
@@ -172,9 +173,9 @@ pub(crate) fn adjustments(geometry: Node) -> Vec<Guide> {
 
 /// The guides in a geometry's list, such as `a:gdLst`.
 fn guides(geometry: Node, list: &str) -> Vec<Guide> {
-    (xml::child(geometry, A, list)
+    (compat::child(geometry, A, list)
         .into_iter()
-        .flat_map(xml::elements))
+        .flat_map(compat::elements))
     .filter_map(|gd| {
         Some(Guide {
             name: gd.attribute("name")?.to_string(),
@@ -191,7 +192,7 @@ fn command(el: Node) -> Option<Command> {
             el.attribute("y")?.to_string(),
         ])
     };
-    let points: Vec<[String; 2]> = xml::elements(el).filter_map(point).collect();
+    let points: Vec<[String; 2]> = compat::elements(el).filter_map(point).collect();
     Some(match el.tag_name().name() {
         "moveTo" => Command::Move(points.first()?.clone()),
         "lnTo" => Command::Line(points.first()?.clone()),
@@ -419,7 +420,10 @@ fn value(token: &str, values: &HashMap<String, f64>) -> f64 {
     match token.parse::<f64>() {
         Ok(number) if number.is_finite() => number,
         Ok(_) => 0.0,
-        Err(_) => values.get(token).copied().unwrap_or(0.0),
+        // A guide's name, or a coordinate with its unit.
+        Err(_) => (values.get(token).copied())
+            .or_else(|| Some(xml::emu(token)? as f64))
+            .unwrap_or(0.0),
     }
 }
 
@@ -466,7 +470,11 @@ fn evaluate(formula: &str, values: &HashMap<String, f64>) -> f64 {
         "max" => x.max(y),
         "min" => x.min(y),
         "mod" => (x * x + y * y + z * z).sqrt(),
-        "pin" => y.clamp(x.min(z), z.max(x)),
+        "pin" => match () {
+            _ if y < x => x,
+            _ if y > z => z,
+            _ => y,
+        },
         "sqrt" => x.max(0.0).sqrt(),
         _ => x,
     };
@@ -505,10 +513,19 @@ mod tests {
     }
 
     #[test]
+    fn a_pin_checks_its_lower_bound_first() {
+        let pin = |formula: &str| evaluate(formula, &HashMap::new());
+        assert_eq!(pin("pin 0 5 10"), 5.0);
+        assert_eq!(pin("pin 0 -5 10"), 0.0);
+        assert_eq!(pin("pin 0 15 10"), 10.0);
+        assert_eq!(pin("pin 10 5 0"), 10.0);
+    }
+
+    #[test]
     fn every_preset_in_the_standard_is_drawn() {
         let text = PRESETS.trim_start_matches('\u{feff}');
         let document = roxmltree::Document::parse(text).unwrap();
-        let names: Vec<&str> = (xml::elements(document.root_element()))
+        let names: Vec<&str> = (compat::elements(document.root_element()))
             .map(|shape| shape.tag_name().name())
             .collect();
         assert_eq!(names.len(), 187);
@@ -596,6 +613,14 @@ mod tests {
         let definition = Definition::read(document.root_element());
         let outline = definition.outline(&[], [0.0, 0.0, 100.0, 50.0]);
         assert_eq!(outline.paths[0].d, "M50 0L100 50L0 50Z");
+    }
+
+    #[test]
+    fn a_coordinate_may_state_its_unit() {
+        let values = builtins(1000.0, 500.0);
+        assert_eq!(value("1in", &values), 914_400.0);
+        assert_eq!(value("w", &values), 1000.0);
+        assert_eq!(value("notAGuide", &values), 0.0);
     }
 
     #[test]

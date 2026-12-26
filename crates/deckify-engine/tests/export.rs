@@ -229,11 +229,12 @@ fn embedded() -> Vec<u8> {
 const SLIDE: &str = "ppt/slides/slide2.xml";
 const LEGACY: &str = "ppt/drawings/vmlDrawing1.vml";
 
-/// The legacy drawing's text without the object's shape.
-fn without_legacy_shape(legacy: &str) -> String {
-    let start = legacy.find(r#"<v:shape id="_x0000_s1041""#).unwrap();
-    let end = start + legacy[start..].find("</v:shape>").unwrap() + "</v:shape>".len();
-    format!("{}{}", &legacy[..start], &legacy[end..])
+/// The legacy drawing's text with the object's shape at a place in points.
+fn legacy_shape_at(legacy: &str, [left, top, width, height]: [f64; 4]) -> String {
+    let source = "left:96pt;top:79pt;width:338pt;height:199pt";
+    assert_eq!(legacy.matches(source).count(), 1);
+    let place = format!("left:{left}pt;top:{top}pt;width:{width}pt;height:{height}pt");
+    legacy.replace(source, &place)
 }
 
 fn frame_markup(s: &Session, shape: &str) -> String {
@@ -245,26 +246,31 @@ fn frame_markup(s: &Session, shape: &str) -> String {
 }
 
 #[test]
-fn a_moved_or_resized_embedded_object_leaves_no_legacy_shape_behind() {
+fn a_moved_or_resized_embedded_object_states_its_place_everywhere() {
     let source = embedded();
     let legacy = part_text(&source, LEGACY);
-    for edit in [
-        json!({"type": "move_shape", "shape": "slide:257/shape:2", "x": 1327138, "y": 1065274}),
-        json!({"type": "resize_shape", "shape": "slide:257/shape:2", "width": 4798950, "height": 2782063}),
+    for (edit, place) in [
+        (
+            json!({"type": "move_shape", "shape": "slide:257/shape:2", "x": 1270000, "y": 1016000}),
+            [100.0, 80.0, 338.5, 199.375],
+        ),
+        (
+            json!({"type": "resize_shape", "shape": "slide:257/shape:2", "width": 2540000, "height": 1270000}),
+            [96.625, 79.943, 200.0, 100.0],
+        ),
     ] {
         let mut s = Session::open(&source);
         s.apply(&commands(json!([edit])));
         let exported = s.export();
-        let slide = part_text(&exported, SLIDE);
+        // The frame and the fallback picture's. The rest is as it was.
         assert_eq!(
-            slide
-                .matches(&frame_markup(&s, "slide:257/shape:2"))
-                .count(),
-            2,
-            "the frame, and the fallback picture's: {slide}"
+            part_text(&exported, SLIDE),
+            part_text(&source, SLIDE).replace(OBJECT_FRAME, &frame_markup(&s, "slide:257/shape:2"))
         );
-        assert!(slide.contains(r#"spid="_x0000_s1041""#), "{slide}");
-        assert_eq!(part_text(&exported, LEGACY), without_legacy_shape(&legacy));
+        assert_eq!(
+            part_text(&exported, LEGACY),
+            legacy_shape_at(&legacy, place)
+        );
     }
 }
 
@@ -283,26 +289,53 @@ fn grouped(source: &[u8]) -> Vec<u8> {
     patched(source, SLIDE, &slide[start..end], &group)
 }
 
+/// PowerPoint draws the legacy shape as a second picture unless it states
+/// where the object shows on the slide. These places were probed with it.
 #[test]
-fn a_moved_group_holding_an_embedded_object_leaves_no_legacy_shape_behind() {
+fn a_moved_group_puts_the_legacy_shape_where_its_embedded_object_shows() {
     let source = embedded();
-    let mut s = Session::open(&grouped(&source));
-    s.apply(&commands(json!([
-        {"type": "move_shape", "shape": "slide:257/shape:2", "x": 1327138, "y": 1065274},
-    ])));
-    let exported = s.export();
-    let slide = part_text(&exported, SLIDE);
-    // The object's own frame, in the group's child space, has not moved.
-    assert_eq!(slide.matches(OBJECT_FRAME).count(), 2, "{slide}");
-    assert!(slide.contains(r#"spid="_x0000_s1041""#), "{slide}");
-    assert_eq!(
-        part_text(&exported, LEGACY),
-        without_legacy_shape(&part_text(&source, LEGACY))
-    );
+    let group = grouped(&source);
+    // The object in the top left quarter of the group's child space.
+    let quarter = |turn: &str| {
+        let child = r#"<a:chExt cx="4298950" cy="2532063"/>"#;
+        let deck = patched(
+            &group,
+            SLIDE,
+            child,
+            r#"<a:chExt cx="8597900" cy="5064126"/>"#,
+        );
+        patched(
+            &deck,
+            SLIDE,
+            "<p:grpSpPr><a:xfrm>",
+            &format!("<p:grpSpPr><a:xfrm{turn}>"),
+        )
+    };
+    for (deck, place) in [
+        (group.clone(), [118.11, 118.11, 338.5, 199.375]),
+        (quarter(""), [118.11, 118.11, 169.25, 99.688]),
+        (quarter(r#" flipH="1""#), [287.36, 118.11, 169.25, 99.688]),
+        (
+            quarter(r#" rot="5400000""#),
+            [252.579, 83.329, 169.25, 99.688],
+        ),
+    ] {
+        let mut s = Session::open(&deck);
+        s.apply(&commands(json!([
+            {"type": "move_shape", "shape": "slide:257/shape:2", "x": 1500000, "y": 1500000},
+        ])));
+        let exported = s.export();
+        // The object's own frame, in the group's child space, has not moved.
+        assert_eq!(part_text(&exported, SLIDE).matches(OBJECT_FRAME).count(), 2);
+        assert_eq!(
+            part_text(&exported, LEGACY),
+            legacy_shape_at(&part_text(&source, LEGACY), place)
+        );
+    }
 }
 
 #[test]
-fn an_edit_that_does_not_move_an_embedded_object_leaves_its_legacy_shape() {
+fn an_edit_that_does_not_move_an_embedded_object_leaves_its_legacy_shape_as_it_was() {
     let source = embedded();
     let mut s = Session::open(&source);
     s.apply(&commands(json!([
@@ -313,25 +346,29 @@ fn an_edit_that_does_not_move_an_embedded_object_leaves_its_legacy_shape() {
     assert_eq!(part_text(&exported, LEGACY), part_text(&source, LEGACY));
 }
 
+/// Its legacy shape is its only picture.
 #[test]
-fn an_embedded_object_whose_legacy_shape_cannot_be_removed_cannot_be_moved() {
+fn an_embedded_object_without_a_fallback_picture_moves_with_its_legacy_shape() {
     let source = embedded();
-    let unreadable = "an embedded object here has a legacy drawing the engine cannot read; saving the deck in PowerPoint removes it";
-    // PowerPoint asks to repair an object left with neither a picture nor
-    // the legacy shape that stood for one.
-    let pictureless = "an embedded object here has no picture besides its legacy drawing; saving the deck in PowerPoint gives it one";
     let slide = part_text(&source, SLIDE);
     let start = slide.find("<mc:AlternateContent").unwrap();
     let end = slide.find("</mc:AlternateContent>").unwrap() + "</mc:AlternateContent>".len();
     let choice = &slide[start..end];
     let object = &choice[choice.find("<p:oleObj").unwrap()..choice.find("</mc:Choice>").unwrap()];
-    let pictured = &choice[choice.find("<mc:Fallback>").unwrap() + "<mc:Fallback>".len()
-        ..choice.find("</mc:Fallback>").unwrap()];
-    // A consumer that does not understand a Choice takes the Fallback, so a
-    // picture in the Choice does not stand for the legacy shape.
-    let unselectable = format!(
-        r#"<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice xmlns:u="urn:deckify-test:unknown" Requires="u">{pictured}</mc:Choice><mc:Fallback>{object}</mc:Fallback></mc:AlternateContent>"#
+    let mut s = Session::open(&patched(&source, SLIDE, choice, object));
+    s.apply(&commands(json!([
+        {"type": "move_shape", "shape": "slide:257/shape:2", "x": 1270000, "y": 1016000},
+    ])));
+    assert_eq!(
+        part_text(&s.export(), LEGACY),
+        legacy_shape_at(&part_text(&source, LEGACY), [100.0, 80.0, 338.5, 199.375])
     );
+}
+
+#[test]
+fn an_embedded_object_whose_legacy_shape_cannot_be_moved_cannot_be_moved() {
+    let source = embedded();
+    let reason = "an embedded object here has a legacy drawing the engine cannot edit; saving the deck in PowerPoint removes it";
     // One Latin-1 byte, which is not UTF-8.
     let undecodable = rezip(&source, |name, data| {
         if name != LEGACY {
@@ -345,13 +382,26 @@ fn an_embedded_object_whose_legacy_shape_cannot_be_removed_cannot_be_moved() {
         bytes[at] = 0xE9;
         Some(bytes)
     });
+    let legacy = part_text(&source, LEGACY);
+    let shape = &legacy[legacy.find("<v:shape id").unwrap()..legacy.find("</xml>").unwrap()];
+    let in_legacy_group = patched(
+        &source,
+        LEGACY,
+        shape,
+        &format!("<v:group>{shape}</v:group>"),
+    );
+    let slide = part_text(&source, SLIDE);
+    let end = slide.find("</p:graphicFrame>").unwrap() + "</p:graphicFrame>".len();
+    let object = slide[slide.find("<p:graphicFrame>").unwrap()..end].to_string();
     let cases = [
-        (patched(&source, LEGACY, "</xml>", ""), unreadable),
-        (undecodable, unreadable),
-        (patched(&source, SLIDE, choice, object), pictureless),
-        (patched(&source, SLIDE, choice, &unselectable), pictureless),
+        patched(&source, LEGACY, "</xml>", ""),
+        undecodable,
+        // A grouped legacy shape states its place in the group's own units.
+        in_legacy_group,
+        // Two objects name one legacy shape, which can be in one place.
+        patched(&source, SLIDE, &object, &format!("{object}{object}")),
     ];
-    for (deck, reason) in cases {
+    for deck in cases {
         // The object, and then a group holding it.
         for deck in [deck.clone(), grouped(&deck)] {
             let shape = "slide:257/shape:2";
@@ -370,4 +420,284 @@ fn an_embedded_object_whose_legacy_shape_cannot_be_removed_cannot_be_moved() {
             );
         }
     }
+
+    // A copy of the slide that relates to the same legacy drawing.
+    let relationships = "ppt/slides/_rels/slide2.xml.rels";
+    let copied = rezip(&source, |name, data| match name {
+        "ppt/slides/slide1.xml" => Some(slide.clone().into_bytes()),
+        "ppt/slides/_rels/slide1.xml.rels" => Some(part_text(&source, relationships).into_bytes()),
+        _ => Some(data),
+    });
+    for shape in ["slide:257/shape:2", "slide:258/shape:2"] {
+        let refusal = Session::open(&copied).refusal(&commands(json!([
+            {"type": "move_shape", "shape": shape, "x": 1, "y": 1},
+        ])));
+        assert_eq!(refusal["reason"], reason, "{shape}");
+    }
+
+    // A group whose alternate content holds the object, in the branch the
+    // engine selects and in one it does not. No command reaches the object.
+    let mc = r#"xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006""#;
+    for requires in ["p", "x"] {
+        let wrapped = format!(
+            r#"<mc:AlternateContent {mc}><mc:Choice xmlns:x="urn:example:unknown" Requires="{requires}">{object}</mc:Choice></mc:AlternateContent>"#
+        );
+        let deck = patched(&grouped(&source), SLIDE, &object, &wrapped);
+        let refusal = Session::open(&deck).refusal(&commands(json!([
+            {"type": "move_shape", "shape": "slide:257/shape:2", "x": 1, "y": 1},
+        ])));
+        assert_eq!(refusal["reason"], reason);
+    }
+}
+
+#[test]
+fn text_in_a_group_that_states_no_frame_is_exported() {
+    let group = r#"<p:grpSp><p:nvGrpSpPr><p:cNvPr id="40" name="Frameless"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/><p:sp><p:nvSpPr><p:cNvPr id="41" name="Text"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr/><p:txBody><a:bodyPr/><a:p><a:r><a:t>held</a:t></a:r></a:p></p:txBody></p:sp></p:grpSp></p:spTree>"#;
+    let deck = patched(&fixture("basic.pptx"), SLIDE, "</p:spTree>", group);
+    let mut s = Session::open(&deck);
+    let slide = serde_json::to_value(s.deck()).unwrap();
+    let shapes = slide["slides"][1]["shapes"].as_array().unwrap();
+    let text = shapes.last().unwrap()["children"][0]["id"]
+        .as_str()
+        .unwrap();
+    s.apply(&commands(json!([
+        {"type": "insert_text", "at": {"paragraph": format!("{text}/p:0"), "offset": 0}, "text": "up"},
+    ])));
+    assert!(part_text(&s.export(), SLIDE).contains("upheld"));
+}
+
+#[test]
+fn alternate_content_is_exported_as_it_was_on_an_edited_slide() {
+    // One `mc:AlternateContent` on the slide, and one in a group.
+    let alternate = |name: &str| {
+        format!(
+            r#"<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice xmlns:u="urn:deckify-test:unknown" Requires="u"><u:thing/></mc:Choice><mc:Fallback><p:pic><p:nvPicPr><p:cNvPr id="40" name="{name}"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="rId2"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="127000" cy="127000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic></mc:Fallback></mc:AlternateContent>"#
+        )
+    };
+    let bytes = patched(
+        &fixture("basic.pptx"),
+        "ppt/slides/slide2.xml",
+        "</p:grpSp>",
+        &format!(
+            "{}</p:grpSp>{}",
+            alternate("In a group"),
+            alternate("On the slide")
+        ),
+    );
+    let mut s = Session::open(&bytes);
+    s.apply(&commands(json!([
+        {"type": "move_shape", "shape": "slide:257/shape:6", "x": 12, "y": 34},
+        {"type": "move_shape", "shape": "slide:257/shape:3", "x": 56, "y": 78},
+        {"type": "insert_text", "at": {"paragraph": "slide:257/shape:3/p:0", "offset": 3}, "text": "!"},
+    ])));
+    let exported = s.export();
+    let report = deckify_engine::validate_package(&exported);
+    assert!(report.valid, "{:?}", report.issues);
+    let slide = part_text(&exported, "ppt/slides/slide2.xml");
+    assert!(slide.contains("<a:t>Box! &amp; more</a:t>"), "{slide}");
+    for name in ["In a group", "On the slide"] {
+        assert!(slide.contains(&alternate(name)), "{name}: {slide}");
+    }
+}
+
+#[test]
+fn an_edit_leaves_no_stale_count_in_the_documents_properties() {
+    let name = "docProps/app.xml";
+    let path = format!(
+        "{}/../../fixtures/real-world/zenodo-6746-charts-and-tables.pptx",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let source = std::fs::read(path).unwrap();
+    // A comment is no part of the count.
+    let commented = "<Slides><!-- 1 -->19</Slides>";
+    let source = patched(&source, name, "<Slides>19</Slides>", commented);
+    let before = part_text(&source, name);
+    let s = Session::open(&source);
+    let deck = s.deck();
+    let slide = deck.slides[0].id.clone();
+    let shape = deck.slides[0]
+        .shapes
+        .iter()
+        .find(|s| s.text.is_some())
+        .unwrap();
+    let paragraph = shape.text.as_ref().unwrap().paragraphs[0].id.clone();
+    let properties = |command: serde_json::Value| {
+        let mut s = Session::open(&source);
+        s.apply(&commands(json!([command])));
+        part_text(&s.export(), name)
+    };
+
+    let typed = properties(
+        json!({"type": "insert_text", "at": {"paragraph": paragraph, "offset": 0}, "text": "New "}),
+    );
+    let added = properties(json!({"type": "add_slide", "layout": "layout:1", "after": slide}));
+    for (text, slides) in [(&typed, 19), (&added, 20)] {
+        assert!(
+            text.contains(&format!("<Slides>{slides}</Slides>")),
+            "{text}"
+        );
+        for gone in [
+            "Words",
+            "Paragraphs",
+            "Notes",
+            "HiddenSlides",
+            "HeadingPairs",
+            "TitlesOfParts",
+        ] {
+            assert!(before.contains(&format!("<{gone}>")), "{gone}");
+            assert!(!text.contains(gone), "{gone}: {text}");
+        }
+        for kept in ["<TotalTime>789</TotalTime>", "<ScaleCrop>false</ScaleCrop>"] {
+            assert!(text.contains(kept), "{kept}: {text}");
+        }
+    }
+
+    // A move changes nothing the properties count.
+    let moved = properties(json!({"type": "move_shape", "shape": shape.id, "x": 1, "y": 2}));
+    assert_eq!(moved, before);
+}
+
+#[test]
+fn a_rebuilt_slide_list_keeps_what_its_own_tag_declares() {
+    let presentation = "ppt/presentation.xml";
+    let source = fixture("basic.pptx");
+    let text = part_text(&source, presentation);
+    let (before, list) = text.split_once("<p:sldIdLst>").unwrap();
+    let relationships = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+    let main = "http://schemas.openxmlformats.org/presentationml/2006/main";
+    for (declared, list) in [
+        (
+            format!(r#"xmlns:rr="{relationships}""#),
+            list.replace("r:id", "rr:id"),
+        ),
+        // A second prefix for the namespace of the list itself.
+        (format!(r#"xmlns:q="{main}""#), list.to_string()),
+    ] {
+        let list = format!("{before}<p:sldIdLst {declared}>{list}");
+        let mut s = Session::open(&patched(&source, presentation, &text, &list));
+        s.apply(&commands(json!([
+            {"type": "move_slide", "slide": "slide:258"},
+            {"type": "add_slide", "layout": "layout:1"},
+        ])));
+        let deck = Session::open(&s.export()).deck();
+        assert_eq!(
+            slide_ids(&deck),
+            ["slide:259", "slide:258", "slide:256", "slide:257"]
+        );
+    }
+}
+
+#[test]
+fn a_slide_list_that_holds_more_than_its_entries_is_read_but_not_changed() {
+    let presentation = "ppt/presentation.xml";
+    let source = fixture("basic.pptx");
+    let entry = r#"<p:sldId id="257" r:id="rId3"/>"#;
+    let text = part_text(&source, presentation);
+    let end = text.find("</p:sldIdLst>").unwrap() + "</p:sldIdLst>".len();
+    let list = &text[text.find("<p:sldIdLst>").unwrap()..end];
+    for from in [entry, list] {
+        let bytes = patched(&source, presentation, from, &fallback(from));
+        let mut s = Session::open(&bytes);
+        let deck = s.deck();
+        assert_eq!(slide_ids(&deck), ["slide:256", "slide:257", "slide:258"]);
+        let reason = "the slide list holds markup the engine does not model";
+        assert_eq!(deck.slide_order_locked, Some(reason));
+        for command in [
+            json!({"type": "move_slide", "slide": "slide:258"}),
+            json!({"type": "delete_slide", "slide": "slide:258"}),
+            json!({"type": "add_slide", "layout": "layout:1"}),
+            json!({"type": "add_slide", "layout": "layout:1", "after": "slide:258"}),
+        ] {
+            assert_eq!(s.refusal(&commands(json!([command])))["reason"], reason);
+        }
+        // Any other edit leaves the list as it was.
+        s.apply(&commands(json!([
+            {"type": "insert_text", "at": {"paragraph": "slide:256/shape:1/p:0", "offset": 0}, "text": "x"},
+        ])));
+        assert_eq!(
+            part_text(&s.export(), presentation),
+            part_text(&bytes, presentation)
+        );
+    }
+}
+
+/// Writing a new value would drop the markup, or leave its other branches
+/// with the old one.
+#[test]
+fn text_and_frames_inside_alternate_content_are_not_edited() {
+    let mc = r#"xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006""#;
+    // A branch the engine does not select can state what the shape itself
+    // does not.
+    let unselected = |content: &str| {
+        format!(
+            r#"<mc:AlternateContent {mc}><mc:Choice xmlns:x="urn:example:unknown" Requires="x">{content}</mc:Choice></mc:AlternateContent>"#
+        )
+    };
+    let text = "the text holds markup the engine does not model";
+    let frame = "the frame is inside markup the engine does not edit";
+    let title = "<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang=\"en-US\"/><a:t>Second slide</a:t></a:r></a:p></p:txBody>";
+    let [off, ext] = [
+        r#"<a:off x="1000000" y="5000000"/>"#,
+        r#"<a:ext cx="3000000" cy="400000"/>"#,
+    ];
+    let xfrm = format!(r#"<a:xfrm rot="600000">{off}{ext}</a:xfrm>"#);
+    let paragraph = "<a:p><a:r><a:rPr lang=\"en-US\"/><a:t>Second slide</a:t></a:r></a:p>";
+    let run = "<a:rPr lang=\"en-US\"/><a:t>Second slide</a:t>";
+    let shown = "<a:t>Second slide</a:t>";
+    let table =
+        r#"<p:xfrm><a:off x="1000000" y="5600000"/><a:ext cx="4000000" cy="740000"/></p:xfrm>"#;
+    let frameless = r#"<p:nvPr><p:ph type="title"/></p:nvPr></p:nvSpPr><p:spPr>"#;
+    let typed = |shape: u32| json!({"type": "insert_text", "at": {"paragraph": format!("slide:257/shape:{shape}/p:0"), "offset": 0}, "text": "x"});
+    let moved = |shape: u32| json!({"type": "move_shape", "shape": format!("slide:257/shape:{shape}"), "x": 1, "y": 1});
+    let no_body = "</a:fontRef></p:style>";
+    for (from, to, command, reason) in [
+        (title, fallback(title), typed(1), text),
+        (paragraph, fallback(paragraph), typed(1), text),
+        (run, fallback(run), typed(1), text),
+        (shown, fallback(shown), typed(1), text),
+        (
+            r#"<a:pPr lvl="0"/>"#,
+            fallback(r#"<a:pPr lvl="0"/>"#),
+            typed(2),
+            text,
+        ),
+        (
+            no_body,
+            format!("{no_body}{}", unselected(title)),
+            typed(4),
+            text,
+        ),
+        (&xfrm, fallback(&xfrm), moved(3), frame),
+        (off, fallback(off), moved(3), frame),
+        (table, fallback(table), moved(9), frame),
+        (
+            frameless,
+            format!("{frameless}{}", unselected(&xfrm)),
+            moved(1),
+            frame,
+        ),
+    ] {
+        let mut s = Session::open(&patched(&fixture("basic.pptx"), SLIDE, from, &to));
+        assert_eq!(
+            s.refusal(&commands(json!([command])))["reason"],
+            reason,
+            "{to}"
+        );
+    }
+}
+
+#[test]
+fn a_moved_embedded_object_keeps_a_quoted_name_in_its_legacy_style() {
+    let place = "left:96pt;top:79pt;width:338pt;height:199pt";
+    let font = "font-family:&quot;A &amp; B&quot;";
+    let bytes = patched(&embedded(), LEGACY, place, &format!("{font};{place}"));
+    let mut s = Session::open(&bytes);
+    s.apply(&commands(json!([
+        {"type": "move_shape", "shape": "slide:257/shape:2", "x": 127000, "y": 254000},
+    ])));
+    let legacy = part_text(&s.export(), LEGACY);
+    assert!(
+        legacy.contains(&format!("{font};left:10pt;top:20pt;")),
+        "{legacy}"
+    );
 }

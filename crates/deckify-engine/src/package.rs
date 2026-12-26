@@ -28,6 +28,8 @@ pub const REL_THEME: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme";
 pub const REL_TABLE_STYLES: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/tableStyles";
+pub const REL_EXTENDED_PROPERTIES: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties";
 pub const REL_VML_DRAWING: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/vmlDrawing";
 
@@ -333,6 +335,15 @@ impl Package {
             .get(&part.to_ascii_lowercase())
             .map(Vec::as_slice)
             .unwrap_or(&[])
+    }
+
+    /// Whether a part other than `from` relates to `part` too.
+    pub fn related_elsewhere(&self, part: &str, from: &str) -> bool {
+        (self.rels.iter())
+            .filter(|(source, _)| !source.eq_ignore_ascii_case(from))
+            .flat_map(|(_, rels)| rels)
+            .filter_map(|rel| rel.part.as_deref())
+            .any(|target| target.eq_ignore_ascii_case(part))
     }
 
     pub fn relationship(&self, part: &str, id: &str) -> Option<&Relationship> {

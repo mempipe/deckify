@@ -7,6 +7,7 @@ use std::collections::HashMap;
 
 use roxmltree::Node;
 
+use crate::compat;
 use crate::xml::{self, A, P};
 
 /// The properties of a run, from `a:rPr`, `a:endParaRPr` or `a:defRPr`.
@@ -108,10 +109,10 @@ impl Placement {
         };
         let fraction = |el: Node, name: &str, default: f64| {
             el.attribute(name)
-                .and_then(|v| v.parse::<f64>().ok())
+                .and_then(xml::percent)
                 .map_or(default, |v| v / 100_000.0)
         };
-        let shrink = xml::elements(body).find_map(|el| match el.tag_name().name() {
+        let shrink = compat::elements(body).find_map(|el| match el.tag_name().name() {
             "normAutofit" => Some([
                 fraction(el, "fontScale", 1.0),
                 fraction(el, "lnSpcReduction", 0.0),
@@ -121,7 +122,7 @@ impl Placement {
         });
         Placement {
             anchor,
-            insets: ["lIns", "tIns", "rIns", "bIns"].map(|n| body.attribute(n)?.parse().ok()),
+            insets: ["lIns", "tIns", "rIns", "bIns"].map(|n| xml::emu(body.attribute(n)?)),
             wrap: body.attribute("wrap").map(|w| w != "none"),
             shrink,
             edge_spacing: body
@@ -161,7 +162,7 @@ pub(crate) struct Levels {
 impl Levels {
     pub fn read(list: Node) -> Levels {
         let mut out = Levels::default();
-        for child in xml::elements(list) {
+        for child in compat::elements(list) {
             let name = child.tag_name().name();
             if name == "defPPr" {
                 out.default = Some(paragraph(child));
@@ -262,6 +263,11 @@ fn attribute<T: std::str::FromStr>(node: Node, name: &str) -> Option<T> {
     node.attribute(name)?.parse().ok()
 }
 
+/// A percentage, 100% as 1.
+fn fraction(node: Node, name: &str) -> Option<f64> {
+    Some(xml::percent(node.attribute(name)?)? / 100_000.0)
+}
+
 fn flag(node: Node, name: &str) -> Option<bool> {
     node.attribute(name).map(|v| v == "1" || v == "true")
 }
@@ -270,7 +276,7 @@ fn flag(node: Node, name: &str) -> Option<bool> {
 pub(crate) fn run(properties: Node) -> RunStyle {
     RunStyle {
         size: attribute::<f64>(properties, "sz").map(|sz| sz / 100.0),
-        typeface: xml::child(properties, A, "latin")
+        typeface: compat::child(properties, A, "latin")
             .and_then(|latin| latin.attribute("typeface"))
             .filter(|face| !face.is_empty())
             .map(str::to_string),
@@ -283,21 +289,23 @@ pub(crate) fn run(properties: Node) -> RunStyle {
             "small" => Caps::Small,
             _ => Caps::None,
         }),
-        baseline: attribute::<f64>(properties, "baseline").map(|b| b / 100_000.0),
-        color: xml::child(properties, A, "solidFill").and_then(color_in),
-        link: xml::child(properties, A, "hlinkClick").is_some(),
+        baseline: fraction(properties, "baseline"),
+        color: compat::child(properties, A, "solidFill").and_then(color_in),
+        link: compat::child(properties, A, "hlinkClick").is_some(),
     }
 }
 
 /// A paragraph's properties from `a:pPr` or a list style's level.
 pub(crate) fn paragraph(properties: Node) -> ParagraphStyle {
     let spacing = |name: &str| {
-        let el = xml::child(properties, A, name)?;
-        if let Some(points) = xml::child(el, A, "spcPts").and_then(|s| attribute::<f64>(s, "val")) {
+        let el = compat::child(properties, A, name)?;
+        if let Some(points) =
+            compat::child(el, A, "spcPts").and_then(|s| attribute::<f64>(s, "val"))
+        {
             return Some(Spacing::Points(points / 100.0));
         }
-        let percent = xml::child(el, A, "spcPct").and_then(|s| attribute::<f64>(s, "val"))?;
-        Some(Spacing::Lines(percent / 100_000.0))
+        let lines = compat::child(el, A, "spcPct").and_then(|s| fraction(s, "val"))?;
+        Some(Spacing::Lines(lines))
     };
     let mut style = ParagraphStyle {
         level: attribute::<usize>(properties, "lvl").filter(|l| *l < 9),
@@ -312,12 +320,12 @@ pub(crate) fn paragraph(properties: Node) -> ParagraphStyle {
         space_before: spacing("spcBef"),
         space_after: spacing("spcAft"),
         line: spacing("lnSpc"),
-        run: xml::child(properties, A, "defRPr")
+        run: compat::child(properties, A, "defRPr")
             .map(run)
             .unwrap_or_default(),
         ..ParagraphStyle::default()
     };
-    for child in xml::elements(properties) {
+    for child in compat::elements(properties) {
         match child.tag_name().name() {
             "buNone" => style.bullet = Some(Bullet::None),
             "buChar" => {
@@ -336,7 +344,7 @@ pub(crate) fn paragraph(properties: Node) -> ParagraphStyle {
             "buClr" => style.bullet_color = Some(color_in(child)),
             "buSzTx" => style.bullet_size = Some(None),
             "buSzPct" => {
-                style.bullet_size = Some(attribute::<f64>(child, "val").map(|v| v / 100_000.0));
+                style.bullet_size = Some(fraction(child, "val"));
             }
             _ => {}
         }
@@ -346,7 +354,7 @@ pub(crate) fn paragraph(properties: Node) -> ParagraphStyle {
 
 /// The colour an element such as `a:solidFill` holds.
 pub(crate) fn color_in(parent: Node) -> Option<Color> {
-    color(xml::elements(parent).next()?)
+    color(compat::elements(parent).next()?)
 }
 
 /// A colour element such as `a:srgbClr`.
@@ -356,16 +364,20 @@ pub(crate) fn color(el: Node) -> Option<Color> {
         "sysClr" => ColorBase::Rgb(hex(el.attribute("lastClr")?)?),
         "schemeClr" => ColorBase::Scheme(el.attribute("val")?.to_string()),
         "scrgbClr" => {
+            // Its channels are in linear light.
             let channel = |name: &str| {
-                let percent = attribute::<f64>(el, name)? / 100_000.0;
-                Some((percent.clamp(0.0, 1.0) * 255.0).round() as u8)
+                let light = fraction(el, name)?.clamp(0.0, 1.0);
+                Some((encode(light) * 255.0).round() as u8)
             };
             ColorBase::Rgb([channel("r")?, channel("g")?, channel("b")?])
         }
         _ => return None,
     };
-    let modifiers = xml::elements(el)
-        .filter_map(|m| Some((m.tag_name().name().to_string(), attribute(m, "val")?)))
+    let modifiers = compat::elements(el)
+        .filter_map(|m| {
+            let value = xml::percent(m.attribute("val")?)?;
+            Some((m.tag_name().name().to_string(), value.round() as i64))
+        })
         .collect();
     Some(Color { base, modifiers })
 }
@@ -379,7 +391,8 @@ fn hex(value: &str) -> Option<[u8; 3]> {
 
 /// The theme font and text colour a shape's `p:style` gives its text.
 pub(crate) fn font_ref(shape: Node) -> Option<RunStyle> {
-    let reference = xml::child(shape, P, "style").and_then(|s| xml::child(s, A, "fontRef"))?;
+    let reference =
+        compat::child(shape, P, "style").and_then(|s| compat::child(s, A, "fontRef"))?;
     let typeface = match reference.attribute("idx") {
         Some("major") => Some("+mj-lt".to_string()),
         Some("minor") => Some("+mn-lt".to_string()),
@@ -394,19 +407,19 @@ pub(crate) fn font_ref(shape: Node) -> Option<RunStyle> {
 
 /// A theme part's fonts and colours.
 pub(crate) fn theme(root: Node) -> ThemeStyle {
-    let elements = xml::child(root, A, "themeElements");
-    let fonts = elements.and_then(|e| xml::child(e, A, "fontScheme"));
+    let elements = compat::child(root, A, "themeElements");
+    let fonts = elements.and_then(|e| compat::child(e, A, "fontScheme"));
     let latin = |name: &str| {
         let face = fonts
-            .and_then(|f| xml::child(f, A, name))
-            .and_then(|f| xml::child(f, A, "latin"))?
+            .and_then(|f| compat::child(f, A, name))
+            .and_then(|f| compat::child(f, A, "latin"))?
             .attribute("typeface")?;
         Some(face.to_string()).filter(|face| !face.is_empty())
     };
-    let scheme = elements.and_then(|e| xml::child(e, A, "clrScheme"));
+    let scheme = elements.and_then(|e| compat::child(e, A, "clrScheme"));
     let colors = scheme
         .into_iter()
-        .flat_map(xml::elements)
+        .flat_map(compat::elements)
         .filter_map(|slot| {
             let color = color_in(slot)?;
             match color.base {
@@ -476,6 +489,8 @@ impl ThemeStyle {
                 "shade" => rgb = rgb.map(|c| encode(decode(c) * v)),
                 "tint" => rgb = rgb.map(|c| encode(decode(c) + (1.0 - decode(c)) * (1.0 - v))),
                 "alpha" => alpha = v,
+                "alphaMod" => alpha = (alpha * v).min(1.0),
+                "alphaOff" => alpha = (alpha + v).clamp(0.0, 1.0),
                 _ => {}
             }
         }

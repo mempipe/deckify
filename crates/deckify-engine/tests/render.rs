@@ -1,7 +1,7 @@
 mod common;
 
 use common::*;
-use deckify_engine::render;
+use deckify_engine::{Support, render};
 use roxmltree::{Document, Node};
 use serde_json::json;
 
@@ -978,6 +978,107 @@ fn a_gradient_blends_in_linear_light() {
     }
 }
 
+/// Rectangle 4 of basic.pptx, 1000000 by 500000 EMU, in a geometry and
+/// filled from red to blue as `kind` states.
+fn gradient_page(geometry: &str, kind: &str) -> (Session, String) {
+    patched_rectangle(
+        RECTANGLE,
+        &format!(
+            r#"<a:prstGeom prst="{geometry}"><a:avLst/></a:prstGeom><a:gradFill><a:gsLst><a:gs pos="0"><a:srgbClr val="FF0000"/></a:gs><a:gs pos="100000"><a:srgbClr val="0000FF"><a:alpha val="50000"/></a:srgbClr></a:gs></a:gsLst>{kind}</a:gradFill></p:spPr><p:style>"#
+        ),
+    )
+}
+
+#[test]
+fn a_linear_gradients_angle_scales_with_the_shape_only_where_it_says_so() {
+    let ends = |scaled: &str| {
+        let (session, page) = gradient_page("rect", &format!(r#"<a:lin ang="2700000"{scaled}/>"#));
+        let page = Document::parse(&page).unwrap();
+        let gradient = rectangle(&session, &page)
+            .descendants()
+            .find(|n| n.has_tag_name("linearGradient"))
+            .unwrap();
+        let ends = ["x1", "y1", "x2", "y2"].map(|name| gradient.attribute(name).unwrap());
+        (
+            gradient.attribute("gradientUnits").unwrap().to_string(),
+            rounded(&ends.join(" ")),
+        )
+    };
+    // At 45° to the slide, from corner to corner of a shape 78.74 by 39.37
+    // points at 393.701, 393.701.
+    let unscaled = (
+        "userSpaceOnUse".to_string(),
+        "403.543 383.858 462.598 442.913".to_string(),
+    );
+    assert_eq!(ends(r#" scaled="0""#), unscaled);
+    assert_eq!(ends(""), unscaled);
+    let scaled = ("objectBoundingBox".to_string(), "0 0 1 1".to_string());
+    assert_eq!(ends(r#" scaled="1""#), scaled);
+}
+
+#[test]
+fn a_path_gradient_follows_a_rectangle_or_its_shape() {
+    // Each layer's colour, and its place as fractions of the shape's.
+    let layers = |geometry: &str, path: &str, focus: &str| {
+        let (session, page) = gradient_page(
+            geometry,
+            &format!(r#"<a:path path="{path}"><a:fillToRect {focus}/></a:path>"#),
+        );
+        let page = Document::parse(&page).unwrap();
+        let shape = rectangle(&session, &page);
+        let outline = (shape.descendants())
+            .find(|n| n.has_tag_name("path") && n.attribute("id").is_some())
+            .unwrap();
+        let layers: Vec<(String, [f64; 4])> = (shape.descendants())
+            .filter(|n| n.has_tag_name("use"))
+            .filter(|n| n.ancestors().all(|a| !a.has_tag_name("mask")))
+            .map(|n| {
+                let matrix = n.attribute("transform").unwrap();
+                let matrix = matrix.strip_prefix("matrix(").unwrap();
+                let m: Vec<f64> = (matrix.strip_suffix(')').unwrap().split(' '))
+                    .map(|n| n.parse().unwrap())
+                    .collect();
+                let [x, y, width, height] = [393.7008, 393.7008, 78.7402, 39.3701];
+                let left = (m[0] * x + m[4] - x) / width;
+                let top = (m[3] * y + m[5] - y) / height;
+                let place = [left, top, left + m[0], top + m[3]];
+                (
+                    n.attribute("fill").unwrap().to_string(),
+                    place.map(|n| (n * 1000.0).round() / 1000.0 + 0.0),
+                )
+            })
+            .collect();
+        (outline.attribute("d").unwrap().to_string(), layers)
+    };
+    let middle = r#"l="50000" t="50000" r="50000" b="50000""#;
+    let (outline, rect) = layers("rect", "rect", middle);
+    assert!(
+        !outline.contains('C') && !outline.contains('A'),
+        "{outline}"
+    );
+    // Blue at the edge, red at the middle, and a rectangle of the blend
+    // halfway.
+    assert_eq!(rect[0], ("#0000ff".to_string(), [0.0, 0.0, 1.0, 1.0]));
+    let half = rect.iter().find(|(color, _)| color == "#bc00bc").unwrap();
+    assert_eq!(half.1, [0.25, 0.25, 0.75, 0.75]);
+    let last = rect.last().unwrap();
+    assert_eq!(*last, ("#ff0000".to_string(), [0.5, 0.5, 0.5, 0.5]));
+
+    // Towards a focus the file states away from the middle.
+    let (_, corner) = layers("rect", "rect", r#"l="100000" t="25000" b="25000""#);
+    assert_eq!(corner.last().unwrap().1, [1.0, 0.25, 1.0, 0.75]);
+
+    // An ellipse's own outline, not its frame.
+    let (outline, shape) = layers("ellipse", "shape", middle);
+    assert!(outline.contains('C') || outline.contains('A'), "{outline}");
+    assert_eq!(shape, rect);
+    let (outline, _) = layers("ellipse", "rect", middle);
+    assert!(
+        !outline.contains('C') && !outline.contains('A'),
+        "{outline}"
+    );
+}
+
 /// The second page of basic.pptx with one patch, and Rectangle 4's group on
 /// it. The rectangle's frame is at 393.701 by 393.701 points, 78.74 wide
 /// and 39.37 high.
@@ -1560,4 +1661,690 @@ fn drawn_text_names_each_paragraph_and_where_each_inline_starts() {
             ("span", "11", true)
         ]
     );
+}
+
+/// The `mc:AlternateContent` on the second slide of `basic.pptx`.
+const ALTERNATE: &str = r#"<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice xmlns:x="urn:example:unknown" Requires="x"><x:thing/></mc:Choice><mc:Fallback><p:sp><p:nvSpPr><p:cNvPr id="12" name="Fallback"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr/></p:sp></mc:Fallback></mc:AlternateContent>"#;
+
+/// A picture of `basic.pptx`'s image, `x` points from the left of its space.
+fn dot(x: i64) -> String {
+    format!(
+        r#"<p:pic><p:nvPicPr><p:cNvPr id="20" name="Dot"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="rId2"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm><a:off x="{}" y="0"/><a:ext cx="127000" cy="127000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>"#,
+        x * 12700
+    )
+}
+
+/// `basic.pptx` with its second slide's `mc:AlternateContent` holding
+/// `branches`, and a shape after it.
+fn alternate(branches: &str) -> Session {
+    let after = r#"<p:sp><p:nvSpPr><p:cNvPr id="30" name="After"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr/></p:sp>"#;
+    Session::open(&patched(
+        &fixture("basic.pptx"),
+        "ppt/slides/slide2.xml",
+        ALTERNATE,
+        &format!(
+            r#"<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">{branches}</mc:AlternateContent>{after}"#
+        ),
+    ))
+}
+
+/// The images drawn for what stands in place of the shape `owner`, each as
+/// its left edge in points.
+fn images_for(page: &Document, owner: &str) -> Vec<f64> {
+    let prefix = format!("{owner}/");
+    page.descendants()
+        .filter(|n| n.has_tag_name("image"))
+        .filter(|n| {
+            n.ancestors()
+                .find_map(|a| a.attribute("data-shape"))
+                .is_some_and(|id| id.starts_with(&prefix))
+        })
+        .map(|n| n.attribute("x").unwrap().parse().unwrap())
+        .collect()
+}
+
+#[test]
+fn alternate_content_draws_the_first_choice_the_engine_understands_or_else_its_fallback() {
+    let p = r#"xmlns:pp="http://schemas.openxmlformats.org/presentationml/2006/main""#;
+    let cases: [(String, &[f64]); 7] = [
+        (
+            format!(
+                r#"<mc:Choice Requires="x">{}</mc:Choice><mc:Fallback>{}</mc:Fallback>"#,
+                dot(100),
+                dot(200)
+            ),
+            &[200.0],
+        ),
+        (
+            format!(
+                r#"<mc:Choice Requires="x">{}</mc:Choice><mc:Choice Requires="p">{}</mc:Choice><mc:Fallback>{}</mc:Fallback>"#,
+                dot(100),
+                dot(300),
+                dot(200)
+            ),
+            &[300.0],
+        ),
+        // Of two Choices the engine understands, the first is selected.
+        (
+            format!(
+                r#"<mc:Choice Requires="p">{}</mc:Choice><mc:Choice Requires="a">{}</mc:Choice><mc:Fallback>{}</mc:Fallback>"#,
+                dot(300),
+                dot(100),
+                dot(200)
+            ),
+            &[300.0],
+        ),
+        // Every namespace a Choice requires must be understood.
+        (
+            format!(
+                r#"<mc:Choice Requires="p x">{}</mc:Choice><mc:Fallback>{}</mc:Fallback>"#,
+                dot(100),
+                dot(200)
+            ),
+            &[200.0],
+        ),
+        // A prefix is resolved where the Choice is.
+        (
+            format!(
+                r#"<mc:Choice {p} Requires="pp">{}</mc:Choice><mc:Fallback>{}</mc:Fallback>"#,
+                dot(300),
+                dot(200)
+            ),
+            &[300.0],
+        ),
+        // A Choice that requires nothing, or a prefix no one declared, does
+        // not conform, and is not selected.
+        (
+            format!(
+                r#"<mc:Choice>{}</mc:Choice><mc:Choice Requires="undeclared">{}</mc:Choice><mc:Fallback>{}</mc:Fallback>"#,
+                dot(100),
+                dot(300),
+                dot(200)
+            ),
+            &[200.0],
+        ),
+        (
+            format!(r#"<mc:Choice Requires="x">{}</mc:Choice>"#, dot(100)),
+            &[],
+        ),
+    ];
+    for (branches, expected) in cases {
+        let session = alternate(&branches);
+        let pages = drawn(&session);
+        let page = Document::parse(&pages[1]).unwrap();
+        assert_eq!(
+            images_for(&page, "slide:257/shape:11"),
+            expected,
+            "{branches}"
+        );
+
+        // The inspection, and the shapes after it, are as they were.
+        let deck = session.deck();
+        let opaque = deck.shape(&id("slide:257/shape:11")).unwrap();
+        assert_eq!(opaque.support, Support::Opaque);
+        assert_eq!(opaque.element.as_deref(), Some("mc:AlternateContent"));
+        assert!(opaque.children.is_empty() && opaque.frame.is_none());
+        assert_eq!(named(&session, 1, "After"), "slide:257/shape:12");
+    }
+}
+
+#[test]
+fn selected_content_is_drawn_in_its_groups_space_without_a_frame() {
+    let session = Session::open(&patched(
+        &fixture("basic.pptx"),
+        "ppt/slides/slide2.xml",
+        "</p:grpSp>",
+        &format!(
+            r#"<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice Requires="x"/><mc:Fallback>{}</mc:Fallback></mc:AlternateContent></p:grpSp>"#,
+            dot(100)
+        ),
+    ));
+    let pages = drawn(&session);
+    let page = Document::parse(&pages[1]).unwrap();
+    // The group is at 8,000,000 EMU and its child space starts at 0.
+    let in_group = (8_000_000.0 + 100.0 * 12700.0) / 12700.0;
+    assert_eq!(images_for(&page, "slide:257/shape:9"), [in_group]);
+    let dashed = page
+        .descendants()
+        .filter(|n| n.attribute("stroke-dasharray").is_some())
+        .any(|n| {
+            n.ancestors()
+                .find_map(|a| a.attribute("data-shape"))
+                .is_some_and(|id| id.starts_with("slide:257/shape:9/"))
+        });
+    assert!(!dashed, "selected content is drawn with a dashed frame");
+}
+
+#[test]
+fn what_alternate_content_draws_lets_clicks_through_to_the_shapes_under_it() {
+    let session = alternate(&format!(
+        r#"<mc:Choice Requires="x"/><mc:Fallback>{}</mc:Fallback>"#,
+        dot(100)
+    ));
+    let pages = drawn(&session);
+    let page = Document::parse(&pages[1]).unwrap();
+    let image = page
+        .descendants()
+        .find(|n| {
+            n.has_tag_name("image")
+                && n.ancestors()
+                    .find_map(|a| a.attribute("data-shape"))
+                    .is_some_and(|id| id.starts_with("slide:257/shape:11/"))
+        })
+        .expect("the selected picture");
+    assert!(
+        image
+            .ancestors()
+            .any(|a| a.attribute("pointer-events") == Some("none")),
+        "the selected picture takes the clicks meant for the shapes under it"
+    );
+}
+
+#[test]
+fn a_layouts_placeholder_inside_alternate_content_shows_only_through_the_slides() {
+    let title = r#"<p:sp><p:nvSpPr><p:cNvPr id="2" name="Title 1"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr><p:ph type="title"/></p:nvPr></p:nvSpPr><p:spPr></p:spPr><p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang="en-US"/><a:t>Layout title</a:t></a:r></a:p></p:txBody></p:sp>"#;
+    let wrapped = format!(
+        r#"<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice xmlns:x="urn:example:unknown" Requires="x"/><mc:Fallback>{}</mc:Fallback></mc:AlternateContent>"#,
+        title.replace(
+            "<p:spPr></p:spPr>",
+            r#"<p:spPr><a:xfrm><a:off x="1270000" y="1270000"/><a:ext cx="2540000" cy="1270000"/></a:xfrm></p:spPr>"#
+        )
+    );
+    let session = Session::open(&patched(
+        &fixture("basic.pptx"),
+        "ppt/slideLayouts/slideLayout2.xml",
+        title,
+        &wrapped,
+    ));
+    for page in drawn(&session) {
+        assert!(!page.contains("Layout title"), "{page}");
+    }
+}
+
+#[test]
+fn a_selected_placeholder_without_a_frame_takes_its_layouts() {
+    let equation = r#"<p:sp><p:nvSpPr><p:cNvPr id="12" name="Equation"/><p:cNvSpPr/><p:nvPr><p:ph type="title"/></p:nvPr></p:nvSpPr><p:spPr><a:blipFill><a:blip r:embed="rId2"/><a:stretch><a:fillRect/></a:stretch></a:blipFill><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:sp>"#;
+    let session = alternate(&format!(
+        r#"<mc:Choice Requires="x"/><mc:Fallback>{equation}</mc:Fallback>"#
+    ));
+    let pages = drawn(&session);
+    let page = Document::parse(&pages[1]).unwrap();
+    let title = session
+        .deck()
+        .shape(&id("slide:257/shape:1"))
+        .unwrap()
+        .frame
+        .unwrap();
+    assert_eq!(
+        images_for(&page, "slide:257/shape:11"),
+        [title.x as f64 / 12700.0]
+    );
+}
+
+fn real_world_bytes(name: &str) -> Vec<u8> {
+    std::fs::read(format!(
+        "{}/../../fixtures/real-world/{name}",
+        env!("CARGO_MANIFEST_DIR")
+    ))
+    .unwrap()
+}
+
+fn real_world(name: &str) -> Session {
+    Session::open(&real_world_bytes(name))
+}
+
+#[test]
+fn the_fixtures_ink_and_equations_are_drawn_from_their_fallbacks() {
+    for (deck, expected) in [
+        ("zenodo-19727840-ink.pptx", 77),
+        ("zenodo-15563088-lesson-with-math.pptx", 2),
+    ] {
+        let session = real_world(deck);
+        let images: usize = drawn(&session)
+            .iter()
+            .map(|page| {
+                let page = Document::parse(page).unwrap();
+                page.descendants()
+                    .filter(|n| n.has_tag_name("image"))
+                    .filter(|n| {
+                        n.ancestors()
+                            .find_map(|a| a.attribute("data-shape"))
+                            .is_some_and(|id| id.split('/').count() > 2)
+                    })
+                    .count()
+            })
+            .sum();
+        assert_eq!(images, expected, "{deck}");
+    }
+}
+
+#[test]
+fn an_embedded_object_is_drawn_as_its_picture() {
+    let ole = "zenodo-5007775-ole-figures.pptx";
+    // The object's picture as the fixture holds it, then the deck's PNG in
+    // its place.
+    let emf = real_world_bytes(ole);
+    let png = patched(
+        &emf,
+        "ppt/slides/_rels/slide2.xml.rels",
+        "../media/image3.emf",
+        "../media/image1.png",
+    );
+    let png_size = parts(&emf)["ppt/media/image1.png"].len();
+    for (bytes, shown) in [(emf, Some("picture: image/x-emf")), (png, None)] {
+        let session = Session::open(&bytes);
+        let deck = session.deck();
+        let (slide, object) = (deck.slides.iter().enumerate())
+            .find_map(|(i, s)| {
+                let found = s.shapes.iter().find(|s| {
+                    s.graphic.as_deref()
+                        == Some("http://schemas.openxmlformats.org/presentationml/2006/ole")
+                })?;
+                Some((i, found.id.clone()))
+            })
+            .unwrap();
+        let pages = drawn(&session);
+        let page = Document::parse(&pages[slide]).unwrap();
+        let object = shape(&page, object.as_str());
+        let image = object.descendants().find(|n| n.has_tag_name("image"));
+        match shown {
+            Some(label) => {
+                assert!(image.is_none());
+                assert_eq!(shown_text(object), label);
+            }
+            None => {
+                let image = image.expect("the object's picture");
+                let at = ["x", "y", "width", "height"]
+                    .map(|name| image.attribute(name).unwrap().parse::<f64>().unwrap());
+                assert_eq!(at, outline(object));
+                // The deck's PNG, by its signature and its length in base64.
+                let href = image.attribute("href").unwrap();
+                let payload = href.strip_prefix("data:image/png;base64,").unwrap();
+                assert!(payload.starts_with("iVBORw0KGgo"), "{href:.40}");
+                assert_eq!(payload.len(), png_size.div_ceil(3) * 4);
+                assert_eq!(shown_text(object), "");
+            }
+        }
+    }
+}
+
+#[test]
+fn an_ignorable_wrapper_shows_its_content_only_where_it_says_to_process_it() {
+    let images = |root: &str, wrapper: &str| {
+        let bytes = patched(
+            &fixture("basic.pptx"),
+            SLIDE_2,
+            ALTERNATE,
+            &format!("<{wrapper}>{}</{wrapper}>", dot(100)),
+        );
+        let bytes = patched(
+            &bytes,
+            SLIDE_2,
+            "<p:sld ",
+            &format!(
+                r#"<p:sld xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:x="urn:example:unknown" {root} "#
+            ),
+        );
+        let session = Session::open(&bytes);
+        let page = drawn(&session).swap_remove(1);
+        let page = Document::parse(&page).unwrap();
+        images_for(&page, "slide:257/shape:11")
+    };
+    let ignorable = r#"mc:Ignorable="x""#;
+    let shown = [100.0];
+    let process = |names: &str| format!(r#"{ignorable} mc:ProcessContent="{names}""#);
+    assert_eq!(images(&process("x:wrap"), "x:wrap"), shown);
+    assert_eq!(images(&process("x:other x:*"), "x:wrap"), shown);
+    assert!(images(&process("x:other"), "x:wrap").is_empty());
+    assert!(images(ignorable, "x:wrap").is_empty());
+}
+
+#[test]
+fn colours_follow_the_standards_own_examples() {
+    let fill = |color: &str| {
+        let (session, page) = patched_rectangle(
+            RECTANGLE,
+            &format!(
+                r#"<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill>{color}</a:solidFill></p:spPr><p:style>"#
+            ),
+        );
+        let page = Document::parse(&page).unwrap();
+        let mut painted = paint(rectangle(&session, &page));
+        painted.remove(0).remove("fill").unwrap()
+    };
+    // Part 1 §20.1.2.3.30: half of each channel is BCBCBC.
+    let half = r#"<a:scrgbClr r="50000" g="50000" b="50000"/>"#;
+    assert_eq!(fill(half), "#bcbcbc");
+    assert_eq!(fill(r#"<a:scrgbClr r="50%" g="50%" b="50%"/>"#), "#bcbcbc");
+    let red = |modifiers: &str| {
+        fill(&format!(
+            r#"<a:srgbClr val="FF0000">{modifiers}</a:srgbClr>"#
+        ))
+    };
+    assert_eq!(red(r#"<a:alpha val="50%"/>"#), "rgba(255,0,0,0.5)");
+    assert_eq!(red(r#"<a:alphaMod val="50000"/>"#), "rgba(255,0,0,0.5)");
+    assert_eq!(
+        red(r#"<a:alpha val="50000"/><a:alphaMod val="50000"/>"#),
+        "rgba(255,0,0,0.25)"
+    );
+    assert_eq!(red(r#"<a:alphaOff val="-25000"/>"#), "rgba(255,0,0,0.75)");
+    assert_eq!(red(r#"<a:alphaMod val="200000"/>"#), "#ff0000");
+}
+
+#[test]
+fn a_frame_may_state_its_units() {
+    let frame = r#"<a:off x="5000000" y="5000000"/><a:ext cx="1000000" cy="500000"/>"#;
+    let units = r#"<a:off x="1in" y="25.4mm"/><a:ext cx="2.54cm" cy="6pc"/>"#;
+    let (mut session, page) = patched_rectangle(frame, units);
+    let page = Document::parse(&page).unwrap();
+    let id = named(&session, 1, "Rectangle 4");
+    assert_eq!(paint_at(shape(&page, &id)), [72.0, 72.0]);
+    let read = session
+        .deck()
+        .shape(&common::id(&id))
+        .unwrap()
+        .frame
+        .unwrap();
+    assert_eq!([read.width, read.height], [914400, 914400]);
+    session.apply(&commands(
+        json!([{"type": "move_shape", "shape": id, "x": 1, "y": 2}]),
+    ));
+    let slide = part_text(&session.export(), SLIDE_2);
+    let moved = r#"<a:off x="1" y="2"/><a:ext cx="2.54cm" cy="6pc"/>"#;
+    assert!(slide.contains(moved), "{slide}");
+}
+
+#[test]
+fn a_hidden_shape_is_not_drawn() {
+    for (hidden, drawn) in [("1", false), ("true", false), ("0", true)] {
+        let (session, page) = patched_rectangle(
+            r#"name="Rectangle 4""#,
+            &format!(r#"name="Rectangle 4" hidden="{hidden}""#),
+        );
+        let id = named(&session, 1, "Rectangle 4");
+        assert_eq!(
+            page.contains(&format!(r#"data-shape="{id}""#)),
+            drawn,
+            "{hidden}"
+        );
+    }
+}
+
+#[test]
+fn a_placeholder_takes_from_a_layouts_and_masters_inside_alternate_content() {
+    // The body placeholder of `part`, stating a frame or a list style, and
+    // then inside alternate content.
+    let open = |part: &str, ph: &str, from: &str, to: &str, wrap: bool| {
+        let bytes = rezip(&fixture("basic.pptx"), |name, data| {
+            if name != part {
+                return Some(data);
+            }
+            let text = String::from_utf8(data).unwrap();
+            let at = text.find(ph).unwrap();
+            let start = text[..at].rfind("<p:sp>").unwrap();
+            let end = at + text[at..].find("</p:sp>").unwrap() + "</p:sp>".len();
+            assert!(text[start..end].contains(from), "{part}");
+            let shape = text[start..end].replacen(from, to, 1);
+            let shape = if wrap { fallback(&shape) } else { shape };
+            Some(format!("{}{shape}{}", &text[..start], &text[end..]).into_bytes())
+        });
+        let session = Session::open(&bytes);
+        let page = drawn(&session).swap_remove(2);
+        let page = Document::parse(&page).unwrap();
+        let body = shape(&page, "slide:258/shape:2");
+        let style = (body.descendants().find(|n| n.has_tag_name("p")))
+            .and_then(|n| n.attribute("style"))
+            .unwrap()
+            .to_string();
+        let frame = session
+            .deck()
+            .shape(&id("slide:258/shape:2"))
+            .unwrap()
+            .frame;
+        (frame.unwrap(), style)
+    };
+    let layout = "ppt/slideLayouts/slideLayout2.xml";
+    let frame = r#"<p:spPr><a:xfrm><a:off x="1" y="2"/><a:ext cx="3" cy="4"/></a:xfrm></p:spPr>"#;
+    let plain = open(
+        layout,
+        r#"<p:ph idx="1"/>"#,
+        "<p:spPr></p:spPr>",
+        frame,
+        false,
+    );
+    assert_eq!([plain.0.x, plain.0.height], [1, 4]);
+    let wrapped = open(
+        layout,
+        r#"<p:ph idx="1"/>"#,
+        "<p:spPr></p:spPr>",
+        frame,
+        true,
+    );
+    assert_eq!(wrapped, plain);
+
+    let master = "ppt/slideMasters/slideMaster1.xml";
+    let list = r#"<a:lstStyle><a:lvl1pPr algn="ctr"/></a:lstStyle>"#;
+    let ph = r#"<p:ph type="body" idx="1"/>"#;
+    let plain = open(master, ph, "<a:lstStyle/>", list, false);
+    assert!(plain.1.contains("text-align:center"), "{}", plain.1);
+    assert_eq!(open(master, ph, "<a:lstStyle/>", list, true), plain);
+}
+
+#[test]
+fn text_inside_alternate_content_is_drawn_as_one_character() {
+    let run = r#"<a:r><a:rPr lang="en-US"/><a:t>Deck title</a:t></a:r>"#;
+    let inner =
+        r#"<a:r><a:rPr sz="4000" b="1"/><a:t>x &lt; y</a:t></a:r><a:br/><a:r><a:t>z</a:t></a:r>"#;
+    let part = "ppt/slides/slide1.xml";
+    let bytes = patched(
+        &fixture("basic.pptx"),
+        part,
+        run,
+        &format!("{}{run}", fallback(inner)),
+    );
+    let mut session = Session::open(&bytes);
+    let title = "slide:256/shape:1";
+    // The text model does not change: one character no command edits.
+    assert_eq!(text(&session.deck(), title), ["\u{FFFC}Deck title"]);
+    let page = drawn(&session).swap_remove(0);
+    let page = Document::parse(&page).unwrap();
+    let marked: Vec<Node> = (shape(&page, title).descendants())
+        .filter(|n| n.has_attribute("data-start"))
+        .collect();
+    assert_eq!(marked.len(), 2);
+    let shown: String = marked[0]
+        .descendants()
+        .filter_map(|n| n.text().filter(|_| n.is_text()))
+        .collect();
+    assert_eq!(shown, "x < yz");
+    assert!(marked[0].descendants().any(|n| n.has_tag_name("br")));
+    // The editor takes it for one character, as it does a field.
+    assert!(marked[0].has_attribute("data-field"));
+    assert_eq!(marked[1].attribute("data-start"), Some("1"));
+    let style = (marked[0].children().next().unwrap())
+        .attribute("style")
+        .unwrap();
+    assert!(
+        style.contains("font-size:40px") && style.contains("bold"),
+        "{style}"
+    );
+
+    // An edit beside it keeps the markup.
+    session.apply(&commands(json!([
+        {"type": "insert_text", "at": {"paragraph": format!("{title}/p:0"), "offset": 1}, "text": "A "},
+    ])));
+    let slide = part_text(&session.export(), part);
+    assert!(slide.contains(&fallback(inner)), "{slide}");
+}
+
+#[test]
+fn alternate_content_around_a_groups_properties_counts_as_one_shape() {
+    let source = fixture("basic.pptx");
+    let text = part_text(&source, SLIDE_2);
+    let start = text.find("<p:grpSpPr>").unwrap();
+    let end = start + text[start..].find("</p:sp>").unwrap() + "</p:sp>".len();
+    let both = &text[start..end];
+    let session = Session::open(&patched(&source, SLIDE_2, both, &fallback(both)));
+    assert!(drawn(&session)[1].contains("Second slide"));
+
+    // Holding nothing else, it still takes a number, so the shapes after it
+    // keep theirs.
+    let properties = &both[..both.find("<p:sp>").unwrap()];
+    let bytes = patched(
+        &source,
+        SLIDE_2,
+        both,
+        &both.replace(properties, &fallback(properties)),
+    );
+    let deck = Session::open(&bytes).deck();
+    let title = deck.shape(&id("slide:257/shape:2")).unwrap();
+    assert_eq!(title.name.as_deref(), Some("Title 1"));
+}
+
+#[test]
+fn a_line_draws_what_alternate_content_shows_in_it() {
+    let empty = r#"<a:pPr lvl="1"/><a:endParaRPr lang="en-US"/>"#;
+    let page = |line: &str| {
+        let line = format!(r#"<a:pPr><a:buChar char="@"/></a:pPr>{line}"#);
+        let bytes = patched(&fixture("basic.pptx"), SLIDE_2, empty, &line);
+        drawn(&Session::open(&bytes)).swap_remove(1)
+    };
+    let text = "<a:r><a:t>Line</a:t></a:r>";
+    let nothing = "<a:r><a:t/></a:r>";
+    assert!(!page(&fallback(nothing)).contains('@'));
+    let field = r#"<a:fld id="{0}" type="x"><a:t/></a:fld>"#;
+    assert!(page(&fallback(field)).contains('@'));
+    let ends_in_break = page(&fallback(&format!("{text}<a:br/>")));
+    assert!(ends_in_break.contains("<br/></span><br/></p>"));
+    // An empty run does not set the size of the line it is in.
+    let big = r#"<a:r><a:rPr sz="9000"/><a:t/></a:r>"#;
+    assert!(!page(&fallback(&format!("{big}{text}"))).contains("90px"));
+    // What shows nothing still marks its one character, so an editor can put
+    // a caret on either side of it.
+    for nothing in [nothing, ""] {
+        let page = page(&format!("{text}{}", fallback(nothing)));
+        assert!(page.contains(r#"<span data-start="4" data-field=""></span>"#));
+    }
+}
+
+/// Part 3 removes an ignorable element with what it holds (§9.4).
+#[test]
+fn an_element_the_file_says_to_ignore_is_not_read() {
+    let source = fixture("basic.pptx");
+    let expected = drawn(&Session::open(&source));
+    let declared = r#"<p:sld xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:x="urn:example:unknown" mc:Ignorable="x" "#;
+    let open = patched(&source, SLIDE_2, "<p:sld ", declared);
+    for (from, ignored) in [
+        (
+            r#"<a:srgbClr val="FF0000"/>"#,
+            r#"<x:srgbClr val="0000FF"/>"#,
+        ),
+        ("<p:nvSpPr>", "<x:nvNote/>"),
+        ("<a:lstStyle/>", r#"<x:bodyPr anchor="b"/>"#),
+        (
+            r#"<a:prstGeom prst="rect">"#,
+            r#"<x:prstGeom prst="ellipse"/>"#,
+        ),
+    ] {
+        let bytes = patched(&open, SLIDE_2, from, &format!("{ignored}{from}"));
+        assert!(drawn(&Session::open(&bytes)) == expected, "{ignored}");
+    }
+}
+
+/// Part 3 replaces alternate content wherever it stands (§9.4), so a deck
+/// draws the same with any of its elements inside one.
+#[test]
+fn an_element_inside_alternate_content_draws_as_it_does_outside_it() {
+    let source = fixture("basic.pptx");
+    let slide = "ppt/slides/slide2.xml";
+    let text = part_text(&source, slide);
+    // The markup counts as one shape, or one character, so what follows it
+    // is numbered one higher.
+    let unnumbered = |s: &Session| {
+        let numbers = ["data-shape=", "data-paragraph=", "data-start="];
+        let drawing = drawn(s).join("\"");
+        // What marks the character where nothing shows.
+        let (open, close) = (r#"<span data-start=""#, r#"" data-field=""></span>"#);
+        let mut parts = drawing.split(open);
+        let mut pages = parts.next().unwrap().to_string();
+        for part in parts {
+            match part.split_once(close) {
+                Some((start, rest)) if start.parse::<u32>().is_ok() => pages.push_str(rest),
+                _ => pages.extend([open, part]),
+            }
+        }
+        let pieces: Vec<&str> = pages.split('"').collect();
+        (pieces.windows(2))
+            .filter(|pair| !numbers.iter().any(|name| pair[0].ends_with(name)))
+            .map(|pair| pair[1].to_string())
+            .collect::<Vec<_>>()
+    };
+    let expected = unnumbered(&Session::open(&source));
+    let cells = |s: &Session| {
+        let deck = serde_json::to_value(&s.deck().slides[1].shapes).unwrap();
+        let table = (deck.as_array().unwrap().iter())
+            .find(|shape| shape["kind"] == "table")
+            .unwrap();
+        (table["table"]["rows"].as_array().unwrap().iter())
+            .flat_map(|row| row["cells"].as_array().unwrap())
+            .map(|cell| cell["paragraphs"].clone())
+            .collect::<Vec<_>>()
+    };
+    let first = |name: &str, after: &str| {
+        let from = text.find(after).unwrap();
+        let start = from + text[from..].find(&format!("<{name}")).unwrap();
+        let tag = start + text[start..].find('>').unwrap() + 1;
+        if text[..tag].ends_with("/>") {
+            return start..tag;
+        }
+        let close = format!("</{name}>");
+        start..start + text[start..].find(&close).unwrap() + close.len()
+    };
+    for (name, after) in [
+        ("p:cSld", ""),
+        ("p:spTree", ""),
+        ("p:nvPr", "Title 1"),
+        ("p:ph", "Title 1"),
+        ("p:txBody", "Title 1"),
+        ("a:pPr", "Bold"),
+        ("a:endParaRPr", "Bold"),
+        // A paragraph with no text.
+        ("a:pPr", "Second point"),
+        ("a:endParaRPr", "Second point"),
+        ("a:rPr", "Content Placeholder 2"),
+        ("a:t", "Content Placeholder 2"),
+        ("a:solidFill", "Content Placeholder 2"),
+        ("a:srgbClr", "Content Placeholder 2"),
+        ("p:spPr", "TextBox 3"),
+        ("a:xfrm", "TextBox 3"),
+        ("a:off", "TextBox 3"),
+        ("a:bodyPr", "TextBox 3"),
+        ("a:prstGeom", "Rectangle 4"),
+        ("p:style", "Rectangle 4"),
+        ("a:fillRef", "Rectangle 4"),
+        ("a:schemeClr", "Rectangle 4"),
+        ("p:blipFill", "Picture 5"),
+        ("a:blip", "Picture 5"),
+        ("p:grpSpPr", "Group 6"),
+        ("a:chExt", "Group 6"),
+        ("p:xfrm", "Table 9"),
+        ("a:graphic", "graphicFrame>"),
+        ("a:tbl", "Table 9"),
+        ("a:gridCol", "Table 9"),
+        ("a:tr", "Table 9"),
+        ("a:tc", "Table 9"),
+        ("a:txBody", "Table 9"),
+    ] {
+        let at = first(name, after);
+        let wrapped = format!(
+            "{}{}{}",
+            &text[..at.start],
+            fallback(&text[at.clone()]),
+            &text[at.end..]
+        );
+        let session = Session::open(&patched(&source, slide, &text, &wrapped));
+        assert!(unnumbered(&session) == expected, "{name} of {after}");
+        // An inspection reads a table's text once, not once a branch.
+        assert_eq!(cells(&session), cells(&Session::open(&source)), "{name}");
+    }
 }

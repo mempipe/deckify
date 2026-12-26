@@ -19,8 +19,9 @@ use crate::import::{
     Base, Body, BodySite, LeafKind, SLIDE_IDS, SourceLayout, SourceShape, SourceSlide, Xfrm,
     XfrmSite,
 };
-use crate::package::{REL_SLIDE_LAYOUT, SLIDE_CONTENT_TYPE};
+use crate::package::{REL_EXTENDED_PROPERTIES, REL_SLIDE_LAYOUT, SLIDE_CONTENT_TYPE};
 use crate::read::{created_placeholders, read};
+use crate::space::{Place, Space, css};
 use crate::state::{self, Basis, Item, State};
 use crate::xml::{self, A, P, R};
 
@@ -32,6 +33,7 @@ type Splice = (Range<usize>, String);
 pub fn export(base: &Base, state: &State) -> Result<Vec<u8>, ExportError> {
     let deck = read(base, state)?;
     let mut replaced: HashMap<String, Vec<u8>> = HashMap::new();
+    let mut retyped = false;
     for slide in &deck.slides {
         let Some(source) = slide.source.map(|i| &base.slides[i]) else {
             continue;
@@ -39,15 +41,21 @@ pub fn export(base: &Base, state: &State) -> Result<Vec<u8>, ExportError> {
         let mut splices = Splices {
             slide: Vec::new(),
             legacy: vec![Vec::new(); source.legacy.len()],
+            text: false,
         };
         slide_splices(
             state,
             source,
             &source.shapes,
             &slide.shapes,
-            false,
+            &Group {
+                space: Space::slide(),
+                shown: &|place| place,
+                moved: false,
+            },
             &mut splices,
         )?;
+        retyped |= splices.text;
         let parts = std::iter::once((&source.part, splices.slide));
         for (part, splices) in parts.chain(source.legacy.iter().zip(splices.legacy)) {
             if !splices.is_empty() {
@@ -66,6 +74,9 @@ pub fn export(base: &Base, state: &State) -> Result<Vec<u8>, ExportError> {
     let mut added = Vec::new();
     if !unmoved {
         slide_list(base, state, &deck, &mut replaced, &mut removed, &mut added)?;
+    }
+    if !unmoved || retyped {
+        properties(base, deck.slides.len(), &mut replaced);
     }
 
     let mut archive = base.package.archive()?;
@@ -136,24 +147,77 @@ fn damaged(key: &str, reason: &str) -> Corrupt {
 struct Splices {
     slide: Vec<Splice>,
     legacy: Vec<Vec<Splice>>,
+    /// Whether any of its text changed.
+    text: bool,
+}
+
+/// What the document's properties count or list of its slides and text.
+/// Every one is optional.
+const COUNTED: [&str; 12] = [
+    "Characters",
+    "CharactersWithSpaces",
+    "HLinks",
+    "HeadingPairs",
+    "HiddenSlides",
+    "Lines",
+    "MMClips",
+    "Notes",
+    "Pages",
+    "Paragraphs",
+    "TitlesOfParts",
+    "Words",
+];
+
+/// Writes how many slides the deck has into the document's properties, and
+/// drops the other counts, which the engine does not make.
+fn properties(base: &Base, slides: usize, replaced: &mut HashMap<String, Vec<u8>>) {
+    let Some(name) = base.package.related_part("", REL_EXTENDED_PROPERTIES) else {
+        return;
+    };
+    // Properties that cannot be read are no reason to refuse to save.
+    let Ok(part) = base.package.read_text(&name) else {
+        return;
+    };
+    let Ok(doc) = xml::parse(&name, &part.text) else {
+        return;
+    };
+    let splices: Vec<Splice> = xml::elements(doc.root_element())
+        .filter_map(|el| match el.tag_name().name() {
+            "Slides" => {
+                let count = el.first_child()?.range().start..el.last_child()?.range().end;
+                Some((count, slides.to_string()))
+            }
+            name => (COUNTED.contains(&name)).then(|| (el.range(), String::new())),
+        })
+        .collect();
+    let text = spliced(&part.text, splices);
+    replaced.insert(name.to_ascii_lowercase(), with_bom(part.bom, text));
+}
+
+/// The slide or group that holds some shapes.
+struct Group<'a> {
+    space: Space,
+    /// Where a place shows once this group and those holding it are turned.
+    shown: &'a dyn Fn(Place) -> Place,
+    /// Whether it or a group holding it has a frame other than its source's.
+    moved: bool,
 }
 
 /// What the facts change in a source slide's parts. `shapes` are the part's
-/// shapes, and `read` the same shapes as the deck shows them. `moved` says
-/// that a group holding them has a frame other than its source's.
+/// shapes, and `read` the same shapes as the deck shows them.
 fn slide_splices(
     state: &State,
     slide: &SourceSlide,
     shapes: &[SourceShape],
     read: &[Shape],
-    moved: bool,
+    group: &Group,
     splices: &mut Splices,
 ) -> Result<(), Corrupt> {
     let text = &slide.part.text;
     for (shape, read) in shapes.iter().zip(read) {
         let id = &read.id;
         let out = &mut splices.slide;
-        let mut changed = moved;
+        let mut changed = group.moved;
         match (&shape.xfrm.site, read.frame) {
             (XfrmSite::Elements { .. }, Some(frame)) => {
                 changed |= frame_values(&shape.xfrm, frame, out);
@@ -172,8 +236,10 @@ fn slide_splices(
             for fallback in &embedded.fallbacks {
                 frame_values(fallback, frame, out);
             }
+            let place = (group.shown)(group.space.place(&frame));
             for (part, at) in &embedded.legacy {
-                splices.legacy[*part].push((at.clone(), String::new()));
+                let style = placed(&slide.legacy[*part].text[at.clone()], place);
+                splices.legacy[*part].push((at.clone(), style));
             }
         }
         let out = &mut splices.slide;
@@ -183,6 +249,7 @@ fn slide_splices(
             && body.lock.is_none()
             && items != &body.seed
         {
+            splices.text = true;
             let paragraphs = paragraphs_markup(text, Some(body), &body.a.name, items)
                 .map_err(|reason| damaged(id.as_str(), &reason))?;
             out.push(match &body.site {
@@ -197,16 +264,51 @@ fn slide_splices(
                 }
             });
         }
+        let turn = shape.look.turn.unwrap_or_default();
+        let at = read.frame.map(|frame| group.space.place(&frame));
+        let inner = Group {
+            space: match &read.frame {
+                Some(frame) => group.space.within(frame, read.child_space),
+                None => group.space,
+            },
+            shown: &|place| (group.shown)(at.map_or(place, |at| place.turned(turn, at))),
+            moved: changed,
+        };
         slide_splices(
             state,
             slide,
             &shape.children,
             &read.children,
-            changed,
+            &inner,
             splices,
         )?;
     }
     Ok(())
+}
+
+/// A legacy shape's `style`, as its attribute holds it, with the shape at
+/// `place`.
+fn placed(style: &str, place: Place) -> String {
+    let sides = ["left", "top", "width", "height"];
+    let mut properties: Vec<String> = Vec::new();
+    for piece in style.split(';') {
+        // A semicolon also ends an entity, such as `&quot;`.
+        match properties.last_mut() {
+            Some(last) if last.rfind('&') > last.rfind(';') => {
+                last.push(';');
+                last.push_str(piece);
+            }
+            _ => properties.push(piece.to_string()),
+        }
+    }
+    properties.retain(|property| {
+        let name = property.split(':').next().unwrap_or_default().trim();
+        !name.is_empty() && !sides.contains(&name.strip_prefix("margin-").unwrap_or(name))
+    });
+    let values = [place.x, place.y, place.width, place.height];
+    let stated = (sides.iter().zip(values)).map(|(side, v)| format!("{side}:{}pt", css(v)));
+    properties.extend(stated);
+    properties.join(";")
 }
 
 /// Splices that write `frame` over the values a frame's elements state.
@@ -555,10 +657,15 @@ fn slide_list(
         ));
     }
 
-    let list = match entries.is_empty() {
+    // The source's own start tag declares the namespaces its entries use.
+    let list = match &base.slide_list.range {
         // PowerPoint writes no list for a deck with no slide.
-        true => String::new(),
-        false => format!(
+        _ if entries.is_empty() => String::new(),
+        Some(range) => {
+            let open = xml::open_tag(&main.text, range);
+            format!("{open}{entries}</{}>", xml::qname(&main.text, range))
+        }
+        None => format!(
             "<{0}sldIdLst{1}>{entries}</{0}sldIdLst>",
             p.name, p.declaration
         ),

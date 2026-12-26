@@ -8,22 +8,21 @@ use std::cell::Cell;
 use std::collections::HashMap;
 use std::fmt::Write;
 
-use crate::deck::{Deck, Frame, InlineKind, Paragraph, Rect, Shape, ShapeKind, TextBody};
+use crate::deck::{Deck, InlineKind, Paragraph, Shape, ShapeKind, TextBody};
 use crate::fill::{
-    Background, End, Fill, FormatScheme, Geometry, Gradient, GradientKind, Line, Turn,
+    Background, End, Fill, FormatScheme, Geometry, Gradient, GradientKind, Line, Path, Turn,
 };
 use crate::geometry::{Definition, Drawn, Outline};
-use crate::import::{Backdrop, Base, Body, SourceShape};
-use crate::read::{created_placeholders, placeholder_sources, text_body};
-use crate::state::Basis;
+use crate::import::{Backdrop, Base, Body, Leaf, LeafKind, SourceShape};
+use crate::read::{created_placeholders, placeholder_sources, shapes, text_body};
+use crate::space::{EMU_PER_POINT, Place, Space, css};
+use crate::state::{Basis, State};
 use crate::style::{
     Align, Anchor, Bullet, Caps, Color, ColorBase, Levels, ParagraphStyle, Placement, RunStyle,
     Spacing, ThemeStyle, decode, encode,
 };
 use crate::table::{Border, SourceTable, Styled};
 use crate::xml::{escape_attr, escape_text};
-
-const EMU_PER_POINT: f64 = 12700.0;
 
 /// A deck that states no slide size is drawn at 4:3, ten inches wide.
 const DEFAULT_SLIDE: [i64; 2] = [9144000, 6858000];
@@ -113,7 +112,7 @@ pub fn render(base: &Base, deck: &Deck) -> Vec<String> {
                     .or_else(|| master.map(|m| &m.color_map)),
             };
             if let Some(fill) = &context.background {
-                paint(&context, fill, page, &mut svg);
+                paint(&context, fill, page, None, &mut svg);
             }
             let shown = |backdrop: Option<&Backdrop>| backdrop.is_none_or(|b| b.show_master);
             if let Some(i) = slide.layout_index.filter(|_| shown(backdrops[0])) {
@@ -187,80 +186,19 @@ enum Origin<'a> {
     None,
 }
 
-/// A rectangle in points on the slide.
-#[derive(Debug, Clone, Copy)]
-struct Place {
-    x: f64,
-    y: f64,
-    width: f64,
-    height: f64,
-}
-
-/// Where a space's shapes go on the slide: slide EMU are the space's EMU
-/// times `scale`, plus `offset`.
-struct Space {
-    scale: [f64; 2],
-    offset: [f64; 2],
-}
-
-impl Space {
-    fn slide() -> Space {
-        Space {
-            scale: [1.0; 2],
-            offset: [0.0; 2],
-        }
-    }
-
-    /// A frame on the slide, in points.
-    fn place(&self, frame: &Frame) -> Place {
-        let [x, y] = self.emu([frame.x, frame.y]);
-        Place {
-            x: x / EMU_PER_POINT,
-            y: y / EMU_PER_POINT,
-            width: frame.width as f64 * self.scale[0] / EMU_PER_POINT,
-            height: frame.height as f64 * self.scale[1] / EMU_PER_POINT,
-        }
-    }
-
-    fn emu(&self, [x, y]: [i64; 2]) -> [f64; 2] {
-        [
-            self.offset[0] + x as f64 * self.scale[0],
-            self.offset[1] + y as f64 * self.scale[1],
-        ]
-    }
-
-    /// The space a group places its shapes in: the child space's rectangle
-    /// is stretched over the group's frame.
-    fn within(&self, frame: &Frame, child: Option<Rect>) -> Space {
-        let [x, y] = self.emu([frame.x, frame.y]);
-        let child = child.unwrap_or(Rect {
-            x: frame.x,
-            y: frame.y,
-            width: frame.width,
-            height: frame.height,
-        });
-        // A child space with no extent places nothing, so it keeps the
-        // scale of the space around it.
-        let scale = |outer: i64, child: i64, around: f64| match child {
-            0 => around,
-            _ => outer as f64 * around / child as f64,
-        };
-        let scale = [
-            scale(frame.width, child.width, self.scale[0]),
-            scale(frame.height, child.height, self.scale[1]),
-        ];
-        Space {
-            offset: [x - child.x as f64 * scale[0], y - child.y as f64 * scale[1]],
-            scale,
-        }
-    }
-}
-
 /// The layout's or master's own shapes. Their placeholders only show
-/// through the slide's.
+/// through the slide's, those in the branch `mc:AlternateContent` selects
+/// too.
 fn behind(context: &Context, shapes: &[Shape], sources: &[SourceShape], svg: &mut String) {
     for (shape, source) in shapes.iter().zip(sources) {
-        if source.placeholder.is_none() {
+        if !source.selected.is_empty() {
+            behind(
+                context,
+                &selected(context, shape, source),
+                &source.selected,
+                svg,
+            );
+        } else if source.placeholder.is_none() {
             let layer = Layer {
                 framed: false,
                 group: None,
@@ -278,6 +216,21 @@ fn behind(context: &Context, shapes: &[Shape], sources: &[SourceShape], svg: &mu
     }
 }
 
+/// The shapes of the branch `mc:AlternateContent` selects, named under its
+/// ID. They are read as a slide's are, with no command's facts, since no
+/// command reaches them.
+fn selected(context: &Context, shape: &Shape, source: &SourceShape) -> Vec<Shape> {
+    let none = &State::default();
+    shapes(
+        context.base,
+        none,
+        &shape.id,
+        &source.selected,
+        context.layout,
+        true,
+    )
+}
+
 fn draw(
     context: &Context,
     shape: &Shape,
@@ -286,6 +239,29 @@ fn draw(
     layer: Layer,
     svg: &mut String,
 ) {
+    if matches!(origin, Origin::Own(source) if source.hidden) {
+        return;
+    }
+    if let Origin::Own(source) = origin
+        && !source.selected.is_empty()
+    {
+        // No one can select what stands in for the markup, so it is drawn
+        // without the dashed frame of a shape the editor can select, and a
+        // click on it reaches the shape under it.
+        let layer = Layer {
+            framed: false,
+            ..layer
+        };
+        svg.push_str(r#"<g pointer-events="none">"#);
+        for (shape, source) in selected(context, shape, source)
+            .iter()
+            .zip(&source.selected)
+        {
+            draw(context, shape, Origin::Own(source), space, layer, svg);
+        }
+        svg.push_str("</g>");
+        return;
+    }
     let Some(frame) = &shape.frame else {
         return;
     };
@@ -410,10 +386,14 @@ fn draw(
                 number(area.height.max(0.0)),
             )
             .expect("a string");
-            paint(context, fill, context.page, svg);
+            paint(context, fill, context.page, None, svg);
             svg.push_str("</svg>");
         }
-        Some(fill) => paint(context, fill, area, svg),
+        Some(fill) => {
+            let outline: String = filled.iter().map(|path| path.d.as_str()).collect();
+            let outline = Some(outline.as_str()).filter(|d| !d.is_empty());
+            paint(context, fill, area, outline, svg);
+        }
         None => {}
     }
     if !matches!(fill, None | Some(Fill::None)) {
@@ -435,10 +415,16 @@ fn draw(
                 table(context, shape, grid, at, layer.framed, svg);
             }
         }
-        ShapeKind::Graphic => {
-            let uri = shape.graphic.as_deref().unwrap_or("graphic");
-            label(at, uri.rsplit('/').next().unwrap_or(uri), svg);
-        }
+        ShapeKind::Graphic => match origin {
+            Origin::Own(SourceShape {
+                object_image: Some(part),
+                ..
+            }) => image(base, part, at, svg),
+            _ => {
+                let uri = shape.graphic.as_deref().unwrap_or("graphic");
+                label(at, uri.rsplit('/').next().unwrap_or(uri), svg);
+            }
+        },
         _ => {}
     }
     if clipped {
@@ -606,8 +592,9 @@ fn rotate(degrees: f64, at: Place) -> Option<String> {
     })
 }
 
-/// Fills a rectangle.
-fn paint(context: &Context, fill: &Fill, at: Place, svg: &mut String) {
+/// Fills a rectangle. `outline` is the path of the shape that shows it, for
+/// a gradient that follows one.
+fn paint(context: &Context, fill: &Fill, at: Place, outline: Option<&str>, svg: &mut String) {
     let paint = match fill {
         Fill::None | Fill::Group | Fill::Background => return,
         Fill::Picture(part) => {
@@ -621,38 +608,54 @@ fn paint(context: &Context, fill: &Fill, at: Place, svg: &mut String) {
             None => return,
         },
         Fill::Gradient(gradient) => {
+            let stops = blend(&gradient_stops(context, gradient));
             let id = context.ids.get() + 1;
             context.ids.set(id);
-            let stops: String = blend(&gradient_stops(context, gradient))
-                .into_iter()
+            let markup: String = (stops.iter())
                 .map(|(position, (rgb, alpha))| {
                     format!(
                         r#"<stop offset="{}" stop-color="{}" stop-opacity="{}"/>"#,
-                        css(position),
-                        css_color((rgb, 1.0)),
-                        css(alpha),
+                        css(*position),
+                        css_color((*rgb, 1.0)),
+                        css(*alpha),
                     )
                 })
                 .collect();
             match gradient.kind {
-                GradientKind::Linear(degrees) => {
-                    // The vector runs corner to corner of the box in the
+                GradientKind::Linear { degrees, scaled } => {
+                    // The vector runs corner to corner of its box in the
                     // direction it points, so both ends reach their colours.
+                    // A scaled one runs across a square the shape stretches.
+                    let square = Place {
+                        x: 0.0,
+                        y: 0.0,
+                        width: 1.0,
+                        height: 1.0,
+                    };
+                    let (units, on) = match scaled {
+                        true => ("objectBoundingBox", square),
+                        false => ("userSpaceOnUse", at),
+                    };
                     let (dy, dx) = degrees.to_radians().sin_cos();
-                    let reach = (dx.abs() + dy.abs()) / 2.0;
+                    let reach = (dx.abs() * on.width + dy.abs() * on.height) / 2.0;
+                    let [cx, cy] = [on.x + on.width / 2.0, on.y + on.height / 2.0];
                     write!(
                         svg,
-                        r#"<linearGradient id="fill-{id}" x1="{}" y1="{}" x2="{}" y2="{}">{stops}</linearGradient>"#,
-                        css(0.5 - dx * reach),
-                        css(0.5 - dy * reach),
-                        css(0.5 + dx * reach),
-                        css(0.5 + dy * reach),
+                        r#"<linearGradient id="fill-{id}" gradientUnits="{units}" x1="{}" y1="{}" x2="{}" y2="{}">{markup}</linearGradient>"#,
+                        css(cx - dx * reach),
+                        css(cy - dy * reach),
+                        css(cx + dx * reach),
+                        css(cy + dy * reach),
                     )
                 }
                 // A circle in points from the centre to the farthest
                 // corner, as a rendered PDF draws it.
-                GradientKind::Path([cx, cy]) => {
-                    let (cx, cy) = (at.x + cx * at.width, at.y + cy * at.height);
+                GradientKind::Path {
+                    path: Path::Circle,
+                    focus: [left, top, right, bottom],
+                } => {
+                    let cx = at.x + (left + right) / 2.0 * at.width;
+                    let cy = at.y + (top + bottom) / 2.0 * at.height;
                     let (right, bottom) = (at.x + at.width, at.y + at.height);
                     let r = [(at.x, at.y), (right, at.y), (at.x, bottom), (right, bottom)]
                         .map(|(x, y)| (x - cx).hypot(y - cy))
@@ -660,11 +663,16 @@ fn paint(context: &Context, fill: &Fill, at: Place, svg: &mut String) {
                         .fold(0.0, f64::max);
                     write!(
                         svg,
-                        r#"<radialGradient id="fill-{id}" gradientUnits="userSpaceOnUse" cx="{}" cy="{}" r="{}">{stops}</radialGradient>"#,
+                        r#"<radialGradient id="fill-{id}" gradientUnits="userSpaceOnUse" cx="{}" cy="{}" r="{}">{markup}</radialGradient>"#,
                         number(cx),
                         number(cy),
                         number(r),
                     )
+                }
+                GradientKind::Path { path, focus } => {
+                    let outline = outline.filter(|_| path == Path::Shape);
+                    bands(&stops, focus, at, outline, id, svg);
+                    return;
                 }
             }
             .expect("a string");
@@ -672,6 +680,97 @@ fn paint(context: &Context, fill: &Fill, at: Place, svg: &mut String) {
         }
     };
     write!(svg, r#"<rect {} fill="{paint}"/>"#, bounds(at)).expect("a string");
+}
+
+/// Fills a rectangle with a gradient from its edges to a focus, as copies of
+/// an outline, or of the rectangle, that shrink towards the focus. SVG has
+/// no gradient that follows either.
+fn bands(
+    stops: &[(f64, ([u8; 3], f64))],
+    focus: [f64; 4],
+    at: Place,
+    outline: Option<&str>,
+    id: usize,
+    svg: &mut String,
+) {
+    const BANDS: usize = 64;
+    if stops.is_empty() || at.width <= 0.0 || at.height <= 0.0 {
+        return;
+    }
+    let (right, bottom) = (at.x + at.width, at.y + at.height);
+    let rectangle = format!(
+        "M{0} {1}H{2}V{3}H{0}Z",
+        number(at.x),
+        number(at.y),
+        number(right),
+        number(bottom)
+    );
+    let copies = |color: &dyn Fn(([u8; 3], f64)) -> String| -> String {
+        let copy = |band: usize| {
+            let inwards = band as f64 / BANDS as f64;
+            let [left, top, right, bottom] = focus;
+            let [width, height] = [right - left, bottom - top].map(|f| 1.0 + (f - 1.0) * inwards);
+            format!(
+                r##"<use href="#fill-{id}" transform="matrix({} 0 0 {} {} {})" fill="{}"/>"##,
+                css(width),
+                css(height),
+                css(at.x * (1.0 - width) + left * inwards * at.width),
+                css(at.y * (1.0 - height) + top * inwards * at.height),
+                color(color_at(stops, 1.0 - inwards)),
+            )
+        };
+        (0..=BANDS).map(copy).collect()
+    };
+    let edge = |color: String| format!(r#"<rect {} fill="{color}"/>"#, bounds(at));
+    let last = color_at(stops, 1.0);
+    let opaque = |(rgb, _): ([u8; 3], f64)| css_color((rgb, 1.0));
+    write!(
+        svg,
+        r#"<defs><path id="fill-{id}" d="{}"/></defs>"#,
+        outline.unwrap_or(&rectangle)
+    )
+    .expect("a string");
+    // Copies lie over one another, so their opacity is a mask of its own.
+    let clear = stops.iter().any(|(_, (_, alpha))| *alpha < 1.0);
+    if clear {
+        let grey =
+            |(_, alpha): ([u8; 3], f64)| css_color(([(alpha * 255.0).round() as u8; 3], 1.0));
+        write!(
+            svg,
+            r##"<mask id="clear-{id}" maskUnits="userSpaceOnUse" {}>{}{}</mask><g mask="url(#clear-{id})">"##,
+            bounds(at),
+            edge(grey(last)),
+            copies(&grey),
+        )
+        .expect("a string");
+    }
+    svg.push_str(&edge(opaque(last)));
+    svg.push_str(&copies(&opaque));
+    if clear {
+        svg.push_str("</g>");
+    }
+}
+
+/// The colour of a gradient at a position, between the stops around it.
+fn color_at(stops: &[(f64, ([u8; 3], f64))], position: f64) -> ([u8; 3], f64) {
+    let after = stops.iter().position(|(p, _)| *p >= position);
+    match after {
+        Some(0) => stops[0].1,
+        Some(i) => {
+            let [(p0, from), (p1, to)] = [stops[i - 1], stops[i]];
+            mix(from, to, (position - p0) / (p1 - p0))
+        }
+        None => stops[stops.len() - 1].1,
+    }
+}
+
+/// Two colours mixed in linear light, `t` of the way to the second.
+fn mix((c0, a0): ([u8; 3], f64), (c1, a1): ([u8; 3], f64), t: f64) -> ([u8; 3], f64) {
+    let channel = |i: usize| {
+        let [x, y] = [c0[i], c1[i]].map(|c| decode(c as f64 / 255.0));
+        (encode(x + (y - x) * t) * 255.0).round() as u8
+    };
+    ([channel(0), channel(1), channel(2)], a0 + (a1 - a0) * t)
 }
 
 /// The colour of a solid fill, or of a pattern as its two colours mixed.
@@ -705,15 +804,10 @@ fn blend(stops: &[(f64, ([u8; 3], f64))]) -> Vec<(f64, ([u8; 3], f64))> {
     const STEPS: usize = 8;
     let mut out = Vec::new();
     for pair in stops.windows(2) {
-        let [(p0, (c0, a0)), (p1, (c1, a1))] = [pair[0], pair[1]];
+        let [(p0, from), (p1, to)] = [pair[0], pair[1]];
         for step in 0..STEPS {
             let t = step as f64 / STEPS as f64;
-            let channel = |i: usize| {
-                let [x, y] = [c0[i], c1[i]].map(|c| decode(c as f64 / 255.0));
-                (encode(x + (y - x) * t) * 255.0).round() as u8
-            };
-            let rgb = [channel(0), channel(1), channel(2)];
-            out.push((p0 + (p1 - p0) * t, (rgb, a0 + (a1 - a0) * t)));
+            out.push((p0 + (p1 - p0) * t, mix(from, to, t)));
         }
     }
     out.extend(stops.last().copied());
@@ -1063,15 +1157,15 @@ fn background_css(context: &Context, fill: &Fill) -> Option<String> {
             match (gradient.kind, stops.first()) {
                 // CSS measures a direction from pointing up, the file from
                 // pointing right.
-                (GradientKind::Linear(degrees), _) => Some(format!(
+                (GradientKind::Linear { degrees, .. }, _) => Some(format!(
                     "linear-gradient({}deg,{})",
                     css(degrees + 90.0),
                     stops.join(",")
                 )),
-                (GradientKind::Path(_), Some(first)) => {
+                (GradientKind::Path { .. }, Some(first)) => {
                     Some(first.split(' ').next().unwrap_or_default().to_string())
                 }
-                (GradientKind::Path(_), None) => None,
+                (GradientKind::Path { .. }, None) => None,
             }
         }
         fill => flat(context, fill),
@@ -1222,6 +1316,16 @@ impl<'a> Styles<'a> {
         }
     }
 
+    /// What is drawn in place of an opaque inline.
+    fn selected(&self, basis: Basis) -> &'a [Leaf] {
+        match (basis, self.body) {
+            (Basis::Leaf(n), Some(body)) => {
+                (body.leaves.get(n as usize)).map_or(&[], |leaf| &leaf.selected)
+            }
+            _ => &[],
+        }
+    }
+
     /// The properties an empty paragraph's line takes.
     fn end(&self, paragraph: &Paragraph, style: &ParagraphStyle) -> RunStyle {
         match paragraph.span.basis {
@@ -1354,14 +1458,15 @@ fn paragraphs(styles: &Styles, body: &TextBody, html: &mut String) {
     for (index, paragraph) in body.paragraphs.iter().enumerate() {
         let style = styles.paragraph(paragraph);
         let level = style.level.unwrap_or(0).min(8);
-        let first = paragraph
-            .inlines
-            .iter()
-            .find(|i| i.kind != InlineKind::Opaque);
-        let lead = match first {
-            Some(inline) => styles.run(inline.basis, &style),
-            None => styles.end(paragraph, &style),
-        };
+        let lead = (paragraph.inlines.iter())
+            .find_map(|inline| match inline.kind {
+                InlineKind::Opaque => {
+                    let leaf = styles.selected(inline.basis).first()?;
+                    Some(leaf.style.over(&style.run))
+                }
+                _ => Some(styles.run(inline.basis, &style)),
+            })
+            .unwrap_or_else(|| styles.end(paragraph, &style));
         let size = lead.size.unwrap_or(DEFAULT_SIZE) * styles.scale;
         let mut css_text = String::new();
         let mut declare = |name: &str, value: String| {
@@ -1431,9 +1536,16 @@ fn paragraphs(styles: &Styles, body: &TextBody, html: &mut String) {
         for deeper in &mut numbers[level + 1..] {
             *deeper = None;
         }
+        // Whether the last thing the line shows is a break. Markup can show
+        // nothing.
+        let ends_in_break = (paragraph.inlines.iter().rev()).find_map(|inline| match inline.kind {
+            InlineKind::Opaque => (styles.selected(inline.basis).last())
+                .map(|leaf| matches!(leaf.kind, LeafKind::Break)),
+            kind => Some(kind == InlineKind::Break),
+        });
         // An empty paragraph shows no bullet, and does not break a numbered
         // list.
-        if !paragraph.text.is_empty() {
+        if ends_in_break.is_some() {
             let shown = match &style.bullet {
                 Some(Bullet::Char(c)) => {
                     numbers[level] = None;
@@ -1478,12 +1590,34 @@ fn paragraphs(styles: &Styles, body: &TextBody, html: &mut String) {
                 InlineKind::Break => {
                     write!(html, r#"<br data-start="{}"/>"#, inline.start).expect("a string");
                 }
-                InlineKind::Opaque => {}
+                // What stands in for markup is one character of the text, as
+                // a field is, even when it shows nothing.
+                InlineKind::Opaque => {
+                    write!(
+                        html,
+                        r#"<span data-start="{}" data-field="">"#,
+                        inline.start
+                    )
+                    .expect("a string");
+                    for leaf in styles.selected(inline.basis) {
+                        match &leaf.kind {
+                            LeafKind::Run(text) | LeafKind::Field(text) => write!(
+                                html,
+                                r#"<span style="{}">{}</span>"#,
+                                escape_attr(&styles.css(&leaf.style.over(&style.run))),
+                                escape_text(text),
+                            )
+                            .expect("a string"),
+                            LeafKind::Break => html.push_str("<br/>"),
+                            LeafKind::Opaque(_) => {}
+                        }
+                    }
+                    html.push_str("</span>");
+                }
             }
         }
         // An empty line still has a line's height.
-        let last = paragraph.inlines.last().map(|i| i.kind);
-        if matches!(last, None | Some(InlineKind::Break)) {
+        if ends_in_break != Some(false) {
             html.push_str("<br/>");
         }
         html.push_str("</p>");
@@ -1647,12 +1781,6 @@ fn points(emu: i64) -> f64 {
 /// A number as SVG writes it, exactly as computed.
 fn number(value: f64) -> String {
     format!("{value}")
-}
-
-/// A number in CSS, to a thousandth.
-fn css(value: f64) -> String {
-    let rounded = (value * 1000.0).round() / 1000.0;
-    format!("{}", rounded + 0.0)
 }
 
 fn base64(bytes: &[u8]) -> String {

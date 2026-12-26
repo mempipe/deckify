@@ -165,14 +165,14 @@ fn joining_checks_the_format_and_the_base() {
         Replica::join(2, &bytes, &empty),
         Err(ReplicaError::Format { found: None })
     ));
-    meta.insert(&mut other.transact_mut(), "format", "deckify-engine.yrs/0");
+    meta.insert(&mut other.transact_mut(), "format", "deckify-engine.yrs/1");
     let old = other
         .transact()
         .encode_state_as_update_v1(&yrs::StateVector::default());
     let refused = Replica::join(2, &bytes, &old).err().unwrap();
     assert_eq!(
         refused.to_string(),
-        r#"the saved state has format Some("deckify-engine.yrs/0"), and this engine reads deckify-engine.yrs/1"#
+        r#"the saved state has format Some("deckify-engine.yrs/1"), and this engine reads deckify-engine.yrs/2"#
     );
 }
 

@@ -2,6 +2,8 @@
 //! its author sees. A batch applies whole or is refused, and a refusal
 //! changes nothing.
 
+use std::ops::RangeInclusive;
+
 use serde::{Deserialize, Serialize};
 
 use crate::deck::{Deck, Frame, NodeId, Paragraph, Shape, ShapeKind, Slide, Support};
@@ -10,6 +12,10 @@ use crate::import::Base;
 use crate::read::read;
 use crate::state::{Basis, Item, Position, State, Write};
 use crate::xml;
+
+/// The places and sizes a file can state, in EMU: `ST_Coordinate` in
+/// ECMA-376 Part 1 §20.1.10.16.
+const COORDINATES: RangeInclusive<i64> = -27_273_042_329_600..=27_273_042_316_900;
 
 /// A place in a paragraph's text.
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -234,6 +240,11 @@ fn one(base: &Base, state: &State, deck: &Deck, command: &Command, minted: usize
             if let Some(reason) = framed(deck, shape)?.move_locked {
                 return Err(refused(shape, reason));
             }
+            if ![x, y].iter().all(|at| COORDINATES.contains(at)) {
+                let [from, to] = [COORDINATES.start(), COORDINATES.end()];
+                let reason = format!("an offset must be from {from} to {to} EMU");
+                return Err(refused(shape, &reason));
+            }
             let write = Write::Offset {
                 shape: shape.0.clone(),
                 value: [*x, *y],
@@ -250,6 +261,10 @@ fn one(base: &Base, state: &State, deck: &Deck, command: &Command, minted: usize
             }
             if *width < 0 || *height < 0 {
                 return Err(refused(shape, "a size cannot be negative"));
+            }
+            if width.max(height) > COORDINATES.end() {
+                let reason = format!("a size cannot be over {} EMU", COORDINATES.end());
+                return Err(refused(shape, &reason));
             }
             let write = Write::Size {
                 shape: shape.0.clone(),
@@ -269,6 +284,7 @@ fn one(base: &Base, state: &State, deck: &Deck, command: &Command, minted: usize
                     },
                 });
             };
+            changeable(base, layout)?;
             let slide = NodeId::slide(&format!("{}.{}.{minted}", state.client, state.clock));
             let position = place(deck, after.as_ref(), None, state.client)?;
             let writes = vec![
@@ -285,6 +301,7 @@ fn one(base: &Base, state: &State, deck: &Deck, command: &Command, minted: usize
         }
         Command::DeleteSlide { slide: id } => {
             let slide = shown(deck, id)?;
+            changeable(base, id)?;
             if slide.source.is_some_and(|i| base.slides[i].in_custom_show) {
                 let reason =
                     "a custom show names it, and the engine does not rewrite custom shows yet";
@@ -347,6 +364,14 @@ fn shown<'a>(deck: &'a Deck, id: &NodeId) -> Result<&'a Slide, EditError> {
         },
         false => EditError::UnknownNode { node: id.clone() },
     })
+}
+
+/// Whether the engine can write the deck's slide list anew.
+fn changeable(base: &Base, node: &NodeId) -> Result<(), EditError> {
+    match base.slide_list.lock {
+        Some(reason) => Err(refused(node, reason)),
+        None => Ok(()),
+    }
 }
 
 fn unlocked(deck: &Deck, node: &NodeId) -> Result<(), EditError> {

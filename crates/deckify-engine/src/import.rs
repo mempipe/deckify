@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use roxmltree::Node;
 
+use crate::compat;
 use crate::deck::{Rect, ShapeKind, Size};
 use crate::error::OpenError;
 use crate::fill::{self, Background, FormatScheme, Look};
@@ -23,7 +24,6 @@ use crate::xml::{self, A, P, P14, R};
 pub(crate) const SLIDE_IDS: RangeInclusive<u32> = 256..=2_147_483_647;
 
 const OLE: &str = "http://schemas.openxmlformats.org/presentationml/2006/ole";
-const MC: &str = "http://schemas.openxmlformats.org/markup-compatibility/2006";
 const VML: &str = "urn:schemas-microsoft-com:vml";
 const OFFICE: &str = "urn:schemas-microsoft-com:office:office";
 
@@ -79,6 +79,9 @@ impl Prefix {
 pub(crate) struct SlideList {
     /// The `p:sldIdLst` element, when the presentation has one.
     pub range: Option<Range<usize>>,
+    /// Why it cannot be written anew, so no slide can be added, deleted or
+    /// moved.
+    pub lock: Option<&'static str>,
     /// Where one goes when it has none.
     pub insert_at: usize,
     pub p: Prefix,
@@ -154,6 +157,8 @@ pub(crate) struct SourceShape {
     pub ordinal: usize,
     pub kind: ShapeKind,
     pub name: Option<String>,
+    /// The file says not to display it.
+    pub hidden: bool,
     pub placeholder: Option<SourcePlaceholder>,
     pub xfrm: Xfrm,
     pub body: Option<Body>,
@@ -168,8 +173,15 @@ pub(crate) struct SourceShape {
     pub children: Vec<SourceShape>,
     pub look: Look,
     pub embedded: Option<Embedded>,
+    /// For an embedded object, the image of the picture its selected
+    /// `p:oleObj` holds.
+    pub object_image: Option<String>,
+    /// For `mc:AlternateContent`, the shapes of the branch it selects. Only
+    /// the drawing shows them. They are numbered on their own, so the shapes
+    /// after them keep their IDs.
+    pub selected: Vec<SourceShape>,
     /// Why neither this shape's frame nor that of a group holding it can be
-    /// set: it holds an embedded object whose legacy shape cannot be removed.
+    /// set: it holds an embedded object whose legacy shape cannot be moved.
     pub frame_lock: Option<&'static str>,
 }
 
@@ -181,7 +193,7 @@ pub(crate) struct Embedded {
     /// Each fallback picture's frame.
     pub fallbacks: Vec<Xfrm>,
     /// The shapes its `spid` attributes name, as an index into the slide's
-    /// legacy drawing parts and a range there.
+    /// legacy drawing parts and the range of a `style` value there.
     pub legacy: Vec<(usize, Range<usize>)>,
 }
 
@@ -248,6 +260,9 @@ pub(crate) struct Leaf {
     pub range: Range<usize>,
     pub properties: Option<Range<usize>>,
     pub style: RunStyle,
+    /// What a consumer processes in place of opaque markup, and shows
+    /// something. It is drawn there.
+    pub selected: Vec<Leaf>,
 }
 
 pub(crate) enum LeafKind {
@@ -272,7 +287,7 @@ impl Base {
         }
 
         let mut base = Base {
-            slide_size: xml::child(root, P, "sldSz").and_then(|size| {
+            slide_size: compat::child(root, P, "sldSz").and_then(|size| {
                 Some(Size {
                     width: size.attribute("cx")?.parse().ok()?,
                     height: size.attribute("cy")?.parse().ok()?,
@@ -288,7 +303,7 @@ impl Base {
                 .filter(|n| xml::is(*n, P14, "sldId"))
                 .filter_map(|n| n.attribute("id")?.parse().ok())
                 .collect(),
-            default_style: xml::child(root, P, "defaultTextStyle")
+            default_style: compat::child(root, P, "defaultTextStyle")
                 .map(Levels::read)
                 .unwrap_or_default(),
             table_styles: Vec::new(),
@@ -304,8 +319,8 @@ impl Base {
         };
 
         let main = base.presentation.name.clone();
-        let masters = xml::child(root, P, "sldMasterIdLst");
-        for entry in masters.into_iter().flat_map(xml::elements) {
+        let masters = compat::child(root, P, "sldMasterIdLst");
+        for entry in masters.into_iter().flat_map(compat::elements) {
             if let Some((_, rel_type, part)) = related(&base.package, &main, entry)
                 && rel_type == REL_SLIDE_MASTER
             {
@@ -314,7 +329,7 @@ impl Base {
         }
 
         if let Some(part) = base.package.related_part(&main, REL_TABLE_STYLES) {
-            let text = base.package.read_text(&part)?;
+            let text = read_part(&base.package, &part)?;
             let doc = xml::parse(&part, &text.text)?;
             base.table_styles = table::styles(doc.root_element());
         }
@@ -333,8 +348,8 @@ impl Base {
             .collect();
 
         let mut seen = HashSet::new();
-        let list = xml::child(root, P, "sldIdLst");
-        for entry in list.into_iter().flat_map(xml::elements) {
+        let list = compat::child(root, P, "sldIdLst");
+        for entry in list.into_iter().flat_map(compat::elements) {
             if !xml::is(entry, P, "sldId") {
                 continue;
             }
@@ -414,9 +429,9 @@ impl Base {
         };
         let doc = xml::parse(part, &xml_part.text)?;
         let root = doc.root_element();
-        let styles = xml::child(root, P, "txStyles");
+        let styles = compat::child(root, P, "txStyles");
         let levels = |name: &str| {
-            (styles.and_then(|s| xml::child(s, P, name)))
+            (styles.and_then(|s| compat::child(s, P, name)))
                 .map(Levels::read)
                 .unwrap_or_default()
         };
@@ -431,13 +446,13 @@ impl Base {
                 body: levels("bodyStyle"),
                 other: levels("otherStyle"),
             },
-            color_map: (xml::child(root, P, "clrMap"))
+            color_map: (compat::child(root, P, "clrMap"))
                 .map(style::color_map)
                 .unwrap_or_default(),
             backdrop: backdrop(&self.package, part, root),
         });
-        let list = xml::child(doc.root_element(), P, "sldLayoutIdLst");
-        for entry in list.into_iter().flat_map(xml::elements) {
+        let list = compat::child(doc.root_element(), P, "sldLayoutIdLst");
+        for entry in list.into_iter().flat_map(compat::elements) {
             let rel =
                 (entry.attribute((R, "id"))).and_then(|rid| self.package.relationship(part, rid));
             let layout = rel
@@ -459,7 +474,7 @@ impl Base {
         let (name, kind, color_map, backdrop) = {
             let doc = xml::parse(part, &xml_part.text)?;
             let root = doc.root_element();
-            let name = xml::child(root, P, "cSld").and_then(|c| c.attribute("name"));
+            let name = compat::child(root, P, "cSld").and_then(|c| c.attribute("name"));
             (
                 name.map(str::to_string),
                 root.attribute("type").map(str::to_string),
@@ -499,7 +514,7 @@ impl Base {
         if let Some(i) = self.themes.iter().position(|t| t.part == part) {
             return Ok(i);
         }
-        let text = self.package.read_text(part)?;
+        let text = read_part(&self.package, part)?;
         let doc = xml::parse(part, &text.text)?;
         let name = doc.root_element().attribute("name").map(str::to_string);
         let formats = fill::format_scheme(doc.root_element(), &|rid| {
@@ -559,6 +574,13 @@ fn unsupported(part: &str, reason: &str) -> OpenError {
 
 fn read_part(package: &Package, part: &str) -> Result<PartXml, OpenError> {
     let text = package.read_text(part)?;
+    if text.text.contains("MustUnderstand") {
+        let doc = xml::parse(part, &text.text)?;
+        if let Some(uri) = compat::mismatch(doc.root_element()) {
+            let reason = format!("it requires {uri}, which the engine does not understand");
+            return Err(unsupported(part, &reason));
+        }
+    }
     Ok(PartXml {
         name: part.to_string(),
         text: text.text,
@@ -579,23 +601,27 @@ fn picture_part(package: &Package, part: &str, rid: &str) -> Option<String> {
 }
 
 fn color_map_override(root: Node) -> Option<HashMap<String, String>> {
-    let mapping =
-        xml::child(root, P, "clrMapOvr").and_then(|o| xml::child(o, A, "overrideClrMapping"))?;
+    let mapping = compat::child(root, P, "clrMapOvr")
+        .and_then(|o| compat::child(o, A, "overrideClrMapping"))?;
     Some(style::color_map(mapping))
 }
 
 fn slide_list(root: Node, text: &str) -> SlideList {
-    let list = xml::child(root, P, "sldIdLst");
+    let list = compat::child(root, P, "sldIdLst");
     // The slide list follows the master lists.
     let before = ["sldMasterIdLst", "notesMasterIdLst", "handoutMasterIdLst"];
     let insert_at = xml::elements(root)
-        .filter(|e| before.iter().any(|name| xml::is(*e, P, name)))
+        .filter(|e| before.iter().any(|name| compat::stands_for(*e, P, name)))
         .map(|e| e.range().end)
         .last()
         .unwrap_or_else(|| xml::start_tag_end(text, root.range().start));
     let at = list.unwrap_or(root);
+    let modelled = (xml::elements(root).filter(|e| compat::stands_for(*e, P, "sldIdLst")))
+        .all(|e| xml::is(e, P, "sldIdLst"))
+        && (list.into_iter().flat_map(xml::elements)).all(|e| xml::is(e, P, "sldId"));
     SlideList {
         range: list.map(|l| l.range()),
+        lock: (!modelled).then_some("the slide list holds markup the engine does not model"),
         insert_at,
         p: Prefix::at(at, P, "p"),
         r: Prefix::at(at, R, "r"),
@@ -611,7 +637,8 @@ fn shape_tree(
     legacy: Option<&[LegacyShapes]>,
 ) -> Result<Vec<SourceShape>, OpenError> {
     let doc = xml::parse(&part.name, &part.text)?;
-    let tree = xml::child(doc.root_element(), P, "cSld").and_then(|c| xml::child(c, P, "spTree"));
+    let tree =
+        compat::child(doc.root_element(), P, "cSld").and_then(|c| compat::child(c, P, "spTree"));
     let mut reader = ShapeReader {
         package,
         part: &part.name,
@@ -626,27 +653,30 @@ struct ShapeReader<'a> {
     package: &'a Package,
     part: &'a str,
     slide: bool,
-    /// The shapes of the slide's legacy drawing parts, or `None` when one
-    /// of them cannot be read.
+    /// The shapes of the slide's legacy drawing parts, or `None` when the
+    /// engine cannot edit one of them.
     legacy: Option<&'a [LegacyShapes]>,
     ordinal: usize,
 }
 
-/// A legacy drawing part's shapes by ID.
-type LegacyShapes = HashMap<String, Range<usize>>;
+/// The `style` value that places each of a legacy drawing part's shapes, by
+/// the shape's ID. `None` for a shape in a `v:group`, whose place is in the
+/// group's own units, and for one with no `style`.
+type LegacyShapes = HashMap<String, Option<Range<usize>>>;
 
-const UNREADABLE: &str = "an embedded object here has a legacy drawing the engine cannot read; saving the deck in PowerPoint removes it";
-// PowerPoint asks to repair an object left with neither a picture nor the
-// legacy shape that stood for one.
-const PICTURELESS: &str = "an embedded object here has no picture besides its legacy drawing; saving the deck in PowerPoint gives it one";
+const LEGACY_LOCK: &str = "an embedded object here has a legacy drawing the engine cannot edit; saving the deck in PowerPoint removes it";
 
 /// The legacy drawing parts a slide relates to, and their shapes. `None`
-/// when one cannot be read as XML: PowerPoint still draws from such a part,
-/// but the engine cannot splice it.
+/// when the engine cannot edit one: it cannot be read as XML, though
+/// PowerPoint still draws from it, or another slide uses it too.
 fn legacy_parts(package: &Package, slide: &str) -> Option<(Vec<PartXml>, Vec<LegacyShapes>)> {
     let parts = (package.relationships(slide).iter())
         .filter(|rel| rel.rel_type == REL_VML_DRAWING && !rel.external)
-        .map(|rel| read_part(package, rel.part.as_deref()?).ok())
+        .map(|rel| {
+            let part = rel.part.as_deref()?;
+            let shared = package.related_elsewhere(part, slide);
+            read_part(package, part).ok().filter(|_| !shared)
+        })
         .collect::<Option<Vec<PartXml>>>()?;
     let shapes = (parts.iter())
         .map(|part| {
@@ -654,10 +684,13 @@ fn legacy_parts(package: &Package, slide: &str) -> Option<(Vec<PartXml>, Vec<Leg
             let shapes = (doc.descendants())
                 .filter(|n| xml::is(*n, VML, "shape"))
                 .flat_map(|n| {
+                    let grouped = n.ancestors().any(|a| xml::is(a, VML, "group"));
+                    let style = n.attribute_node("style").filter(|_| !grouped);
+                    let style = style.map(|style| style.range_value());
                     let ids = [n.attribute("id"), n.attribute((OFFICE, "spid"))];
                     ids.into_iter()
                         .flatten()
-                        .map(move |id| (id.to_string(), n.range()))
+                        .map(move |id| (id.to_string(), style.clone()))
                 })
                 .collect();
             Some(shapes)
@@ -689,6 +722,7 @@ impl ShapeReader<'_> {
             ordinal: self.ordinal,
             kind,
             name: None,
+            hidden: false,
             placeholder: None,
             xfrm: Xfrm {
                 own: None,
@@ -704,20 +738,34 @@ impl ShapeReader<'_> {
             children: Vec::new(),
             look: Look::default(),
             embedded: None,
+            object_image: None,
+            selected: Vec::new(),
             frame_lock: None,
         };
         if kind == ShapeKind::Opaque {
             shape.element = Some(xml::display_name(el));
+            if let Some(branch) = compat::replacement(el) {
+                let ordinal = std::mem::take(&mut self.ordinal);
+                shape.selected = self.children(branch);
+                self.ordinal = ordinal;
+            }
+            // No command reaches an object in there, so no group holding it
+            // can take the object's legacy shape along.
+            let legacy = self.embedded(el).map(|e| !e.legacy.is_empty());
+            shape.frame_lock = legacy.unwrap_or(true).then_some(LEGACY_LOCK);
             return shape;
         }
 
-        let non_visual = xml::elements(el).find(|e| e.tag_name().name().starts_with("nv"));
+        let non_visual = compat::elements(el).find(|e| e.tag_name().name().starts_with("nv"));
         if let Some(nv) = non_visual {
-            shape.name = xml::child(nv, P, "cNvPr")
+            let named = compat::child(nv, P, "cNvPr");
+            shape.hidden =
+                named.is_some_and(|c| matches!(c.attribute("hidden"), Some("1" | "true")));
+            shape.name = named
                 .and_then(|c| c.attribute("name"))
                 .filter(|name| !name.is_empty())
                 .map(str::to_string);
-            let ph = xml::child(nv, P, "nvPr").and_then(|p| xml::child(p, P, "ph"));
+            let ph = compat::child(nv, P, "nvPr").and_then(|p| compat::child(p, P, "ph"));
             shape.placeholder = ph.map(|ph| SourcePlaceholder {
                 kind: ph.attribute("type").unwrap_or("obj").to_string(),
                 index: ph
@@ -731,70 +779,81 @@ impl ShapeReader<'_> {
             });
         }
 
-        shape.xfrm = match kind {
-            ShapeKind::Graphic => match xml::child(el, P, "xfrm") {
-                Some(xfrm) => read_xfrm(xfrm),
-                None => Xfrm {
-                    own: None,
-                    site: XfrmSite::Locked("the frame states no offset and size"),
+        let properties = match kind {
+            ShapeKind::Graphic => None,
+            ShapeKind::Group => compat::child(el, P, "grpSpPr"),
+            _ => compat::child(el, P, "spPr"),
+        };
+        let stated = match kind {
+            ShapeKind::Graphic => compat::child(el, P, "xfrm"),
+            _ => properties.and_then(|p| compat::child(p, A, "xfrm")),
+        };
+        shape.xfrm = match (stated, properties) {
+            (Some(xfrm), _) => read_xfrm(xfrm),
+            (None, Some(properties)) => Xfrm {
+                own: None,
+                site: XfrmSite::Insert {
+                    properties: properties.range(),
+                    a: Prefix::at(properties, A, "a"),
                 },
             },
-            _ => {
-                let name = if kind == ShapeKind::Group {
-                    "grpSpPr"
-                } else {
-                    "spPr"
-                };
-                match xml::child(el, P, name) {
-                    Some(properties) => match xml::child(properties, A, "xfrm") {
-                        Some(xfrm) => read_xfrm(xfrm),
-                        None => Xfrm {
-                            own: None,
-                            site: XfrmSite::Insert {
-                                properties: properties.range(),
-                                a: Prefix::at(properties, A, "a"),
-                            },
-                        },
-                    },
-                    None => Xfrm {
-                        own: None,
-                        site: XfrmSite::Locked("the shape has no properties element"),
-                    },
-                }
-            }
+            (None, None) => Xfrm {
+                own: None,
+                site: XfrmSite::Locked(match kind {
+                    ShapeKind::Graphic => "the frame states no offset and size",
+                    _ => "the shape has no properties element",
+                }),
+            },
         };
+        let wrapped = match stated {
+            Some(xfrm) => (["off", "ext"].iter())
+                .any(|name| compat::child(xfrm, A, name).is_some_and(compat::wrapped)),
+            None => properties.is_some_and(|p| {
+                compat::wrapped(p) || xml::elements(p).any(|e| compat::stands_for(e, A, "xfrm"))
+            }),
+        };
+        if wrapped && !matches!(shape.xfrm.site, XfrmSite::Locked(_)) {
+            shape.xfrm.site = XfrmSite::Locked(WRAPPED_FRAME);
+        }
 
         shape.look = fill::look(el, &|rid| picture_part(self.package, self.part, rid));
         match kind {
             ShapeKind::Shape => shape.body = self.body(el),
             ShapeKind::Picture => {
-                shape.image = xml::child(el, P, "blipFill")
-                    .and_then(|fill| xml::child(fill, A, "blip"))
+                shape.image = compat::child(el, P, "blipFill")
+                    .and_then(|fill| compat::child(fill, A, "blip"))
                     .and_then(|blip| blip.attribute((R, "embed")))
                     .and_then(|rid| self.package.relationship(self.part, rid))
                     .and_then(|rel| rel.part.clone());
             }
             ShapeKind::Group => {
-                shape.child_space = xml::child(el, P, "grpSpPr")
-                    .and_then(|properties| xml::child(properties, A, "xfrm"))
+                shape.child_space = compat::child(el, P, "grpSpPr")
+                    .and_then(|properties| compat::child(properties, A, "xfrm"))
                     .and_then(child_space);
                 shape.children = self.children(el);
                 shape.frame_lock = shape.children.iter().find_map(|c| c.frame_lock);
             }
             ShapeKind::Graphic => {
-                let data =
-                    xml::child(el, A, "graphic").and_then(|g| xml::child(g, A, "graphicData"));
+                let data = compat::child(el, A, "graphic")
+                    .and_then(|g| compat::child(g, A, "graphicData"));
                 shape.graphic = data.and_then(|d| d.attribute("uri")).map(str::to_string);
                 if let Some(data) = data.filter(|_| shape.graphic.as_deref() == Some(OLE)) {
+                    shape.object_image = compat::elements(data)
+                        .find(|e| xml::is(*e, P, "oleObj"))
+                        .and_then(|object| compat::child(object, P, "pic"))
+                        .and_then(|pic| compat::child(pic, P, "blipFill"))
+                        .and_then(|fill| compat::child(fill, A, "blip"))
+                        .and_then(|blip| blip.attribute((R, "embed")))
+                        .and_then(|rid| picture_part(self.package, self.part, rid));
                     let embedded = self.embedded(data);
                     shape.frame_lock = embedded.as_ref().err().copied();
                     shape.embedded = embedded.ok();
                 }
-                if let Some(table) = data.and_then(|d| xml::child(d, A, "tbl")) {
+                if let Some(table) = data.and_then(|d| compat::child(d, A, "tbl")) {
                     shape.kind = ShapeKind::Table;
                     shape.table = Some(read_table(table));
                     let picture = |rid: &str| picture_part(self.package, self.part, rid);
-                    let body = |tc: Node| Some(self.text_body(tc, xml::child(tc, A, "txBody")?));
+                    let body = |tc: Node| Some(self.text_body(tc, compat::child(tc, A, "txBody")?));
                     shape.grid = Some(table::read(table, &picture, &body));
                 }
             }
@@ -809,32 +868,34 @@ impl ShapeReader<'_> {
     }
 
     /// Where an embedded object states itself besides its frame. An error
-    /// when its legacy shape cannot be removed, so its frame cannot be set.
+    /// when its legacy shape cannot be moved, so its frame cannot be set.
     fn embedded(&self, data: Node) -> Result<Embedded, &'static str> {
-        let objects: Vec<Node> = (data.descendants())
-            .filter(|n| xml::is(*n, P, "oleObj"))
-            .collect();
-        // Only a picture outside every Choice is one that a consumer that
-        // understands no Choice still has.
-        let pictured = (objects.iter())
-            .filter(|o| !o.ancestors().any(|a| xml::is(a, MC, "Choice")))
-            .any(|o| xml::child(*o, P, "pic").is_some());
         let mut embedded = Embedded::default();
-        for object in objects {
-            let frame = xml::child(object, P, "pic")
-                .and_then(|pic| xml::child(pic, P, "spPr"))
-                .and_then(|properties| xml::child(properties, A, "xfrm"));
-            embedded.fallbacks.extend(frame.map(read_xfrm));
+        for object in (data.descendants()).filter(|n| xml::is(*n, P, "oleObj")) {
+            let pictures = object.descendants().filter(|n| xml::is(*n, P, "pic"));
+            let frames = pictures.filter_map(|pic| {
+                let properties = compat::child(pic, P, "spPr")?;
+                compat::child(properties, A, "xfrm").map(read_xfrm)
+            });
+            embedded.fallbacks.extend(frames);
             let Some(spid) = object.attribute("spid") else {
                 continue;
             };
-            if !pictured {
-                return Err(PICTURELESS);
-            }
-            let legacy = self.legacy.ok_or(UNREADABLE)?;
-            for (i, shapes) in legacy.iter().enumerate() {
-                let found = shapes.get(spid).map(|range| (i, range.clone()));
-                if let Some(found) = found.filter(|found| !embedded.legacy.contains(found)) {
+            for (i, shapes) in self.legacy.ok_or(LEGACY_LOCK)?.iter().enumerate() {
+                let Some(style) = shapes.get(spid) else {
+                    continue;
+                };
+                // One legacy shape cannot be where two objects are.
+                let others = (data.document().descendants())
+                    .filter(|n| xml::is(*n, P, "oleObj") && !n.ancestors().any(|a| a == data));
+                let shared = others
+                    .filter_map(|other| shapes.get(other.attribute("spid")?))
+                    .any(|other| other == style);
+                if shared {
+                    return Err(LEGACY_LOCK);
+                }
+                let found = (i, style.clone().ok_or(LEGACY_LOCK)?);
+                if !embedded.legacy.contains(&found) {
                     embedded.legacy.push(found);
                 }
             }
@@ -843,11 +904,17 @@ impl ShapeReader<'_> {
     }
 
     fn body(&self, sp: Node) -> Option<Body> {
-        let Some(body) = xml::child(sp, P, "txBody") else {
+        let Some(body) = compat::child(sp, P, "txBody") else {
             // A text body follows the properties and the style.
             let before = xml::elements(sp)
-                .filter(|e| xml::is(*e, P, "spPr") || xml::is(*e, P, "style"))
+                .filter(|e| {
+                    ["spPr", "style"]
+                        .iter()
+                        .any(|name| compat::stands_for(*e, P, name))
+                })
                 .last()?;
+            let modelled = !compat::wrapped(sp)
+                && xml::elements(sp).all(|e| !compat::stands_for(e, P, "txBody"));
             return Some(Body {
                 site: BodySite::Insert {
                     at: before.range().end,
@@ -856,7 +923,10 @@ impl ShapeReader<'_> {
                 paragraphs: Vec::new(),
                 leaves: Vec::new(),
                 seed: Vec::new(),
-                lock: (!self.slide).then_some(NOT_A_SLIDE),
+                lock: match self.slide {
+                    true => (!modelled).then_some(UNMODELLED_TEXT),
+                    false => Some(NOT_A_SLIDE),
+                },
                 a: Prefix::at(sp, A, "a"),
                 levels: Levels::default(),
                 font: style::font_ref(sp),
@@ -874,58 +944,49 @@ impl ShapeReader<'_> {
         let mut leaves = Vec::new();
         let mut seed = Vec::new();
         let mut declares = false;
+        let mut modelled = !compat::wrapped(body)
+            && xml::elements(body).all(|e| TEXT_BODY.iter().any(|name| xml::is(e, A, name)));
         let declared_here = |node: Node| {
             node.parent()
                 .is_some_and(|p| !node.namespaces().eq(p.namespaces()))
         };
-        for p in xml::elements(body).filter(|e| xml::is(*e, A, "p")) {
+        for p in compat::elements(body).filter(|e| xml::is(*e, A, "p")) {
             declares |= declared_here(p);
             if !paragraphs.is_empty() {
                 seed.push(Item::Mark(Some(paragraphs.len() as u32)));
             }
             let (mut properties, mut end) = (None, None);
             let (mut paragraph_style, mut end_style) = Default::default();
+            if let Some(el) = compat::child(p, A, "pPr") {
+                properties = Some(el.range());
+                paragraph_style = style::paragraph(el);
+            }
+            if let Some(el) = compat::child(p, A, "endParaRPr") {
+                end = Some(el.range());
+                end_style = style::run(el);
+            }
             for child in xml::elements(p) {
-                if xml::is(child, A, "pPr") {
-                    properties = Some(child.range());
-                    paragraph_style = style::paragraph(child);
+                if (PARAGRAPH_PROPERTIES.iter()).any(|name| xml::is(child, A, name)) {
                     continue;
                 }
-                if xml::is(child, A, "endParaRPr") {
-                    end = Some(child.range());
-                    end_style = style::run(child);
-                    continue;
-                }
+                modelled &=
+                    !(PARAGRAPH_PROPERTIES.iter()).any(|name| compat::stands_for(child, A, name));
                 let n = leaves.len() as u32;
-                let shown = || {
-                    xml::child(child, A, "t")
-                        .map(xml::character_data)
-                        .unwrap_or_default()
-                };
-                let kind = match (child.tag_name().namespace(), child.tag_name().name()) {
-                    (Some(A), "r") => LeafKind::Run(shown()),
-                    (Some(A), "br") => LeafKind::Break,
-                    (Some(A), "fld") => LeafKind::Field(shown()),
-                    _ => LeafKind::Opaque(xml::display_name(child)),
-                };
-                match &kind {
+                let leaf = leaf(child);
+                match &leaf.kind {
                     LeafKind::Run(text) => {
+                        modelled &= xml::elements(child)
+                            .all(|e| xml::is(e, A, "rPr") || xml::is(e, A, "t"));
                         seed.extend(text.chars().map(|c| Item::Char(c, Basis::Leaf(n))));
                     }
                     _ => seed.push(Item::Leaf(n)),
                 }
                 // A run's properties are copied without the run, so they
                 // cannot lean on a namespace the run declares.
-                if !matches!(kind, LeafKind::Opaque(_)) {
+                if !matches!(leaf.kind, LeafKind::Opaque(_)) {
                     declares |= declared_here(child);
                 }
-                let run_properties = xml::child(child, A, "rPr");
-                leaves.push(Leaf {
-                    kind,
-                    range: child.range(),
-                    properties: run_properties.map(|r| r.range()),
-                    style: run_properties.map(style::run).unwrap_or_default(),
-                });
+                leaves.push(leaf);
             }
             paragraphs.push(SourceParagraph {
                 range: p.range(),
@@ -942,6 +1003,8 @@ impl ShapeReader<'_> {
             Some("the text body has no paragraph")
         } else if declares {
             Some("the text declares namespaces below its text body")
+        } else if !modelled {
+            Some(UNMODELLED_TEXT)
         } else {
             None
         };
@@ -957,26 +1020,74 @@ impl ShapeReader<'_> {
             seed,
             lock,
             a: Prefix::at(body, A, "a"),
-            levels: (xml::child(body, A, "lstStyle"))
+            levels: (compat::child(body, A, "lstStyle"))
                 .map(Levels::read)
                 .unwrap_or_default(),
             font: style::font_ref(sp),
-            placement: (xml::child(body, A, "bodyPr"))
+            placement: (compat::child(body, A, "bodyPr"))
                 .map(Placement::read)
                 .unwrap_or_default(),
         }
     }
 }
 
+/// The text a run or field holds.
+fn shown_text(el: Node) -> String {
+    compat::child(el, A, "t")
+        .map(xml::character_data)
+        .unwrap_or_default()
+}
+
+/// A run, break, field or other markup in a paragraph.
+fn leaf(el: Node) -> Leaf {
+    let kind = match (el.tag_name().namespace(), el.tag_name().name()) {
+        (Some(A), "r") => LeafKind::Run(shown_text(el)),
+        (Some(A), "br") => LeafKind::Break,
+        (Some(A), "fld") => LeafKind::Field(shown_text(el)),
+        _ => LeafKind::Opaque(xml::display_name(el)),
+    };
+    let properties = compat::child(el, A, "rPr");
+    let selected = (compat::replacement(el)
+        .into_iter()
+        .flat_map(compat::elements))
+    .map(leaf);
+    Leaf {
+        kind,
+        range: el.range(),
+        properties: properties.map(|r| r.range()),
+        style: properties.map(style::run).unwrap_or_default(),
+        selected: selected.filter(shows).collect(),
+    }
+}
+
+/// Whether a leaf shows anything in a line.
+fn shows(leaf: &Leaf) -> bool {
+    match &leaf.kind {
+        LeafKind::Run(text) => !text.is_empty(),
+        LeafKind::Break | LeafKind::Field(_) => true,
+        LeafKind::Opaque(_) => false,
+    }
+}
+
+/// What a text body holds.
+const TEXT_BODY: [&str; 3] = ["bodyPr", "lstStyle", "p"];
+
+/// What a paragraph holds besides its text.
+const PARAGRAPH_PROPERTIES: [&str; 2] = ["pPr", "endParaRPr"];
+
+const UNMODELLED_TEXT: &str = "the text holds markup the engine does not model";
+
+const WRAPPED_FRAME: &str = "the frame is inside markup the engine does not edit";
+
 pub(crate) const NOT_A_SLIDE: &str = "layouts and masters are not editable";
 
 fn read_xfrm(xfrm: Node) -> Xfrm {
     let pair = |name: &str, x: &str, y: &str| {
-        let el = xml::child(xfrm, A, name)?;
+        let el = compat::child(xfrm, A, name)?;
         let value = |name: &str| {
             let mut attributes = el.attributes();
             let attribute = attributes.find(|a| a.namespace().is_none() && a.name() == name)?;
-            Some((attribute.value().parse().ok()?, attribute.range_value()))
+            Some((xml::emu(attribute.value())?, attribute.range_value()))
         };
         let ((x, at_x), (y, at_y)) = (value(x)?, value(y)?);
         Some(([x, y], [at_x, at_y]))
@@ -1003,10 +1114,7 @@ fn read_xfrm(xfrm: Node) -> Xfrm {
 
 fn child_space(xfrm: Node) -> Option<Rect> {
     let value = |name: &str, attribute: &str| -> Option<i64> {
-        xml::child(xfrm, A, name)?
-            .attribute(attribute)?
-            .parse()
-            .ok()
+        xml::emu(compat::child(xfrm, A, name)?.attribute(attribute)?)
     };
     Some(Rect {
         x: value("chOff", "x")?,
@@ -1018,25 +1126,24 @@ fn child_space(xfrm: Node) -> Option<Rect> {
 
 fn read_table(table: Node) -> Vec<Vec<Vec<String>>> {
     let cell = |cell: Node| {
-        let body = xml::child(cell, A, "txBody");
-        let paragraphs = body.into_iter().flat_map(xml::elements);
+        let body = compat::child(cell, A, "txBody");
+        let paragraphs = body.into_iter().flat_map(compat::elements);
         paragraphs
             .filter(|p| xml::is(*p, A, "p"))
             .map(|p| {
-                p.descendants()
-                    .filter(|n| xml::is(*n, A, "t") || xml::is(*n, A, "br"))
-                    .map(|n| match n.tag_name().name() {
-                        "br" => "\n".to_string(),
-                        _ => xml::character_data(n),
+                compat::elements(p)
+                    .map(|inline| match xml::is(inline, A, "br") {
+                        true => "\n".to_string(),
+                        false => shown_text(inline),
                     })
                     .collect()
             })
             .collect()
     };
-    xml::elements(table)
+    compat::elements(table)
         .filter(|row| xml::is(*row, A, "tr"))
         .map(|row| {
-            xml::elements(row)
+            compat::elements(row)
                 .filter(|c| xml::is(*c, A, "tc"))
                 .map(cell)
                 .collect()

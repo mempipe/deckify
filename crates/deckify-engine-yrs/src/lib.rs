@@ -26,8 +26,9 @@ use yrs::{
 };
 
 /// The shared state's format. Replicas of different formats cannot share a
-/// session.
-pub const FORMAT: &str = "deckify-engine.yrs/1";
+/// session. Edits name places in the seed by number, so an engine that reads
+/// other text, or locks other text, in the same bytes needs a new one.
+pub const FORMAT: &str = "deckify-engine.yrs/2";
 
 /// Every replica writes the seed as this client, so the seeds of two replicas
 /// opened from the same bytes are the same items.
@@ -314,7 +315,8 @@ impl Replica {
     }
 
     /// Takes another replica's update. Updates can arrive in any order and
-    /// more than once.
+    /// more than once. An update names neither its format nor its base, so
+    /// the caller must keep replicas that differ in either apart.
     pub fn apply_update(&mut self, update: &[u8]) -> Result<(), ReplicaError> {
         let update = Update::decode_v1(update).map_err(|e| ReplicaError::Update(e.to_string()))?;
         self.state = None;

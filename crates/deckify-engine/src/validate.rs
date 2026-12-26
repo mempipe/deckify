@@ -11,6 +11,7 @@ use std::io::{Cursor, Read};
 use serde::Serialize;
 use zip::ZipArchive;
 
+use crate::compat;
 use crate::package::{
     ContentTypes, REL_OFFICE_DOCUMENT, REL_SLIDE, REL_SLIDE_LAYOUT, Relationship,
     is_presentation_type, parse_rels, source_part_for,
@@ -255,11 +256,11 @@ fn slide_list_issues(
     let Ok(doc) = xml::parse(part, &text.text) else {
         return issues;
     };
-    let Some(list) = xml::child(doc.root_element(), xml::P, "sldIdLst") else {
+    let Some(list) = compat::child(doc.root_element(), xml::P, "sldIdLst") else {
         return issues;
     };
     let mut seen = HashSet::new();
-    for entry in xml::elements(list).filter(|e| xml::is(*e, xml::P, "sldId")) {
+    for entry in compat::elements(list).filter(|e| xml::is(*e, xml::P, "sldId")) {
         let id = entry.attribute("id").unwrap_or_default();
         match id.parse::<u32>() {
             Ok(n) if crate::import::SLIDE_IDS.contains(&n) => {

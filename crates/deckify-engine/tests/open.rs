@@ -222,3 +222,51 @@ fn what_is_not_a_readable_presentation_is_refused() {
     let broken = patched(&basic, "ppt/slides/slide1.xml", "</p:sld>", "");
     assert!(matches!(Base::open(&broken), Err(OpenError::Xml { .. })));
 }
+
+#[test]
+fn a_deck_that_requires_a_namespace_the_engine_does_not_understand_is_refused() {
+    let part = "ppt/slides/slide1.xml";
+    let open = |root: &str, wrapper: [&str; 2]| {
+        let bytes = patched(
+            &fixture("basic.pptx"),
+            part,
+            "<p:sld ",
+            &format!(
+                r#"<p:sld xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:x="urn:example:unknown" {root} "#
+            ),
+        );
+        let bytes = patched(
+            &bytes,
+            part,
+            "</p:spTree>",
+            &format!("{}{}</p:spTree>", wrapper[0], wrapper[1]),
+        );
+        Base::open(&bytes).err().map(|e| e.to_string())
+    };
+    let none = ["", ""];
+    let refusal = open(r#"mc:MustUnderstand="p x""#, none).unwrap();
+    assert!(refusal.contains(part), "{refusal}");
+    assert!(refusal.contains("urn:example:unknown"), "{refusal}");
+    assert_eq!(open(r#"mc:MustUnderstand="p""#, none), None);
+
+    // It counts only in what a consumer processes.
+    let choice = [
+        r#"<mc:AlternateContent><mc:Choice Requires="x" mc:MustUnderstand="x"/><mc:Fallback>"#,
+        "</mc:Fallback></mc:AlternateContent>",
+    ];
+    assert_eq!(open("", choice), None);
+    let fallback = [
+        r#"<mc:AlternateContent><mc:Choice Requires="x"/><mc:Fallback mc:MustUnderstand="x">"#,
+        "</mc:Fallback></mc:AlternateContent>",
+    ];
+    assert!(open("", fallback).is_some());
+    let ignored = [r#"<x:wrap mc:MustUnderstand="x">"#, "</x:wrap>"];
+    assert_eq!(open(r#"mc:Ignorable="x""#, ignored), None);
+    let unwrapped = r#"mc:Ignorable="x" mc:ProcessContent="x:wrap""#;
+    assert!(open(unwrapped, ignored).is_some());
+    let extension = [
+        r#"<p:extLst><p:ext uri="u"><x:thing mc:MustUnderstand="x"/>"#,
+        "</p:ext></p:extLst>",
+    ];
+    assert_eq!(open("", extension), None);
+}
