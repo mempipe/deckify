@@ -1591,19 +1591,15 @@ fn paragraphs(styles: &Styles, body: &TextBody, html: &mut String) {
                     write!(html, r#"<br data-start="{}"/>"#, inline.start).expect("a string");
                 }
                 // What stands in for markup is one character of the text, as
-                // a field is.
+                // a field is, even when it shows nothing.
                 InlineKind::Opaque => {
-                    let selected = styles.selected(inline.basis);
-                    if selected.is_empty() {
-                        continue;
-                    }
                     write!(
                         html,
                         r#"<span data-start="{}" data-field="">"#,
                         inline.start
                     )
                     .expect("a string");
-                    for leaf in selected {
+                    for leaf in styles.selected(inline.basis) {
                         match &leaf.kind {
                             LeafKind::Run(text) | LeafKind::Field(text) => write!(
                                 html,

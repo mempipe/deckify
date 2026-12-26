@@ -2202,22 +2202,29 @@ fn alternate_content_around_a_groups_properties_counts_as_one_shape() {
 }
 
 #[test]
-fn a_line_ends_as_what_alternate_content_shows_does() {
+fn a_line_draws_what_alternate_content_shows_in_it() {
     let empty = r#"<a:pPr lvl="1"/><a:endParaRPr lang="en-US"/>"#;
-    let page = |content: &str| {
-        let line = format!(
-            r#"<a:pPr><a:buChar char="@"/></a:pPr>{}"#,
-            fallback(content)
-        );
+    let page = |line: &str| {
+        let line = format!(r#"<a:pPr><a:buChar char="@"/></a:pPr>{line}"#);
         let bytes = patched(&fixture("basic.pptx"), SLIDE_2, empty, &line);
         drawn(&Session::open(&bytes)).swap_remove(1)
     };
-    assert!(!page("<a:r><a:t/></a:r>").contains('@'));
-    assert!(page(r#"<a:fld id="{0}" type="x"><a:t/></a:fld>"#).contains('@'));
-    // Nor does an empty run set the size of the line it is in.
+    let text = "<a:r><a:t>Line</a:t></a:r>";
+    let nothing = "<a:r><a:t/></a:r>";
+    assert!(!page(&fallback(nothing)).contains('@'));
+    let field = r#"<a:fld id="{0}" type="x"><a:t/></a:fld>"#;
+    assert!(page(&fallback(field)).contains('@'));
+    let ends_in_break = page(&fallback(&format!("{text}<a:br/>")));
+    assert!(ends_in_break.contains("<br/></span><br/></p>"));
+    // An empty run does not set the size of the line it is in.
     let big = r#"<a:r><a:rPr sz="9000"/><a:t/></a:r>"#;
-    assert!(!page(&format!("{big}<a:r><a:t>Line</a:t></a:r>")).contains("90px"));
-    assert!(page("<a:r><a:t>Line</a:t></a:r><a:br/>").contains("<br/></span><br/></p>"));
+    assert!(!page(&fallback(&format!("{big}{text}"))).contains("90px"));
+    // What shows nothing still marks its one character, so an editor can put
+    // a caret on either side of it.
+    for nothing in [nothing, ""] {
+        let page = page(&format!("{text}{}", fallback(nothing)));
+        assert!(page.contains(r#"<span data-start="4" data-field=""></span>"#));
+    }
 }
 
 /// Part 3 removes an ignorable element with what it holds (§9.4).
@@ -2255,7 +2262,17 @@ fn an_element_inside_alternate_content_draws_as_it_does_outside_it() {
     // is numbered one higher.
     let unnumbered = |s: &Session| {
         let numbers = ["data-shape=", "data-paragraph=", "data-start="];
-        let pages = drawn(s).join("\"");
+        let drawing = drawn(s).join("\"");
+        // What marks the character where nothing shows.
+        let (open, close) = (r#"<span data-start=""#, r#"" data-field=""></span>"#);
+        let mut parts = drawing.split(open);
+        let mut pages = parts.next().unwrap().to_string();
+        for part in parts {
+            match part.split_once(close) {
+                Some((start, rest)) if start.parse::<u32>().is_ok() => pages.push_str(rest),
+                _ => pages.extend([open, part]),
+            }
+        }
         let pieces: Vec<&str> = pages.split('"').collect();
         (pieces.windows(2))
             .filter(|pair| !numbers.iter().any(|name| pair[0].ends_with(name)))
