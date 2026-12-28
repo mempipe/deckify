@@ -17,7 +17,9 @@ Proposed: awaiting operator approval.
 
 - **Text typed inside the range by someone else takes its formatting,** because the text lands between the two ends.
 - **Undo removes both ends,** so it takes back that command and nothing else. A value another person set at the same time then shows.
-- **Deleting text leaves the ends where they are.** Someone else may be typing between them.
+- **Deleting the last text a range holds deletes its ends too.** Otherwise text typed there later, or on the next line, would take formatting nobody can see. D3 has the one exception.
+  - Text someone else types in the range at the same time stays, without its formatting.
+  - Undoing the deletion brings the text back with its formatting. If someone else had set it, their undo no longer takes it back, as with text they typed.
 - **A range whose end has not arrived sets nothing.** Updates can arrive in any order.
 
 The ends are not part of the text. Offsets in commands and in the inspection count characters, as before.
@@ -56,7 +58,11 @@ Proposed: awaiting operator approval.
 
 00001 D6 says typed text takes the formatting of the character before it, or of the first character at the start of a paragraph. The engine now also puts it next to that character, inside every range that holds it.
 
-An empty paragraph has no such character. `format_text` on one sets how text typed there will look. A paragraph whose formatted text was all deleted keeps that formatting too, as does one started by Enter after formatted text.
+An empty paragraph has no such character. `format_text` on one sets how text typed there will look.
+
+**A line that is emptied and typed again looks as commands made its first character look.** So the ranges that held its first character stay when its text is deleted. Making one word in the middle of a line bold does not make the retyped line bold.
+
+**Enter at the end of a line goes on with what commands set there.** Formatting from the file does not go on: 00001 D6 gives an empty paragraph the file's end properties. Bold red text that is red in the file and was made bold here is followed by a bold line that is not red. Enter inside a line leaves each half with its own ranges.
 
 ### D4 — An export changes only the properties a command set
 
@@ -71,9 +77,10 @@ A formatted run gets its own copy of its source properties, with the values that
 | Size | `sz`, in hundredths of a point |
 | Colour | One `a:solidFill` in place of whatever stated the text's fill. A theme colour is an `a:schemeClr`, so it follows the theme |
 
-- **A line break and a field in the range are formatted too.** A break's size sets how tall its line is, and a field shows text. Markup the engine does not model is left as it is.
+- **A line break and a field in the range are formatted too.** A break's size sets how tall its line is in PowerPoint. The drawing does not show that, except in an empty line. A field shows text. Markup the engine does not model is left as it is.
 - **A paragraph's end properties change only when the paragraph is empty.** They then set its line's height and how text typed there looks.
 - **A paragraph no command reached is still copied as it was.**
+- **Text whose fill is stated inside alternate content cannot be edited,** under 00014 D8. Writing a colour would drop the markup around the old one, and anything else in it. No sample deck has such text.
 
 ### D5 — The inspection says how text looks
 
@@ -81,12 +88,12 @@ Proposed: awaiting operator approval.
 
 Overturns: 00003 D1, for the inspection, which it leaves as it was.
 
-An agent cannot change formatting it cannot see, and the toolbar has to show it. Each run and field on a slide now has `formatting`, and so does an empty paragraph. It is the result of the text's own properties, its layout, its master, the theme and the commands, as the drawing shows it.
+An agent cannot change formatting it cannot see, and the toolbar has to show it. Everything in a paragraph on a slide now has `formatting`, and so does an empty paragraph. For a line break or unknown markup, it is how text typed after it would look. It is the result of the text's own properties, its layout, its master, the theme and the commands, as the drawing shows it.
 
 - **`color` is the colour drawn,** as six digits. `theme_color` names the theme's colour when the text takes one unchanged.
 - **`size` is before any shrinking to fit** the text's shape.
-- **A link reads as it is drawn,** underlined and in the theme's link colour. A colour set on a link is saved, and does not show.
-- **Each master lists `theme_colors`,** the colours to choose from. A slide or layout that renames the theme's colours is not covered. No sample deck does so.
+- **A link reads as it is drawn,** underlined and in the theme's link colour, and says that it is a link. An underline or colour set on it is saved, and does not show. So the editor's two controls are off on a link, and say why.
+- **Each master lists `theme_colors`,** the colours to choose from. A layout or slide that renames them lists its own, and the nearest list holds, as in the drawing. Two sample decks have slides on such layouts.
 
 **What it costs.** The slides' part of the inspection grows from 8,294 to 9,638 bytes for `python-pptx.pptx`, and from 25,793 to 26,469 for `opc-PB001-Input1.pptx`. Layouts and masters, which are most of an inspection (#2), do not report their text's look.
 
@@ -106,7 +113,8 @@ With only a caret there is no text to format. The editor holds what was set and 
 
 - **Nobody else sees it before something is typed.** Formatting nothing would put a fact in the shared state that no one can see or remove.
 - **An empty paragraph is the exception.** It holds its own formatting (D3), so setting it there is an edit, as in PowerPoint.
-- **Pressing Enter first also forgets it.** The new paragraph takes the formatting of the text before the caret.
+- **Pressing Enter first also forgets it.** The new paragraph goes on as D3 says.
+- **Someone else's edit does not move the selection off its text.** The editor finds the text again after each redraw, so a colour chosen while a collaborator types goes where it was meant to. A caret keeps its place the same way.
 
 ### D8 — A mixed selection turns on
 
