@@ -9,7 +9,7 @@ The goal is the outcome in the [intent](intent.md). The decisions are in the [sp
 3. **The inspection** says how text looks, and lists the theme's colours (D5). Done.
 4. **The editor's `format` module:** how a selection looks, and the commands that format it. Done.
 5. **The toolbar's controls and the keys** (D7, D8). Done.
-6. **PowerPoint reads the same formatting.** `scripts/powerpoint_check.py` now writes a formatted copy of each deck and compares. Not run yet: macOS has to allow the terminal to write in PowerPoint's folder, which takes a click.
+6. **PowerPoint reads the same formatting.** `scripts/powerpoint_check.py` writes a formatted copy of each deck and compares. Done.
 
 ## What is verified, and by what
 
@@ -28,7 +28,12 @@ The goal is the outcome in the [intent](intent.md). The decisions are in the [sp
 | Only what was asked for changes | `crates/deckify-engine/tests/format.rs`. `fixtures.rs` formats every paragraph of all 26 decks, and reads the same look after reopening |
 | People can format together | `crates/deckify-engine-yrs/tests/format.rs` runs every row of D2's table. `pairs.rs` runs 8,649 pairs of edits. `demo:browser`, with two tabs |
 | Undo takes back one's own formatting | `demo:browser`, and `crates/deckify-engine-yrs/tests/format.rs` |
-| PowerPoint opens the export and reads the same formatting | **Not verified.** See step 6 |
+| PowerPoint opens the export and reads the same formatting | `python3 scripts/powerpoint_check.py`, PowerPoint 16.118, on 2026-12-29: 175 copies of the 26 decks, none failed. 23 of them are the formatted copies, one for each deck with text to format |
 | Every check passes | `moon run demo:browser` and `moon check --all` |
 
 Safari and Firefox were not tried.
+
+PowerPoint's scripting limits two of its comparisons:
+
+- **Size, in text that shrinks to fit its shape.** PowerPoint gives the size after shrinking, and the inspection before. The check accepts a smaller size there. 12 shapes in four decks read smaller.
+- **Colour and underline, on a link.** PowerPoint gives the formatting saved on the link, and the inspection how the link is drawn. The check leaves them out. By hand, on two decks: PowerPoint gives what was set.
