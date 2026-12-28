@@ -9,7 +9,8 @@ control it. With no arguments it runs every deck under fixtures/.
 
 For each deck it writes the original and several edited copies with the
 `deckify` command line, opens each in PowerPoint through AppleScript, and
-reads back the slides, and each top-level shape's frame and text. A deck
+reads back the slides, and each top-level shape's frame and text. In the
+copy with formatted text it also reads how that text looks. A deck
 fails when PowerPoint does not open it within the time limit, which is what
 a prompt to repair or an error looks like from here, or when PowerPoint reads
 something other than what `deckify inspect` reads. PowerPoint is restarted
@@ -64,7 +65,17 @@ on run argv
 						set t to content of text range of text frame of sh
 					end if
 				end try
-				set buf to buf & i & fs & j & fs & (left position of sh) & fs & (top of sh) & fs & (width of sh) & fs & (height of sh) & fs & hasText & fs & t & rs
+				set looks to ""
+				if (count of argv) > 1 and t is not "" then
+					set ps to text range of text frame of sh
+					repeat with k from 1 to count of text flows of paragraph 1 of ps
+						set flow to text flow k of paragraph 1 of ps
+						set f to font of flow
+						set {r, g, b} to font color of f
+						set looks to looks & (text length of flow) & " " & (bold of f) & " " & (italic of f) & " " & (underline of f) & " " & (font size of f) & " " & r & " " & g & " " & b & linefeed
+					end repeat
+				end if
+				set buf to buf & i & fs & j & fs & (left position of sh) & fs & (top of sh) & fs & (width of sh) & fs & (height of sh) & fs & hasText & fs & t & fs & looks & rs
 			end repeat
 		end repeat
 		close p saving no
@@ -158,6 +169,27 @@ def frame_edits(deck):
     return commands
 
 
+def format_edits(deck):
+    """Sets everything on the first half of each shape's first paragraph, and
+    turns everything off on the rest of it."""
+    commands = []
+    for shape in shapes(deck):
+        body = shape.get("text")
+        if not body or body["support"] != "editable":
+            continue
+        paragraph = body["paragraphs"][0]
+        length = len(paragraph["text"])
+        if not length:
+            continue
+        half = (length + 1) // 2
+        on = {"bold": True, "italic": True, "underline": True, "size": 31.5, "color": {"theme": "accent2"}}
+        off = {"bold": False, "italic": False, "underline": False, "size": 14, "color": {"rgb": "12AB34"}}
+        for start, end, look in ((0, half, on), (half, length, off)):
+            if start < end:
+                commands.append({"type": "format_text", "paragraph": paragraph["id"], "start": start, "end": end, **look})
+    return commands
+
+
 def slide_edits(deck):
     slides = [slide["id"] for slide in deck["slides"]]
     commands = [{"type": "add_slide", "layout": layout["id"], "after": slides[0] if slides else None} for layout in deck["layouts"][:6]]
@@ -172,8 +204,8 @@ def variants(source, work):
     original = work / f"{source.stem}.original.pptx"
     shutil.copyfile(source, original)
     yield "original", original
-    plans = {"text": text_edits(deck), "frames": frame_edits(deck), "slides": slide_edits(deck)}
-    plans["all"] = plans["text"] + plans["frames"] + plans["slides"]
+    plans = {"text": text_edits(deck), "format": format_edits(deck), "frames": frame_edits(deck), "slides": slide_edits(deck)}
+    plans["all"] = plans["format"] + plans["text"] + plans["frames"] + plans["slides"]
     for name, commands in plans.items():
         out = work / f"{source.stem}.{name}.pptx"
         if not commands or not apply_accepted(source, commands, out, name):
@@ -200,10 +232,10 @@ def restart():
     time.sleep(1)
 
 
-def read(path):
+def read(path, looks=False):
     """What PowerPoint reads, or the reason it did not open the deck."""
     try:
-        done = subprocess.run(["osascript", "-e", READ, str(path)], capture_output=True, timeout=120)
+        done = subprocess.run(["osascript", "-e", READ, str(path), *(["looks"] if looks else [])], capture_output=True, timeout=120)
     except subprocess.TimeoutExpired:
         return None, "PowerPoint did not answer in 120 seconds"
     # Bytes, because text mode would turn a paragraph's return into a newline.
@@ -224,6 +256,29 @@ def expected_text(body):
             return None
         paragraphs.append(paragraph["text"].replace("\n", "\x0b"))
     return "\r".join(paragraphs)
+
+
+def expected_looks(paragraph):
+    """How each UTF-16 unit of a paragraph looks to the engine. None for one
+    that is not in a run or a field."""
+    text = paragraph["text"]
+    looks = []
+    for inline, after in zip(paragraph["inlines"], paragraph["inlines"][1:] + [{"start": len(text)}]):
+        look = inline.get("formatting")
+        if look:
+            rgb = tuple(bytes.fromhex(look["color"]))
+            look = (*(look.get(name, False) for name in ("bold", "italic", "underline")), look["size"], rgb)
+        looks += [look] * (len(text[inline["start"]:after["start"]].encode("utf-16-le")) // 2)
+    return looks
+
+
+def seen_looks(rows):
+    looks = []
+    for row in rows.splitlines():
+        length, bold, italic, underline, size, *rgb = row.split(" ")
+        flags = (value == "true" for value in (bold, italic, underline))
+        looks += [(*flags, float(size.replace(",", ".")), tuple(map(int, rgb)))] * int(length)
+    return looks
 
 
 def differences(deck, seen):
@@ -254,6 +309,11 @@ def differences(deck, seen):
                 ours = expected_text(body)
                 if ours is not None and row[7] != ours:
                     out.append(f"{shape['id']}: text {row[7]!r} in PowerPoint, {ours!r} in the engine")
+                if ours and row[8]:
+                    looks = zip(seen_looks(row[8]), expected_looks(body["paragraphs"][0]))
+                    wrong = next(((a, b) for a, b in looks if b and a != b), None)
+                    if wrong:
+                        out.append(f"{shape['id']}: text looks {wrong[0]} in PowerPoint, {wrong[1]} in the engine")
     return out
 
 
@@ -272,7 +332,7 @@ def main():
             print(source.relative_to(ROOT) if source.is_relative_to(ROOT) else source)
             for name, path in variants(source, pathlib.Path(work)):
                 checked += 1
-                seen, reason = read(path)
+                seen, reason = read(path, looks=name == "format")
                 if seen is None:
                     failed += 1
                     print(f"  {name}: NOT OPENED: {reason}")
