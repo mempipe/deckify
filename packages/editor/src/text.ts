@@ -4,6 +4,7 @@
 // is then a place: a paragraph and an offset in Unicode scalar values, as the
 // engine counts them. An edit at a selection becomes engine commands.
 
+import type { TextFormat } from "./format.ts";
 import type { Command, NodeId, TextBody } from "./types.ts";
 
 export interface Place {
@@ -12,7 +13,8 @@ export interface Place {
 }
 
 export type Edit =
-  | { kind: "insert"; text: string }
+  /** Puts text in place of the selection, with `format` set on it. */
+  | { kind: "insert"; text: string; format?: TextFormat }
   | { kind: "split" }
   /** Removes the selection, or the character before a caret. */
   | { kind: "backward" }
@@ -28,6 +30,16 @@ export interface Planned {
 /** The length of `text` in Unicode scalar values. */
 export const length = (text: string): number => [...text].length;
 
+/** Two places in the order of the text: the first and last paragraph they are in, and where in each. */
+export function ordered(body: TextBody, start: Place, end: Place) {
+  const index = (place: Place) => body.paragraphs.findIndex((p) => p.id === place.paragraph);
+  const [a, b] = [index(start), index(end)];
+  if (a < 0 || b < 0) return undefined;
+  return a > b || (a === b && start.offset > end.offset)
+    ? { first: b, last: a, from: end.offset, to: start.offset }
+    : { first: a, last: b, from: start.offset, to: end.offset };
+}
+
 /**
  * The commands that make `edit` at the selection from `start` to `end`, in
  * `body`. Undefined when the edit changes nothing, such as Backspace at the
@@ -35,13 +47,12 @@ export const length = (text: string): number => [...text].length;
  */
 export function plan(body: TextBody, start: Place, end: Place, edit: Edit): Planned | undefined {
   const order = body.paragraphs.map((p) => p.id);
-  const index = (place: Place) => order.indexOf(place.paragraph);
-  if (index(start) > index(end) || (index(start) === index(end) && start.offset > end.offset)) {
-    [start, end] = [end, start];
-  }
   const text = (i: number) => body.paragraphs[i].text;
-  const [first, last] = [index(start), index(end)];
-  if (first < 0 || last < 0) return undefined;
+  const selection = ordered(body, start, end);
+  if (!selection) return undefined;
+  const { first, last } = selection;
+  start = { paragraph: order[first], offset: selection.from };
+  end = { paragraph: order[last], offset: selection.to };
 
   const collapsed = first === last && start.offset === end.offset;
   if (collapsed && edit.kind === "backward") {
@@ -66,6 +77,10 @@ export function plan(body: TextBody, start: Place, end: Place, edit: Edit): Plan
       if (!whole && lines.length === 1) return collapsed ? undefined : removed;
       const commands: Command[] = [...removed.commands];
       if (whole) commands.push({ type: "insert_text", at, text: whole });
+      if (whole && edit.format) {
+        commands.push({ type: "format_text", paragraph: at.paragraph, start: at.offset, end: at.offset + length(whole), ...edit.format });
+      }
+      const firstSplit = commands.length;
       // Text may not hold a line ending, so each pasted line after the first
       // is split off. Splitting from the end keeps the earlier offsets.
       let offset = at.offset + length(whole);
@@ -74,7 +89,6 @@ export function plan(body: TextBody, start: Place, end: Place, edit: Edit): Plan
         commands.push({ type: "split_paragraph", at: { paragraph: at.paragraph, offset } });
       }
       const tail = length(lines[lines.length - 1]);
-      const firstSplit = removed.commands.length + (whole ? 1 : 0);
       return {
         commands,
         // The engine names what each command made as the batch leaves it. The

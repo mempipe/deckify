@@ -20,12 +20,15 @@ import {
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactElement,
-  type ReactNode,
+  type RefObject,
 } from "react";
 import { deckFonts, type DeckFont } from "../fonts.ts";
+import { formatted, formatting, look, whole, type TextFormat } from "../format.ts";
 import { VIEW_ONLY, type DeckSession, type Presence } from "../session.ts";
 import { domAt, placeAt, plan, type Edit, type Place } from "../text.ts";
 import type { Command, Deck, NodeId, Shape, Slide } from "../types.ts";
+import { Button, Gate } from "./Button.tsx";
+import { FormatControls, type SelectedText } from "./FormatControls.tsx";
 
 export interface DeckEditorProps {
   session: DeckSession;
@@ -42,6 +45,8 @@ export interface DeckEditorProps {
 }
 
 const EMU_PER_POINT = 12700;
+
+const SHORTCUTS: Record<string, "bold" | "italic" | "underline"> = { b: "bold", i: "italic", u: "underline" };
 
 export function DeckEditor(props: DeckEditorProps): ReactElement {
   const toasts = useMemo(() => Toast.createToastManager(), []);
@@ -89,6 +94,10 @@ function Editor({ session, mode = "edit", fileName, presence, fonts, notice }: D
   const index = Math.max(0, deck.slides.findIndex((slide) => slide.id === current));
   const slide = deck.slides[index] as Slide | undefined;
   const viewOnly = mode === "view" || !session.canEdit;
+  const [text, setText] = useState<SelectedText>();
+  const format = useRef<((change: TextFormat) => void) | null>(null);
+  const layout = deck.layouts.find((layout) => layout.id === slide?.layout);
+  const theme = deck.masters.find((master) => master.id === layout?.master)?.theme_colors ?? [];
   const why = viewOnly ? (session.canEdit ? "Viewing changes nothing" : VIEW_ONLY) : undefined;
 
   /** Applies a batch, and says why when the engine refuses it. Returns what each command made. */
@@ -126,9 +135,18 @@ function Editor({ session, mode = "edit", fileName, presence, fonts, notice }: D
     if (!viewOnly && !session.redo()) notice("Nothing to redo");
   };
 
-  const history = (event: KeyboardEvent) => {
+  const shortcut = (event: KeyboardEvent) => {
     if (viewOnly || event.defaultPrevented || event.nativeEvent.isComposing || event.altKey || !(event.metaKey || event.ctrlKey)) return;
+    // A field in the toolbar undoes its own typing.
+    if (event.target instanceof HTMLInputElement) return;
     const key = event.key.toLowerCase();
+    const property = SHORTCUTS[key];
+    // On a Mac, Control with a letter moves the caret.
+    const command = /^(Mac|iP)/.test(navigator.platform) ? event.metaKey : event.ctrlKey;
+    if (property && command && !event.shiftKey && text?.look) {
+      event.preventDefault();
+      return format.current?.({ [property]: text.look[property] !== true });
+    }
     if (key !== "z" && key !== "y") return;
     event.preventDefault();
     if (key === "y" || event.shiftKey) redo();
@@ -136,7 +154,7 @@ function Editor({ session, mode = "edit", fileName, presence, fonts, notice }: D
   };
 
   return (
-    <div className="deckify-editor" data-mode={viewOnly ? "view" : "edit"} onKeyDown={history}>
+    <div className="deckify-editor" data-mode={viewOnly ? "view" : "edit"} onKeyDown={shortcut}>
       <Toolbar.Root className="deckify-toolbar">
         <Menu.Root modal={false}>
           <Gate reason={why}>
@@ -183,6 +201,8 @@ function Editor({ session, mode = "edit", fileName, presence, fonts, notice }: D
           <Redo2 size={16} aria-hidden />
         </Button>
         <Toolbar.Separator className="deckify-separator" />
+        <FormatControls text={text} reason={why} theme={theme} format={(change) => format.current?.(change)} />
+        <Toolbar.Separator className="deckify-separator" />
         <Button name="download" label="Download" onClick={download}>
           <Download size={16} aria-hidden />
         </Button>
@@ -197,6 +217,8 @@ function Editor({ session, mode = "edit", fileName, presence, fonts, notice }: D
             viewOnly={viewOnly}
             apply={apply}
             notice={notice}
+            select={setText}
+            format={format}
           />
         ) : (
           <div className="deckify-stage deckify-empty">This deck has no slides.</div>
@@ -221,44 +243,6 @@ function useFonts(given: readonly DeckFont[] = []) {
   const fonts = useMemo(() => deckFonts(JSON.parse(list)), [list]);
   useLayoutEffect(() => fonts.add(), [fonts]);
   return fonts;
-}
-
-function Gate({ reason, children }: { reason?: string; children: ReactElement }) {
-  return (
-    <Tooltip.Root disabled={!reason}>
-      <Tooltip.Trigger render={children} />
-      <Tooltip.Portal>
-        <Tooltip.Positioner className="deckify-positioner" sideOffset={6}>
-          <Tooltip.Popup className="deckify-tooltip">{reason}</Tooltip.Popup>
-        </Tooltip.Positioner>
-      </Tooltip.Portal>
-    </Tooltip.Root>
-  );
-}
-
-function Button(props: { name: string; label: string; reason?: string; onClick(): void; children: ReactNode }) {
-  return (
-    <Tooltip.Root>
-      <Tooltip.Trigger
-        render={
-          <Toolbar.Button
-            className="deckify-button"
-            data-deckify={props.name}
-            aria-label={props.label}
-            disabled={!!props.reason}
-            onClick={props.onClick}
-          >
-            {props.children}
-          </Toolbar.Button>
-        }
-      />
-      <Tooltip.Portal>
-        <Tooltip.Positioner className="deckify-positioner" sideOffset={6}>
-          <Tooltip.Popup className="deckify-tooltip">{props.reason ?? props.label}</Tooltip.Popup>
-        </Tooltip.Positioner>
-      </Tooltip.Portal>
-    </Tooltip.Root>
-  );
 }
 
 // The page's text styles must not reach a drawing. `all` leaves direction out.
@@ -354,6 +338,34 @@ function shapes(slide: Slide): Map<NodeId, Shape> {
   return all;
 }
 
+/** Two places in a text body: where a selection starts, and where it was taken to. */
+interface Selected {
+  anchor: Place;
+  focus: Place;
+}
+
+/** What the browser has selected, when it is drawn text in `host`. */
+function selectedIn(host: Element | null): Selected | undefined {
+  const selection = getSelection();
+  if (!selection?.anchorNode || !selection.focusNode || !host?.contains(selection.anchorNode)) return undefined;
+  const anchor = placeAt(selection.anchorNode, selection.anchorOffset);
+  const focus = placeAt(selection.focusNode, selection.focusOffset);
+  return anchor && focus && { anchor, focus };
+}
+
+/** What is selected in the text being edited. `typing` is formatting set at a caret, for what is typed there. */
+interface Chosen extends Selected {
+  typing?: TextFormat;
+}
+
+const samePlace = (a: Place, b: Place) => a.paragraph === b.paragraph && a.offset === b.offset;
+
+/** `was`, unless the browser now has something else selected. */
+function latest(was: Chosen | null, now: Selected | undefined): Chosen | null {
+  if (!now || (was && samePlace(was.anchor, now.anchor) && samePlace(was.focus, now.focus))) return was;
+  return now;
+}
+
 /** The slide being edited, drawn by the engine, with handles and text editing on it. */
 function Stage(props: {
   slide: Slide;
@@ -361,8 +373,12 @@ function Stage(props: {
   viewOnly: boolean;
   apply(commands: Command[]): (NodeId | null)[] | undefined;
   notice(message: string): void;
+  /** Called with the text that formatting would change, each time it changes. */
+  select(text: SelectedText | undefined): void;
+  /** Set to what formats that text. */
+  format: RefObject<((change: TextFormat) => void) | null>;
 }) {
-  const { slide, svg, viewOnly, apply, notice } = props;
+  const { slide, svg, viewOnly, apply, notice, select } = props;
   const stage = useRef<HTMLDivElement>(null);
   const drawing = useRef<HTMLDivElement>(null);
   const byId = useMemo(() => shapes(slide), [slide]);
@@ -371,7 +387,9 @@ function Stage(props: {
   const [box, setBox] = useState<Box | null>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
   /** A local edit sets the next caret. Otherwise preserve the selection just before a redraw. */
-  const pending = useRef<{ anchor: Place; focus: Place } | null>(null);
+  const pending = useRef<Selected | null>(null);
+  /** Kept while a toolbar control has the focus. */
+  const [chosen, setChosen] = useState<Chosen | null>(null);
   /** Where a double-click asked for the caret, found once editing has removed the selection's cover. */
   const clicked = useRef<{ x: number; y: number } | null>(null);
   /** Where a composition started, which the composed text replaces. */
@@ -431,15 +449,50 @@ function Stage(props: {
       if (anchor && focus) selection?.setBaseAndExtent(anchor.node, anchor.offset, focus.node, focus.offset);
     }
     return () => {
-      if (!pending.current && document.activeElement === host && selection?.anchorNode && selection.focusNode) {
-        const anchor = placeAt(selection.anchorNode, selection.anchorOffset);
-        const focus = placeAt(selection.focusNode, selection.focusOffset);
-        if (anchor && focus) pending.current = { anchor, focus };
-      }
+      if (!pending.current && document.activeElement === host) pending.current = selectedIn(host) ?? null;
       host.removeAttribute("contenteditable");
       host.removeAttribute("spellcheck");
     };
   }, [editing, svg, redraws, element]);
+
+  useEffect(() => {
+    if (!editing) return;
+    const changed = () => {
+      if (composing.current) return;
+      const now = selectedIn(element(editing));
+      setChosen((was) => latest(was, now));
+    };
+    document.addEventListener("selectionchange", changed);
+    return () => document.removeEventListener("selectionchange", changed);
+  }, [editing, element]);
+
+  const text = shape?.text;
+  const range = useMemo(() => (editing ? chosen : text?.paragraphs.length ? whole(text) : null), [editing, chosen, text]);
+  const selectedText = useMemo((): SelectedText | undefined => {
+    if (!text) return undefined;
+    if (text.support !== "editable") return { reason: text.reason ?? "This text cannot be edited" };
+    const found = range ? look(text, range.anchor, range.focus) : undefined;
+    return { look: found && formatted(found, chosen?.typing ?? {}) };
+  }, [text, range, chosen]);
+  useEffect(() => {
+    select(selectedText);
+    return () => select(undefined);
+  }, [select, selectedText]);
+
+  useEffect(() => {
+    props.format.current = (change) => {
+      // The browser reports a new selection a moment after it is made, and a shortcut can come first.
+      const at: Chosen | null = editing ? latest(chosen, selectedIn(element(editing))) : range;
+      if (!text || !at) return;
+      const commands = formatting(text, at.anchor, at.focus, change);
+      if (commands.length) apply(commands);
+      else if (editing) setChosen({ ...at, typing: { ...at.typing, ...change } });
+      // Back to the slide, with the same text selected, even when it is drawn as it was.
+      if (editing) pending.current = at;
+      else stage.current?.focus({ preventScroll: true });
+      setRedraws((n) => n + 1);
+    };
+  });
 
   /** The engine's text body of the shape being edited. */
   const body = editing ? byId.get(editing)?.text : undefined;
@@ -453,6 +506,7 @@ function Stage(props: {
     if (made) {
       const place = planned.caret(made);
       pending.current = { anchor: place, focus: place };
+      setChosen(pending.current);
     } else setRedraws((n) => n + 1);
   };
 
@@ -472,7 +526,7 @@ function Stage(props: {
       case "insertReplacementText":
       case "insertFromPaste":
       case "insertFromDrop":
-        return edit(start, end, { kind: "insert", text });
+        return edit(start, end, { kind: "insert", text, format: chosen?.typing });
       case "insertParagraph":
         return edit(start, end, { kind: "split" });
       case "insertLineBreak":
@@ -503,7 +557,7 @@ function Stage(props: {
       // The browser changed the drawing as it composed: draw it again from
       // the engine, then apply what was composed.
       setRedraws((n) => n + 1);
-      if (at && event.data) edit(at.start, at.end, { kind: "insert", text: event.data });
+      if (at && event.data) edit(at.start, at.end, { kind: "insert", text: event.data, format: chosen?.typing });
     };
     host.addEventListener("beforeinput", listener);
     host.addEventListener("compositionstart", started);
@@ -539,6 +593,7 @@ function Stage(props: {
     const hit = shapeAt(event);
     if (editing && hit?.id === editing) return;
     setEditing(null);
+    setChosen(null);
     setSelected(hit?.id ?? null);
   };
 
@@ -549,6 +604,7 @@ function Stage(props: {
     clicked.current = { x: event.clientX, y: event.clientY };
     setSelected(hit.id);
     setEditing(hit.id);
+    setChosen(null);
   };
 
   /** How many EMU of the shape's own space one stage pixel is, across and down. */

@@ -71,7 +71,7 @@ The controls are [Base UI](https://base-ui.com)'s, which have no look of their o
 
 - **Custom properties.** Colours, fonts, the radius and the shadows are `--deckify-*` properties, listed at the top of `styles.css`. Set them on `:root`, because popups are drawn outside the editor's element.
 - **Class names.** Each part has a class, such as `deckify-toolbar`, `deckify-slides`, `deckify-stage`, `deckify-selection` and `deckify-toast`.
-- **Names.** Each toolbar control carries a `data-deckify` name, such as `add-slide`, `undo` or `download`.
+- **Names.** Each toolbar control carries a `data-deckify` name, such as `add-slide`, `undo`, `bold` or `download`.
 
 ## Modules
 
@@ -83,6 +83,7 @@ Without the component, a host builds its own interface on the modules:
 | `session` | `alone` and `connect`, and `DeckSession`, which applies commands, undoes and redoes, and reads the deck and its drawings |
 | `fonts` | `deckFonts`, which takes a host's list. Pass each of the session's drawings through its `draw` before showing it. Its `add` puts the fonts on the page, and returns a function that takes them off |
 | `text` | How a caret in the drawing maps to a paragraph and an offset, and how an edit at a selection becomes engine commands |
+| `format` | How the text at a selection looks, and the engine commands that change it |
 | `types`, `wire.generated` | The engine's commands and inspection. `wire.generated` is generated from `deckify schema` |
 | `collab-deps` | Yjs and the Hocuspocus provider, for a host that does not list them |
 | `react` | `DeckEditor` |

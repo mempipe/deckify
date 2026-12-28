@@ -238,6 +238,122 @@ await bullets.type("X");
 check(await bullets.run(`document.querySelector('${firstRun}').textContent.startsWith("XRevenue")`), "Home types before the first word in a bullet");
 bullets.close();
 
+// Formatting. The text box's paragraphs are "Bold plain", a line break and a field, "Second point" in red, and an empty one.
+const words = "slide:257/shape:2";
+const pen = await tab(`${base}?fixture=generated/basic.pptx`);
+await pen.until("the deck", "document.querySelectorAll('.deckify-slide').length === 3");
+await pen.click(".deckify-slide:nth-child(2)");
+await pen.until("slide 2", `!!document.querySelector('.deckify-drawing [data-shape="${words}"]')`);
+/** Each piece of the text that is drawn with a CSS property at a value. */
+const drawnWith = (property, value) =>
+  `[...document.querySelectorAll('.deckify-drawing [data-shape="${words}"] [data-start]')].filter((run) => run.textContent && getComputedStyle(run)[${JSON.stringify(property)}] === ${JSON.stringify(value)}).map((run) => run.textContent).join("|")`;
+const boldText = drawnWith("fontWeight", "700");
+const control = (name) => `document.querySelector('[data-deckify="${name}"]')`;
+const pressed = (name) => `${control(name)}.getAttribute("aria-pressed")`;
+/** Selects from one offset in a paragraph to another, over its drawn runs. */
+const selectText = (paragraph, from, to) => pen.run(`(() => {
+  const at = (offset) => {
+    const runs = [...document.querySelectorAll('.deckify-drawing [data-shape="${words}"] [data-paragraph]')][${paragraph}].querySelectorAll("[data-start]");
+    const run = [...runs].findLast((run) => run.textContent && Number(run.dataset.start) <= offset && (offset === 0 || Number(run.dataset.start) < offset));
+    return [run.firstChild, offset - Number(run.dataset.start)];
+  };
+  getSelection().setBaseAndExtent(...at(${from}), ...at(${to}));
+  return new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))));
+})()`);
+const selectedText = "getSelection().toString()";
+
+check(await pen.run(`${control("bold")}.hasAttribute("data-disabled")`), "with nothing selected, there is nothing to format");
+await pen.click(`.deckify-drawing [data-shape="${words}"] [data-paragraph]`);
+await pen.until("mixed text", `${pressed("bold")} === "mixed"`);
+check(true, "a shape with bold and plain text shows bold as mixed");
+await pen.click('[data-deckify="italic"]');
+await pen.until("italic text", `${pressed("italic")} === "true"`);
+check((await pen.run(drawnWith("fontStyle", "italic"))).endsWith("Second point"), "formatting a selected shape reaches all of its text");
+await pen.key("z", "KeyZ", 90, { modifiers: 4 });
+await pen.until("the undone italic", `${pressed("italic")} === "false"`);
+check(true, "one undo takes it back");
+
+await pen.click(`.deckify-drawing [data-shape="${words}"] [data-paragraph]`, 2);
+await pen.until("editing", "!!document.querySelector('.deckify-drawing [contenteditable=true]')");
+await selectText(1, 0, 6);
+await pen.until("plain text", `${pressed("bold")} === "false"`);
+await pen.click('[data-deckify="bold"]');
+await pen.until("bold text", `${pressed("bold")} === "true"`);
+check((await pen.run(boldText)).split("|").includes("Second"), "the toolbar formats part of a paragraph");
+check((await pen.run(selectedText)) === "Second", "the text stays selected");
+await pen.key("b", "KeyB", 66, { modifiers: 4 });
+await pen.until("plain text again", `${pressed("bold")} === "false"`);
+check(!(await pen.run(boldText)).includes("Second"), "Command-B takes it off again");
+for (const [key, name, property, value] of [["i", "italic", "fontStyle", "italic"], ["u", "underline", "textDecorationLine", "underline"]]) {
+  await pen.key(key, `Key${key.toUpperCase()}`, key.toUpperCase().charCodeAt(0), { modifiers: 4 });
+  await pen.until(name, `${pressed(name)} === "true"`);
+  check((await pen.run(drawnWith(property, value))).split("|").includes("Second"), `Command-${key.toUpperCase()} sets ${name}`);
+}
+
+// Size: typed, and chosen from the list.
+const sizeShown = `${control("size")}.value`;
+const before18 = await pen.run(sizeShown);
+await pen.click('[data-deckify="size"]');
+await pen.until("the sizes", "!!document.querySelector('.deckify-sizes')");
+await pen.type("33");
+await pen.key("Enter", "Enter", 13, { text: "\r" });
+await pen.until("a typed size", `${sizeShown} === "33" && document.activeElement.isContentEditable`);
+check((await pen.run(selectedText)) === "Second", `a typed size is set, and the text stays selected (${before18} to 33)`);
+await pen.click('[data-deckify="size"]');
+await pen.until("the sizes", "!!document.querySelector('.deckify-sizes .deckify-menu-item')");
+await pen.click(".deckify-sizes .deckify-menu-item:nth-child(3)");
+await pen.until("a chosen size", `${sizeShown} === "14" && document.activeElement.isContentEditable && !document.querySelector('.deckify-sizes')`);
+check((await pen.run(selectedText)) === "Second", "a size chosen from the list is set");
+await pen.click('[data-deckify="size"]');
+await pen.type("5000");
+await pen.key("Enter", "Enter", 13, { text: "\r" });
+await pen.until("a refusal", "!!document.querySelector('.deckify-toast')");
+check((await pen.run(sizeShown)) === "14", "a size the engine refuses is said in a toast, and the size stays");
+
+// Colour: the theme's, and any other.
+await pen.click('[data-deckify="color"]');
+await pen.until("the colours", "document.querySelectorAll('.deckify-swatch').length === 10");
+const accent = await pen.run("getComputedStyle(document.querySelector('[data-theme-color=accent2]')).backgroundColor");
+await pen.click("[data-theme-color=accent2]");
+await pen.until("the theme's colour", `(${drawnWith("color", accent)}).split("|").includes("Second") && document.activeElement.isContentEditable`);
+check((await pen.run(selectedText)) === "Second", "a theme colour is set, and the text stays selected");
+await pen.click('[data-deckify="color"]');
+await pen.until("the colour in use", "document.querySelector('[data-theme-color=accent2]')?.getAttribute('aria-pressed') === 'true'");
+check(true, "the theme colour in use is marked");
+await pen.run(`(() => {
+  const input = document.querySelector(".deckify-custom-color input");
+  input.value = "#12ab34";
+  input.dispatchEvent(new Event("change", { bubbles: true }));
+})()`);
+await pen.until("another colour", `(${drawnWith("color", "rgb(18, 171, 52)")}).split("|").includes("Second") && document.activeElement.isContentEditable`);
+check(true, "any other colour can be set");
+
+// At a caret, formatting waits for what is typed.
+await selectText(1, 12, 12);
+const drawnBefore = await pen.run(boldText);
+await pen.key("b", "KeyB", 66, { modifiers: 4 });
+await pen.until("bold for typing", `${pressed("bold")} === "true"`);
+check((await pen.run(boldText)) === drawnBefore, "formatting at a caret changes no text");
+await pen.type("s");
+await pen.type("!");
+await pen.until("typed text", `(${boldText}).split("|").includes("s!")`);
+check(true, "text typed there takes it");
+await pen.key("b", "KeyB", 66, { modifiers: 4 });
+await pen.until("plain typing", `${pressed("bold")} === "false"`);
+await selectText(1, 3, 3);
+await selectText(1, 14, 14);
+await pen.until("the caret's own look", `${pressed("bold")} === "true"`);
+check(true, "moving the caret forgets formatting that nothing was typed with");
+await pen.key("z", "KeyZ", 90, { modifiers: 4 });
+await pen.key("z", "KeyZ", 90, { modifiers: 4 });
+check((await pen.run(boldText)) === drawnBefore, "undo takes back typed text and its formatting together");
+await selectText(0, 0, 6);
+await pen.until("mixed text", `${pressed("bold")} === "mixed"`);
+await pen.click('[data-deckify="bold"]');
+await pen.until("bold text", `${pressed("bold")} === "true"`);
+check((await pen.run(boldText)).replaceAll("|", "").startsWith("Bold p"), "bold on mixed text makes all of it bold");
+pen.close();
+
 // Fonts. This deck's text is in Calibri, which the demo's Carlito stands in for.
 const calibri = `${base}?fixture=real-world/zenodo-6746-charts-and-tables.pptx`;
 const fetched = "performance.getEntriesByType('resource').map((r) => r.name.split('/').pop()).filter((name) => name.endsWith('.woff2'))";
@@ -345,6 +461,19 @@ await ada.send("Page.bringToFront");
 await ada.until("Bob's move", `(${frame(box)})[0] !== ${left}`);
 await ada.type("@");
 check(await ada.run(`${deckText(title)}[0] === "Second @slide!"`), "a collaborator moving another shape preserves the live caret");
+
+// Both format the same word at about the same time, each a different way.
+await bob.send("Page.bringToFront");
+await bob.click(`.deckify-drawing [data-shape="${title}"] [data-paragraph]`);
+await bob.click('[data-deckify="underline"]');
+await ada.send("Page.bringToFront");
+await ada.key("a", "KeyA", 65, { modifiers: 4, commands: ["selectAll"] });
+await ada.key("i", "KeyI", 73, { modifiers: 4 });
+const both = `[...document.querySelectorAll('.deckify-drawing [data-shape="${title}"] [data-start]')].every((run) => getComputedStyle(run).fontStyle === "italic" && getComputedStyle(run).textDecorationLine === "underline")`;
+await ada.until("both formats", both);
+await bob.send("Page.bringToFront");
+await bob.until("both formats", both);
+check(true, "two people's formatting of the same text is kept for both");
 const viewer = await tab(shared.replace(/&key=[0-9a-f]+/, ""));
 await viewer.until("the viewer", "document.querySelector('.deckify-editor')?.dataset.mode === 'view'");
 check(true, "a link without the key opens the deck view-only");
