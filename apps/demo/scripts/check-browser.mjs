@@ -46,9 +46,9 @@ process.on("exit", () => {
 });
 await chromeEndpoint(chrome, CHROME_PORT);
 
-/** A tab driven over the DevTools protocol. */
-async function tab(url) {
-  const target = await (await fetch(`http://127.0.0.1:${CHROME_PORT}/json/new?${encodeURIComponent(url)}`, { method: "PUT" })).json();
+/** A tab driven over the DevTools protocol. `before` is a script that runs before the page's own. */
+async function tab(url, before) {
+  const target = await (await fetch(`http://127.0.0.1:${CHROME_PORT}/json/new?${encodeURIComponent(before ? "about:blank" : url)}`, { method: "PUT" })).json();
   const socket = new WebSocket(target.webSocketDebuggerUrl);
   await new Promise((resolve) => socket.addEventListener("open", resolve, { once: true }));
   let id = 0;
@@ -80,6 +80,11 @@ async function tab(url) {
     const said = await run("[...document.querySelectorAll('.deckify-toast')].map((t) => t.textContent).join(' / ')").catch(() => "");
     throw new Error(`timed out waiting for ${what}${said ? `; the editor said: ${said}` : ""}`);
   };
+  if (before) {
+    await send("Page.enable");
+    await send("Page.addScriptToEvaluateOnNewDocument", { source: before });
+    await send("Page.navigate", { url });
+  }
   const mouse = async (type, x, y, clickCount = 1) =>
     send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount });
   const center = (selector) =>
@@ -125,7 +130,7 @@ const notices = await page.run(`(async () => {
   const link = document.querySelector('a[href$="NOTICES.txt"]');
   return link ? (await fetch(link.href)).text() : "";
 })()`);
-check(["Ecma International", "Microsoft Corporation", "## react ", "## lucide-react ", "Steve Canny", "Mempipe Source License 1.0"]
+check(["Ecma International", "Microsoft Corporation", "## react ", "## lucide-react ", "## @fontsource/carlito ", "Steve Canny", "Mempipe Source License 1.0"]
   .every((name) => notices.includes(name)), "the demo links to the engine, bundle, sample and project licenses");
 await page.click(".deckify-slide:nth-child(2)");
 await page.until("slide 2", `!!document.querySelector('.deckify-drawing [data-shape="${title}"]')`);
@@ -212,6 +217,65 @@ await bullets.key("Home", "Home", 36, { commands: ["moveToBeginningOfLine"] });
 await bullets.type("X");
 check(await bullets.run(`document.querySelector('${firstRun}').textContent.startsWith("XRevenue")`), "Home types before the first word in a bullet");
 bullets.close();
+
+// Fonts. This deck's text is in Calibri, which the demo's Carlito stands in for.
+const calibri = `${base}?fixture=real-world/zenodo-6746-charts-and-tables.pptx`;
+const fetched = "performance.getEntriesByType('resource').map((r) => r.name.split('/').pop()).filter((name) => name.endsWith('.woff2'))";
+/** The lines a paragraph is laid out on, in the slide being edited or in the list. */
+const lines = (root, start) => `(() => {
+  const paragraph = [...(${root}).querySelectorAll("[data-paragraph]")].find((p) => p.textContent.startsWith(${JSON.stringify(start)}));
+  const walker = document.createTreeWalker(paragraph, NodeFilter.SHOW_TEXT);
+  const found = [];
+  let bottom = -Infinity;
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    for (let i = 0; i < node.length; i++) {
+      const range = document.createRange();
+      range.setStart(node, i);
+      range.setEnd(node, i + 1);
+      const rect = range.getBoundingClientRect();
+      if (rect.width && rect.bottom > bottom + rect.height / 2) {
+        found.push("");
+        bottom = rect.bottom;
+      }
+      found[found.length - 1] += node.data[i];
+    }
+  }
+  return found.map((line) => line.trim());
+})()`;
+const third = "document.querySelector('.deckify-slide:nth-child(3) .deckify-slide-picture').shadowRoot";
+const aim = "To see impact";
+// PowerPoint's own lines, with Calibri.
+const inPowerPoint = ["To see impact of hypofractionated radiotherapy in", "breast cancer patients."].join("|");
+const open = async (before) => {
+  const page = await tab(calibri, before);
+  await page.until("the Calibri deck", "document.querySelectorAll('.deckify-slide').length === 19");
+  await page.click(".deckify-slide:nth-child(3)");
+  await page.until("slide 3", `document.querySelector('.deckify-drawing')?.textContent.includes(${JSON.stringify(aim)})`);
+  await page.run("document.fonts.ready.then(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true)))))");
+  return page;
+};
+
+const lacking = await open();
+check((await lacking.run(lines("document.querySelector('.deckify-drawing')", aim))).join("|") === inPowerPoint, "a missing font's alternative breaks lines as PowerPoint does");
+check((await lacking.run(lines(third, aim))).join("|") === inPowerPoint, "the slide list breaks them the same");
+const files = await lacking.run(fetched);
+check(files.length > 0 && files.every((name) => name.startsWith("carlito-latin-")), `only the files the text needs are fetched (${files.length} of 28)`);
+check(await lacking.run(`(() => {
+  const width = (font) => {
+    const text = Object.assign(document.createElement("span"), { textContent: "To see impact of radiotherapy" });
+    text.style.cssText = "position:absolute;font:40px " + font;
+    document.body.append(text);
+    const { width } = text.getBoundingClientRect();
+    text.remove();
+    return width;
+  };
+  return width("Calibri, monospace") === width("monospace");
+})()`), "the page's own text in that font is drawn as before");
+lacking.close();
+
+const having = await open(`document.fonts.add(new FontFace("Calibri", "local(Georgia)"))`);
+check((await having.run(fetched)).length === 0, "nothing is fetched where the browser has the font");
+having.close();
 
 // Together.
 const ada = await tab(`${base}?fixture=generated/basic.pptx`);
