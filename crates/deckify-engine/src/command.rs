@@ -10,7 +10,7 @@ use crate::deck::{Deck, Frame, NodeId, Paragraph, Shape, ShapeKind, Slide, Suppo
 use crate::error::{EditError, PrepareError, Refusal};
 use crate::import::Base;
 use crate::read::read;
-use crate::state::{Basis, Format, Ink, Item, Position, RangeId, State, Write};
+use crate::state::{self, Basis, Format, Ink, Item, Position, RangeId, State, Write};
 use crate::style;
 use crate::xml;
 
@@ -242,11 +242,12 @@ fn one(
             if start == end {
                 return Ok((Vec::new(), None));
             }
-            // The ends of formatted ranges among the text stay, as others may
-            // be typing between them. The last stretch goes first, so the
-            // places before it hold.
-            let text_at = paragraph.span.text(items_of(shape));
-            let writes = (text_at[*start..*end].chunk_by(|a, b| a + 1 == *b))
+            let items = items_of(shape);
+            let text_at = paragraph.span.text(items);
+            let empties = end - start == text_at.len();
+            let gone = state::deleted(items, &text_at[*start..*end], empties);
+            // The last stretch goes first, so the places before it hold.
+            let writes = (gone.chunk_by(|a, b| a + 1 == *b))
                 .rev()
                 .map(|stretch| Write::TextRemove {
                     body: shape.id.0.clone(),
@@ -320,7 +321,7 @@ fn one(
             inside(paragraph, at.offset, at.offset)?;
             let write = Write::TextInsert {
                 body: shape.id.0.clone(),
-                index: paragraph.span.place(items_of(shape), at.offset),
+                index: paragraph.span.split(items_of(shape), at.offset),
                 items: vec![Item::Mark(paragraph.span.basis)],
             };
             let paragraphs = &shape.text.as_ref().expect("a text body").paragraphs;

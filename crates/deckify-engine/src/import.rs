@@ -980,6 +980,7 @@ impl ShapeReader<'_> {
             }
             if let Some(el) = compat::child(p, A, "endParaRPr") {
                 end = Some(run_site(el));
+                modelled &= !fill_wrapped(el);
                 end_style = style::run(el);
             }
             for child in xml::elements(p) {
@@ -990,6 +991,7 @@ impl ShapeReader<'_> {
                     !(PARAGRAPH_PROPERTIES.iter()).any(|name| compat::stands_for(child, A, name));
                 let n = leaves.len() as u32;
                 let leaf = leaf(child);
+                modelled &= !compat::child(child, A, "rPr").is_some_and(fill_wrapped);
                 match &leaf.kind {
                     LeafKind::Run(text) => {
                         modelled &= xml::elements(child)
@@ -1085,16 +1087,15 @@ fn run_site(properties: Node) -> RunSite {
         let found = attributes.find(|a| a.namespace().is_none() && a.name() == name);
         found.map(|a| a.range_value())
     };
-    let stands_for = |el: Node, names: &[&str]| names.iter().any(|n| compat::stands_for(el, A, n));
     RunSite {
         range: properties.range(),
         attributes: ["b", "i", "u", "sz"].map(value),
         fills: xml::elements(properties)
-            .filter(|el| stands_for(*el, &FILLS))
+            .filter(|el| is_fill(*el))
             .map(|el| el.range())
             .collect(),
         outline_end: xml::elements(properties)
-            .find(|el| stands_for(*el, &["ln"]))
+            .find(|el| compat::stands_for(*el, A, "ln"))
             .map(|el| el.range().end),
     }
 }
@@ -1108,6 +1109,17 @@ const FILLS: [&str; 6] = [
     "pattFill",
     "grpFill",
 ];
+
+fn is_fill(el: Node) -> bool {
+    FILLS.iter().any(|name| xml::is(el, A, name))
+}
+
+/// Whether run properties state a fill inside markup, which an edit would
+/// have to write anew.
+fn fill_wrapped(properties: Node) -> bool {
+    xml::elements(properties)
+        .any(|el| !is_fill(el) && FILLS.iter().any(|name| compat::stands_for(el, A, name)))
+}
 
 /// Whether a leaf shows anything in a line.
 fn shows(leaf: &Leaf) -> bool {

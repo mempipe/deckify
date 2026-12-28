@@ -406,9 +406,8 @@ pub(crate) fn color(el: Node) -> Option<Color> {
 }
 
 pub(crate) fn hex(value: &str) -> Option<[u8; 3]> {
-    let n = u32::from_str_radix(value, 16)
-        .ok()
-        .filter(|_| value.len() == 6)?;
+    let six = value.len() == 6 && value.bytes().all(|b| b.is_ascii_hexdigit());
+    let n = six.then(|| u32::from_str_radix(value, 16).ok())??;
     Some([(n >> 16) as u8, (n >> 8) as u8, n as u8])
 }
 

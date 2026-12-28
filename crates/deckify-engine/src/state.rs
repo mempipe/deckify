@@ -4,7 +4,7 @@
 //! reads a deck from the base and a snapshot, and answers a command with the
 //! writes it needs. Every key is a node ID.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::deck::ThemeColor;
 use crate::error::Corrupt;
@@ -308,17 +308,58 @@ impl Span {
             }
         }
     }
+
+    /// Where in the sequence the mark that splits the paragraph at `offset`
+    /// goes. The text after it keeps its ranges, and takes no others. At the
+    /// end of the text, the new paragraph goes on in the ranges of the last
+    /// character.
+    pub(crate) fn split(&self, items: &[Item], offset: usize) -> usize {
+        let at = self.place(items, offset);
+        let next = self.text(items).get(offset).copied().unwrap_or(at);
+        let ended = items[at..next]
+            .iter()
+            .rposition(|item| matches!(item, Item::Close(_)));
+        at + ended.map_or(0, |i| i + 1)
+    }
 }
 
-/// How the ranges over a sequence set text to look before each of its items,
-/// and after the last. A range whose end has not arrived yet sets nothing.
-pub(crate) fn formats(items: &[Item]) -> Vec<Format> {
+/// The range each `Open` starts, as where its two ends are in the sequence.
+/// Those whose end has not arrived are left out.
+fn ranges(items: &[Item]) -> impl Iterator<Item = (usize, usize)> {
     let ends: HashMap<RangeId, usize> = (items.iter().enumerate())
         .filter_map(|(i, item)| match item {
             Item::Close(id) => Some((*id, i)),
             _ => None,
         })
         .collect();
+    (items.iter().enumerate()).filter_map(move |(i, item)| match item {
+        Item::Open { id, .. } => ends.get(id).map(|end| (i, *end)).filter(|(i, end)| i < end),
+        _ => None,
+    })
+}
+
+/// What goes with the characters at `text` when a command deletes them: the
+/// ends of the ranges that then hold no text. When that empties the
+/// paragraph, the ranges of its first character stay, for what is typed there
+/// next.
+pub(crate) fn deleted(items: &[Item], text: &[usize], empties: bool) -> Vec<usize> {
+    let first = text[0];
+    let mut all = text.to_vec();
+    for (open, close) in ranges(items) {
+        let held = text.iter().filter(|i| (open..close).contains(i)).count();
+        let stays = empties && open < first;
+        if held > 0 && !stays && items[open..close].iter().filter(|i| i.shows()).count() == held {
+            all.extend([open, close]);
+        }
+    }
+    all.sort_unstable();
+    all
+}
+
+/// How the ranges over a sequence set text to look before each of its items,
+/// and after the last. A range whose end has not arrived yet sets nothing.
+pub(crate) fn formats(items: &[Item]) -> Vec<Format> {
+    let whole: HashSet<usize> = ranges(items).map(|(open, _)| open).collect();
     let mut out = Vec::with_capacity(items.len() + 1);
     // The range that holds over the others is last.
     let mut open: Vec<(u32, RangeId, Format)> = Vec::new();
@@ -326,7 +367,7 @@ pub(crate) fn formats(items: &[Item]) -> Vec<Format> {
     for (i, item) in items.iter().enumerate() {
         out.push(now);
         match item {
-            Item::Open { id, turn, format } if ends.get(id).is_some_and(|end| *end > i) => {
+            Item::Open { id, turn, format } if whole.contains(&i) => {
                 let at = open.partition_point(|(t, other, _)| (t, other) < (turn, id));
                 open.insert(at, (*turn, *id, *format));
             }

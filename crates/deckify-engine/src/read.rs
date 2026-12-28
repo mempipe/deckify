@@ -63,12 +63,11 @@ pub fn read(base: &Base, state: &State) -> Result<Deck, Corrupt> {
         let position = state.positions.get(id.as_str()).cloned();
         let mut shapes = shapes(base, state, &id, &slide.shapes, layout, true);
         let origins = slide.shapes.iter().map(Origin::Own);
-        cascade::describe(
-            &Scope::of(base, Some(i), slide.layout),
-            &mut shapes,
-            origins,
-        );
+        let scope = Scope::of(base, Some(i), slide.layout);
+        cascade::describe(&scope, &mut shapes, origins);
         slides.push(Slide {
+            theme_colors: (slide.color_map.as_ref())
+                .map(|_| cascade::swatches(scope.theme, scope.map)),
             shapes,
             support: Support::Editable,
             part: Some(slide.part.name.clone()),
@@ -94,6 +93,7 @@ pub fn read(base: &Base, state: &State) -> Result<Deck, Corrupt> {
         let origins = created_placeholders(&base.layouts[index]).map(Origin::Layout);
         cascade::describe(&Scope::of(base, None, Some(index)), &mut shapes, origins);
         slides.push(Slide {
+            theme_colors: None,
             shapes,
             support: Support::Editable,
             part: None,
@@ -121,12 +121,19 @@ pub fn read(base: &Base, state: &State) -> Result<Deck, Corrupt> {
                     part: master.part.clone(),
                     theme: master.theme.map(|t| NodeId(format!("theme:{}", t + 1))),
                     layouts: master.layouts.iter().map(|l| layout_id(*l)).collect(),
-                    theme_colors: cascade::swatches(base, master),
+                    theme_colors: cascade::swatches(
+                        master.theme.map(|t| &base.themes[t].style),
+                        Some(&master.color_map),
+                    ),
                 }
             })
             .collect(),
         layouts: (base.layouts.iter().enumerate())
             .map(|(i, layout)| Layout {
+                theme_colors: layout
+                    .color_map
+                    .as_ref()
+                    .map(|map| cascade::swatches(Scope::of(base, None, Some(i)).theme, Some(map))),
                 shapes: fixed(&layout_id(i), &layout.shapes),
                 id: layout_id(i),
                 support: Support::ReadOnly,

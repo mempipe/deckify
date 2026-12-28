@@ -114,6 +114,10 @@ pub struct Slide {
     pub part: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub layout: Option<NodeId>,
+    /// The theme's colours as this slide names them, when it renames them
+    /// itself. Otherwise its layout's or its master's hold.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub theme_colors: Option<Vec<ThemeSwatch>>,
     pub shapes: Vec<Shape>,
     #[serde(skip)]
     #[cfg_attr(feature = "schema", schemars(skip))]
@@ -231,6 +235,10 @@ pub struct TextFormatting {
     /// The theme's colour it takes, when it takes one unchanged.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub theme_color: Option<ThemeColor>,
+    /// Whether it is in a link, which is drawn underlined and in the theme's
+    /// link colour whatever is set on it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub link: bool,
 }
 
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -246,6 +254,10 @@ pub struct Layout {
     pub kind: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub master: Option<NodeId>,
+    /// The theme's colours as this layout names them, when it renames them
+    /// itself.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub theme_colors: Option<Vec<ThemeSwatch>>,
     pub shapes: Vec<Shape>,
 }
 
@@ -399,7 +411,8 @@ pub struct Inline {
     /// markup.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub text: String,
-    /// How a run or a field on a slide looks.
+    /// How a run or a field on a slide looks. For a line break or other
+    /// markup, how text typed after it would look.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub formatting: Option<TextFormatting>,
     /// What commands set, over the properties it takes.

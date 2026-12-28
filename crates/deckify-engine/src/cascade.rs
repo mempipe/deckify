@@ -4,8 +4,8 @@
 
 use std::collections::HashMap;
 
-use crate::deck::{InlineKind, Paragraph, Shape, TextFormatting, ThemeColor, ThemeSwatch};
-use crate::import::{Base, Body, Leaf, SourceLayout, SourceMaster, SourceShape};
+use crate::deck::{Paragraph, Shape, TextFormatting, ThemeColor, ThemeSwatch};
+use crate::import::{Base, Body, Leaf, SourceLayout, SourceShape};
 use crate::read::placeholder_sources;
 use crate::state::{Basis, Format, Ink};
 use crate::style::{
@@ -211,6 +211,7 @@ impl<'a> Styles<'a> {
                 ColorBase::Scheme(name) if color.modifiers.is_empty() => ThemeColor::named(&name),
                 _ => None,
             }),
+            link: run.link,
         }
     }
 
@@ -222,8 +223,8 @@ impl<'a> Styles<'a> {
     }
 }
 
-/// Says how the text of these shapes looks, in runs, fields and empty
-/// paragraphs.
+/// Says how the text of these shapes looks, in each inline and each empty
+/// paragraph.
 pub(crate) fn describe<'a>(
     scope: &Scope<'a>,
     shapes: &mut [Shape],
@@ -239,10 +240,8 @@ pub(crate) fn describe<'a>(
                     paragraph.formatting = Some(styles.formatting(&end));
                 }
                 for inline in &mut paragraph.inlines {
-                    if matches!(inline.kind, InlineKind::Run | InlineKind::Field) {
-                        let run = styles.run(inline.basis, &inline.format, &style);
-                        inline.formatting = Some(styles.formatting(&run));
-                    }
+                    let run = styles.run(inline.basis, &inline.format, &style);
+                    inline.formatting = Some(styles.formatting(&run));
                 }
             }
         }
@@ -253,13 +252,15 @@ pub(crate) fn describe<'a>(
     }
 }
 
-/// The colours of a master's theme, as the master names them.
-pub(crate) fn swatches(base: &Base, master: &SourceMaster) -> Vec<ThemeSwatch> {
-    let theme = master.theme.map(|t| &base.themes[t].style);
+/// A theme's colours, under the names `map` gives them.
+pub(crate) fn swatches(
+    theme: Option<&ThemeStyle>,
+    map: Option<&HashMap<String, String>>,
+) -> Vec<ThemeSwatch> {
     (ThemeColor::ALL.into_iter())
         .filter_map(|theme_color| {
             let color = style::set_color(Ink::Theme(theme_color));
-            let (rgb, _) = resolve(theme, Some(&master.color_map), &color)?;
+            let (rgb, _) = resolve(theme, map, &color)?;
             Some(ThemeSwatch {
                 theme: theme_color,
                 rgb: hex(rgb),

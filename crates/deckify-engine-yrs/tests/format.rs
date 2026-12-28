@@ -144,6 +144,31 @@ fn row_7_what_is_left_of_deleted_text_is_formatted_and_an_undo_brings_the_rest_b
 }
 
 #[test]
+fn deleted_formatted_text_comes_back_with_its_formatting() {
+    let delete =
+        json!({"type": "delete_text", "paragraph": format!("{BODY}/p:0"), "start": 0, "end": 5});
+    for delivery in DELIVERIES {
+        let mut session = Session::open("contract.pptx", delivery);
+        apply(&mut session.alice, json!([bold([1, 3], true)]));
+        session.sync();
+        apply(&mut session.bob, json!([delete]));
+        assert_eq!(text(&session.sync(), BODY), [""]);
+        assert!(session.bob.undo());
+        let deck = session.sync();
+        assert_eq!(text(&deck, BODY), ["abcde"]);
+        assert_eq!(bolded(&deck), "bc");
+    }
+    // Someone who did both takes back each in turn.
+    let mut session = Session::open("contract.pptx", Delivery::AliceFirst);
+    apply(&mut session.alice, json!([bold([1, 3], true)]));
+    apply(&mut session.alice, json!([delete]));
+    assert!(session.alice.undo());
+    assert_eq!(bolded(&session.sync()), "bc");
+    assert!(session.alice.undo());
+    assert_eq!(bolded(&session.sync()), "");
+}
+
+#[test]
 fn row_8_both_halves_of_a_paragraph_split_in_a_range_keep_its_formatting() {
     let split =
         json!({"type": "split_paragraph", "at": {"paragraph": format!("{BODY}/p:0"), "offset": 3}});

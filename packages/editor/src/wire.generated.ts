@@ -214,6 +214,11 @@ export interface Layout {
   part: string;
   shapes: Shape[];
   support: Support;
+  /**
+   * The theme's colours as this layout names them, when it renames them
+   * itself.
+   */
+  theme_colors?: ThemeSwatch[] | null;
 }
 export interface Shape {
   /**
@@ -345,6 +350,11 @@ export interface TextFormatting {
   color: string;
   italic?: boolean;
   /**
+   * Whether it is in a link, which is drawn underlined and in the theme's
+   * link colour whatever is set on it.
+   */
+  link?: boolean;
+  /**
    * In points, before any scale that shrinks the text to fit its shape.
    */
   size: number;
@@ -356,7 +366,8 @@ export interface TextFormatting {
 }
 export interface Inline {
   /**
-   * How a run or a field on a slide looks.
+   * How a run or a field on a slide looks. For a line break or other
+   * markup, how text typed after it would look.
    */
   formatting?: TextFormatting | null;
   id: NodeId;
@@ -372,6 +383,13 @@ export interface Inline {
    */
   text?: string;
 }
+export interface ThemeSwatch {
+  /**
+   * As six hexadecimal digits.
+   */
+  rgb: string;
+  theme: ThemeColor;
+}
 export interface Master {
   id: NodeId;
   layouts: NodeId[];
@@ -383,13 +401,6 @@ export interface Master {
    * The theme's colours as this master names them.
    */
   theme_colors: ThemeSwatch[];
-}
-export interface ThemeSwatch {
-  /**
-   * As six hexadecimal digits.
-   */
-  rgb: string;
-  theme: ThemeColor;
 }
 export interface Size {
   height: number;
@@ -404,6 +415,11 @@ export interface Slide {
   part?: string | null;
   shapes: Shape[];
   support: Support;
+  /**
+   * The theme's colours as this slide names them, when it renames them
+   * itself. Otherwise its layout's or its master's hold.
+   */
+  theme_colors?: ThemeSwatch[] | null;
 }
 export interface Theme {
   id: NodeId;

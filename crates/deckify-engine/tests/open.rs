@@ -69,7 +69,7 @@ fn a_slide_holds_its_shapes_with_their_kind_frame_and_text() {
         json!([
             {"id": "slide:257/shape:2/p:0/r:0", "kind": "run", "support": "editable", "start": 0, "text": "Bold", "formatting": {"bold": true, "size": 18.0, "color": "000000"}},
             {"id": "slide:257/shape:2/p:0/r:1", "kind": "run", "support": "editable", "start": 4, "text": " plain", "formatting": plain},
-            {"id": "slide:257/shape:2/p:0/r:2", "kind": "break", "support": "read_only", "start": 10},
+            {"id": "slide:257/shape:2/p:0/r:2", "kind": "break", "support": "read_only", "start": 10, "formatting": plain},
             {"id": "slide:257/shape:2/p:0/r:3", "kind": "field", "support": "read_only", "start": 11, "text": "2", "formatting": plain},
         ])
     );

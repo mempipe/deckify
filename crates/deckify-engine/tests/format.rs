@@ -40,7 +40,7 @@ fn looks(session: &Session, shape: &str, paragraph: usize) -> Vec<(String, Value
     let deck = serde_json::to_value(session.deck().shape(&id(shape)).unwrap()).unwrap();
     let inlines = deck["text"]["paragraphs"][paragraph]["inlines"].clone();
     (inlines.as_array().unwrap().iter())
-        .filter(|inline| inline.get("formatting").is_some())
+        .filter(|inline| matches!(inline["kind"].as_str(), Some("run" | "field")))
         .map(|inline| {
             let text = inline["text"].as_str().unwrap().to_string();
             (text, inline["formatting"].clone())
@@ -134,15 +134,9 @@ fn a_colour_replaces_whatever_stated_the_fill_and_goes_after_the_outline() {
     let red = r#"<a:solidFill><a:srgbClr val="FF0000"/></a:solidFill>"#;
     let line = r#"<a:ln w="9525"><a:solidFill><a:srgbClr val="00FF00"/></a:solidFill></a:ln>"#;
     let rest = r#"<a:latin typeface="Georgia"/><a:hlinkClick r:id=""/>"#;
-    let alternate = concat!(
-        r#"<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">"#,
-        r#"<mc:Choice xmlns:x="urn:x" Requires="x"><a:noFill/></mc:Choice>"#,
-        r#"<mc:Fallback><a:gradFill/></mc:Fallback></mc:AlternateContent>"#
-    );
     for (stated, before) in [
         (format!("{line}{red}{rest}"), line),
         (format!("<a:noFill/>{rest}"), ""),
-        (format!("{line}{alternate}{rest}"), line),
         (format!("{line}{rest}"), line),
     ] {
         let bytes = patched(&fixture("basic.pptx"), SLIDE, red, &stated);
@@ -160,6 +154,22 @@ fn a_colour_replaces_whatever_stated_the_fill_and_goes_after_the_outline() {
         );
         assert!(slide.contains(&expected), "{stated}: {slide}");
     }
+}
+
+#[test]
+fn text_whose_fill_is_inside_alternate_content_is_not_edited() {
+    let red = r#"<a:solidFill><a:srgbClr val="FF0000"/></a:solidFill>"#;
+    let branch =
+        |name: &str| format!(r#"<mc:{name}>{red}<a:latin typeface="Georgia"/></mc:{name}>"#);
+    let stated = format!(
+        r#"<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">{}{}</mc:AlternateContent>"#,
+        branch("Choice").replacen("Choice", r#"Choice xmlns:x="urn:x" Requires="x""#, 1),
+        branch("Fallback"),
+    );
+    let mut s = Session::open(&patched(&fixture("basic.pptx"), SLIDE, red, &stated));
+    let set = json!({"color": {"rgb": "1F4E79"}});
+    let refusal = s.refusal(&commands(json!([format(BODY, 1, [0, 6], set)])));
+    assert_eq!(refusal["code"], "read_only");
 }
 
 #[test]
@@ -256,6 +266,64 @@ fn a_new_paragraph_and_an_emptied_one_keep_the_formatting() {
     let mut s = Session::open(&s.export());
     s.apply(&commands(json!([insert(BOX, 1, 0, "new")])));
     assert_eq!(texts_with(&s, BOX, 1, "bold"), "new");
+}
+
+fn delete(shape: &str, paragraph: usize, range: [usize; 2]) -> Value {
+    json!({"type": "delete_text", "paragraph": format!("{shape}/p:{paragraph}"), "start": range[0], "end": range[1]})
+}
+
+fn split(shape: &str, paragraph: usize, offset: usize) -> Value {
+    json!({"type": "split_paragraph", "at": {"paragraph": format!("{shape}/p:{paragraph}"), "offset": offset}})
+}
+
+#[test]
+fn a_retyped_line_looks_as_its_first_character_did() {
+    let bold = json!({"bold": true});
+    let retyped = |batch: Value, paragraph: usize| {
+        let (s, _) = edited(&fixture("basic.pptx"), batch);
+        assert_eq!(text(&s.deck(), BOX)[paragraph], "new");
+        texts_with(&s, BOX, paragraph, "bold")
+    };
+    // The line is "Box & more kept ".
+    let line = [0, 16];
+    for (range, expected) in [([6, 10], ""), ([6, 16], ""), ([0, 3], "new")] {
+        let batch = json!([
+            format(BOX, 0, range, bold.clone()),
+            delete(BOX, 0, line),
+            insert(BOX, 0, 0, "new"),
+        ]);
+        assert_eq!(retyped(batch, 0), expected, "{range:?}");
+    }
+    // One character at a time.
+    let mut batch = vec![format(BOX, 0, [6, 10], bold.clone())];
+    batch.extend((0..16).rev().map(|at| delete(BOX, 0, [at, at + 1])));
+    batch.push(insert(BOX, 0, 0, "new"));
+    assert_eq!(retyped(Value::Array(batch), 0), "");
+    // Below or above a formatted line it was split from.
+    for (range, emptied, end) in [([0, 6], 1, 10), ([6, 16], 0, 6)] {
+        let batch = json!([
+            format(BOX, 0, range, bold.clone()),
+            split(BOX, 0, 6),
+            delete(BOX, emptied, [0, end]),
+            insert(BOX, emptied, 0, "new"),
+        ]);
+        assert_eq!(retyped(batch, emptied), "", "{range:?}");
+    }
+}
+
+#[test]
+fn deleted_formatted_text_leaves_nothing_for_the_next_line_to_take() {
+    let (s, _) = edited(
+        &fixture("basic.pptx"),
+        json!([
+            format(BOX, 0, [11, 16], json!({"bold": true})),
+            delete(BOX, 0, [11, 16]),
+            split(BOX, 0, 11),
+            insert(BOX, 1, 0, "next"),
+        ]),
+    );
+    assert_eq!(text(&s.deck(), BOX), ["Box & more ", "next", "Kept"]);
+    assert_eq!(texts_with(&s, BOX, 1, "bold"), "");
 }
 
 #[test]
@@ -359,6 +427,57 @@ fn a_master_lists_its_themes_colours() {
 }
 
 #[test]
+fn a_slide_or_layout_that_renames_the_themes_colours_lists_its_own() {
+    let map = |name: &str| {
+        let swapped = concat!(
+            r#"<a:overrideClrMapping bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent2" accent2="accent1" "#,
+            r#"accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/>"#
+        );
+        patched(
+            &fixture("basic.pptx"),
+            name,
+            "<a:masterClrMapping/>",
+            swapped,
+        )
+    };
+    let accents =
+        |swatches: &[deckify_engine::ThemeSwatch]| [4, 5].map(|i: usize| swatches[i].rgb.clone());
+    let plain = Session::fixture("basic.pptx").deck();
+    assert!(
+        plain
+            .slides
+            .iter()
+            .all(|slide| slide.theme_colors.is_none())
+    );
+    assert!(
+        plain
+            .layouts
+            .iter()
+            .all(|layout| layout.theme_colors.is_none())
+    );
+    let [one, two] = accents(&plain.masters[0].theme_colors);
+
+    let deck = Session::open(&map(SLIDE)).deck();
+    let own = deck.slides[1].theme_colors.as_ref().unwrap();
+    assert_eq!(accents(own), [two.clone(), one.clone()]);
+
+    let deck = Session::open(&map("ppt/slideLayouts/slideLayout2.xml")).deck();
+    let own = deck.layouts[1].theme_colors.as_ref().unwrap();
+    assert_eq!(accents(own), [two, one]);
+}
+
+#[test]
+fn text_in_a_link_says_so() {
+    let red = r#"<a:solidFill><a:srgbClr val="FF0000"/></a:solidFill>"#;
+    let linked = format!(
+        r#"{red}<a:hlinkClick xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:id="" action="ppaction://hlinkshowjump?jump=nextslide"/>"#
+    );
+    let s = Session::open(&patched(&fixture("basic.pptx"), SLIDE, red, &linked));
+    assert_eq!(texts_with(&s, BODY, 1, "link"), "Second point");
+    assert_eq!(texts_with(&s, BODY, 0, "link"), "");
+}
+
+#[test]
 fn each_refusal_of_formatting_says_why() {
     let mut s = Session::fixture("basic.pptx");
     let mut reason = |command: Value| {
@@ -378,6 +497,10 @@ fn each_refusal_of_formatting_says_why() {
         (json!({"size": 0.5}), "from 1 to 4000 points"),
         (json!({"size": 4000.01}), "from 1 to 4000 points"),
         (json!({"color": {"rgb": "red"}}), "six hexadecimal digits"),
+        (
+            json!({"color": {"rgb": "+12345"}}),
+            "six hexadecimal digits",
+        ),
     ] {
         let (code, said) = reason(format(BOX, 0, [0, 1], set));
         assert_eq!(code, "refused");
