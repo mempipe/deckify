@@ -20,15 +20,16 @@ All are done.
 | Outcome | Verified by |
 | --- | --- |
 | A host gives a list, with files for bold and italic | The demo gives 28 files: 7 scripts, each regular, bold, italic and bold italic |
-| The system's font comes first, and nothing is fetched then | `demo:browser`, with a font named Calibri added to the page. No machine with the real Calibri was tried |
+| The system's font comes first, and nothing is fetched then | `demo:browser`, with a font named Calibri added to the page. No machine with the real Calibri was tried. By hand: a character the system's font lacks fetches a file, unless `unicodeRange` leaves it out |
 | The alternative is used on the slide and in the list | `demo:browser`, on slide 3 of `zenodo-6746-charts-and-tables.pptx`. Both checks fail when the demo gives no fonts |
 | Only what is needed is fetched | `demo:browser`: 2 of the 28 files, on that deck |
 | The host's other text is drawn as before | `demo:browser` measures text in Calibri outside the editor |
 | An exported deck does not change | By hand: a downloaded deck holds no added font or name |
 | Lines break as PowerPoint breaks them | By hand, over the deck's 19 slides, in the editor: 130 of 131 paragraphs, on the slide and in the list. The other is the title of slide 5, as the intent expects. Lines are 0.996 to 1.002 times PowerPoint's width. With the fonts kept off, 123 of 131 |
 | Without a list, the editor looks as it did | By hand: up to 6 slides of each of 10 fixtures, drawn in the list and as the image 00011 D6 used. Two decks were identical. In the others up to 5.1% of a slide's pixels differed clearly. The four largest were looked at, and differ in how edges are smoothed, not in lines or shapes |
-| A file that cannot be loaded leaves text readable | By hand: a missing file, and a weight CSS does not know. The text shows and the page reports no error |
-| A drawing's font names are changed only where the engine wrote them | `fonts.test.ts` |
+| A file that cannot be used leaves text readable | By hand: a missing file, and a weight CSS does not know. The text shows, and the console says why |
+| A drawing's font names are changed wherever the engine wrote them, and nowhere else | `fonts.test.ts`, on the engine's own drawing among others |
+| Two copies of the package on one page do not change each other's text | `fonts.test.ts`: they never give a font the same name |
 | The list still works as a list | `demo:browser` for choosing, adding and deleting. By hand: dragging a picture moves its slide, and a picture's content takes no clicks |
 | Editing is not slower | By hand: typing on the 22-slide `zenodo-15563088-lesson-with-math.pptx`, from key to paint, three runs each. Medians 8.4 to 13.1 ms, and 9.9 to 14.2 ms on `main` |
 | Every check passes | `moon check --all`, 25 tasks |
