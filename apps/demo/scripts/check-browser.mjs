@@ -191,6 +191,7 @@ await page.click('[data-deckify="delete-slide"]');
 await page.until("three slides", "document.querySelectorAll('.deckify-slide').length === 3");
 check(true, "deleting a slide removes it");
 check((await page.run("document.querySelectorAll('.deckify-slide-picture').length")) === 3, "the slide pictures follow the deck");
+check((await page.run("getComputedStyle(document.querySelector('.deckify-slide-picture')).cursor")) === "pointer", "a slide's picture shows that it can be clicked");
 await page.click(".deckify-slide");
 await page.key("z", "KeyZ", 90, { modifiers: 4 });
 check(await page.run("document.querySelectorAll('.deckify-slide').length === 4"), "keyboard undo still works after choosing a slide");
@@ -255,11 +256,12 @@ const open = async (before) => {
   return page;
 };
 
-const lacking = await open();
+// A page's font hides the computer's font of that name. This one holds none of the deck's characters, so Calibri is missing on any computer.
+const lacking = await open(`document.fonts.add(new FontFace("Calibri", "local(Georgia)", { unicodeRange: "U+E000" }))`);
 check((await lacking.run(lines("document.querySelector('.deckify-drawing')", aim))).join("|") === inPowerPoint, "a missing font's alternative breaks lines as PowerPoint does");
 check((await lacking.run(lines(third, aim))).join("|") === inPowerPoint, "the slide list breaks them the same");
-const files = await lacking.run(fetched);
-check(files.length > 0 && files.every((name) => name.startsWith("carlito-latin-")), `only the files the text needs are fetched (${files.length} of 28)`);
+const files = (await lacking.run(fetched)).sort().join(" ");
+check(files === "carlito-latin-400-normal.woff2 carlito-latin-700-normal.woff2", `only the files the text needs are fetched (${files})`);
 check(await lacking.run(`(() => {
   const width = (font) => {
     const text = Object.assign(document.createElement("span"), { textContent: "To see impact of radiotherapy" });
