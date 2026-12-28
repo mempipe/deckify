@@ -1,5 +1,5 @@
 // Fonts a host supplies for the ones a deck names. The browser uses the deck's
-// own font where it has it, and loads the host's file only where it does not.
+// own font where it can, and loads the host's file only for text left over.
 
 /** A font file that stands in for a font a deck names. */
 export interface DeckFont {

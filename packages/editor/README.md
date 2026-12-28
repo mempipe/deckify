@@ -121,4 +121,4 @@ From the repository's root:
 moon run editor:build editor:test editor:types
 ```
 
-`build` compiles the WebAssembly module, generates its glue with `wasm-bindgen-cli` at the version in `Cargo.lock`, and compiles the modules, which checks their types. `test` runs the session and text tests against the real module in Node. `types` fails when `src/wire.generated.ts` is not what `deckify schema` generates; `node src/generate-types.mjs` regenerates it.
+`build` compiles the WebAssembly module, generates its glue with `wasm-bindgen-cli` at the version in `Cargo.lock`, and compiles the modules, which checks their types. `test` runs the modules' tests against the real WebAssembly module in Node. `types` fails when `src/wire.generated.ts` is not what `deckify schema` generates; `node src/generate-types.mjs` regenerates it.
