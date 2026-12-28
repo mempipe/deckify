@@ -17,7 +17,7 @@ Proposed: awaiting operator approval.
 
 - **Text typed inside the range by someone else takes its formatting,** because the text lands between the two ends.
 - **Undo removes both ends,** so it takes back that command and nothing else. A value another person set at the same time then shows.
-- **Deleting the last text a range holds deletes its ends too.** Otherwise text typed there later, or on the next line, would take formatting nobody can see. D3 has the one exception.
+- **Deleting the last text a range holds in a paragraph deletes its ends too.** Otherwise text typed there later would take formatting nobody can see.
   - Text someone else types in the range at the same time stays, without its formatting.
   - Undoing the deletion brings the text back with its formatting. If someone else had set it, their undo no longer takes it back, as with text they typed.
 - **A range whose end has not arrived sets nothing.** Updates can arrive in any order.
@@ -58,11 +58,17 @@ Proposed: awaiting operator approval.
 
 00001 D6 says typed text takes the formatting of the character before it, or of the first character at the start of a paragraph. The engine now also puts it next to that character, inside every range that holds it.
 
-An empty paragraph has no such character. `format_text` on one sets how text typed there will look.
+**An empty paragraph has no such character, so it holds its look in a range of its own.** The range has nothing between its ends, and text typed there goes between them. The look does not depend on what happens to the lines beside it. A command writes the range when it leaves a paragraph empty that should not look plain:
 
-**A line that is emptied and typed again looks as commands made its first character look.** So the ranges that held its first character stay when its text is deleted. Making one word in the middle of a line bold does not make the retyped line bold.
+| Command | How text typed in the empty paragraph looks |
+| --- | --- |
+| `format_text` on it | As it says |
+| `delete_text` that empties it | As commands made its first character look. Making one word in the middle of a line bold does not make the retyped line bold |
+| `split_paragraph` at the end or the start of a line | As commands made the character beside it look |
 
-**Enter at the end of a line goes on with what commands set there.** Formatting from the file does not go on: 00001 D6 gives an empty paragraph the file's end properties. Bold red text that is red in the file and was made bold here is followed by a bold line that is not red. Enter inside a line leaves each half with its own ranges.
+Enter inside a line leaves each half with its own ranges.
+
+**Formatting from the file does not go on to an empty paragraph.** 00001 D6 gives it the file's end properties. So text that is red in the file, and was made bold here, is followed by a line that is bold and not red.
 
 ### D4 — An export changes only the properties a command set
 
@@ -114,7 +120,7 @@ With only a caret there is no text to format. The editor holds what was set and 
 - **Nobody else sees it before something is typed.** Formatting nothing would put a fact in the shared state that no one can see or remove.
 - **An empty paragraph is the exception.** It holds its own formatting (D3), so setting it there is an edit, as in PowerPoint.
 - **Pressing Enter first also forgets it.** The new paragraph goes on as D3 says.
-- **Someone else's edit does not move the selection off its text.** The editor finds the text again after each redraw, so a colour chosen while a collaborator types goes where it was meant to. A caret keeps its place the same way.
+- **Someone else's edit does not move the selection off its text.** The replica holds the characters at its ends, by the names Yrs gives them, while an update is applied. So a colour chosen while a collaborator types goes where it was meant to. A caret keeps its place the same way. Comparing the text before and after was tried and dropped: it cannot tell which `go` in `go go go` is new.
 
 ### D8 — A mixed selection turns on
 
