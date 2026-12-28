@@ -16,9 +16,10 @@ a prompt to repair or an error looks like from here, or when PowerPoint reads
 something other than what `deckify inspect` reads. PowerPoint is restarted
 after a failure, because a prompt stays up.
 
-Every deck PowerPoint opens is written under PowerPoint's own container
-folder, and removed afterwards. PowerPoint is sandboxed and asks for access
-to each file anywhere else, one prompt a file.
+PowerPoint is sandboxed and asks for access to each file it has not opened
+before. So every deck is opened from one file, target/powerpoint-check.pptx,
+and there is one prompt to answer, the first time. The deck it holds up may
+fail by the time limit; run the check again.
 
 Do not run it with unsaved work open in PowerPoint.
 """
@@ -34,8 +35,7 @@ import time
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 DECKIFY = ROOT / "target/release/deckify"
 FIELD, RECORD = chr(31), chr(30)
-# Office's apps read this folder without asking.
-CONTAINER = pathlib.Path.home() / "Library/Group Containers/UBF8T346G9.Office"
+OPENED = ROOT / "target/powerpoint-check.pptx"
 # A frame read back in points, as single precision, lands this close in EMU.
 TOLERANCE = 2000
 
@@ -68,6 +68,7 @@ on run argv
 				set looks to ""
 				if (count of argv) > 1 and t is not "" then
 					set ps to text range of text frame of sh
+					set looks to (auto size of text frame of sh as text) & linefeed
 					repeat with k from 1 to count of text flows of paragraph 1 of ps
 						set flow to text flow k of paragraph 1 of ps
 						set f to font of flow
@@ -162,10 +163,13 @@ def frame_edits(deck):
         frame = shape.get("frame")
         if shape["support"] != "editable" or not frame:
             continue
+        # A group can draw its shapes thousands of times larger, so a step is no more than the shape's own size.
+        # PowerPoint stops at an alert when shapes are far larger than the slide.
+        across, down = min(100000, frame["width"]), min(50000, frame["height"])
         if "move_locked" not in frame:
-            commands.append({"type": "move_shape", "shape": shape["id"], "x": frame["x"] + 100000, "y": frame["y"] + 50000})
+            commands.append({"type": "move_shape", "shape": shape["id"], "x": frame["x"] + across, "y": frame["y"] + down})
         if "resize_locked" not in frame:
-            commands.append({"type": "resize_shape", "shape": shape["id"], "width": frame["width"] + 50000, "height": frame["height"] + 25000})
+            commands.append({"type": "resize_shape", "shape": shape["id"], "width": frame["width"] + across // 2, "height": frame["height"] + down // 2})
     return commands
 
 
@@ -234,8 +238,10 @@ def restart():
 
 def read(path, looks=False):
     """What PowerPoint reads, or the reason it did not open the deck."""
+    # Written in place, because PowerPoint's access is to this file.
+    OPENED.write_bytes(path.read_bytes())
     try:
-        done = subprocess.run(["osascript", "-e", READ, str(path), *(["looks"] if looks else [])], capture_output=True, timeout=120)
+        done = subprocess.run(["osascript", "-e", READ, str(OPENED), *(["looks"] if looks else [])], capture_output=True, timeout=120)
     except subprocess.TimeoutExpired:
         return None, "PowerPoint did not answer in 120 seconds"
     # Bytes, because text mode would turn a paragraph's return into a newline.
@@ -266,19 +272,34 @@ def expected_looks(paragraph):
     for inline, after in zip(paragraph["inlines"], paragraph["inlines"][1:] + [{"start": len(text)}]):
         look = inline.get("formatting")
         if look:
-            rgb = tuple(bytes.fromhex(look["color"]))
-            look = (*(look.get(name, False) for name in ("bold", "italic", "underline")), look["size"], rgb)
+            underline, rgb = look.get("underline", False), tuple(bytes.fromhex(look["color"]))
+            if look.get("theme_color") == "hlink":
+                # A link. PowerPoint gives the formatting saved on it, and the engine how it is drawn.
+                underline = rgb = None
+            look = (look.get("bold", False), look.get("italic", False), underline, look["size"], rgb)
         looks += [look] * (len(text[inline["start"]:after["start"]].encode("utf-16-le")) // 2)
     return looks
 
 
 def seen_looks(rows):
+    """Whether PowerPoint may shrink the text to fit, and how each UTF-16
+    unit looks to it."""
+    fit, *rows = rows.splitlines()
     looks = []
-    for row in rows.splitlines():
+    for row in rows:
         length, bold, italic, underline, size, *rgb = row.split(" ")
         flags = (value == "true" for value in (bold, italic, underline))
         looks += [(*flags, float(size.replace(",", ".")), tuple(map(int, rgb)))] * int(length)
-    return looks
+    # What it calls text that shrinks to fit its shape.
+    return fit == "ppAutoSizemixed", looks
+
+
+def same_look(seen, ours, shrinks):
+    for i, (a, b) in enumerate(zip(seen, ours)):
+        # PowerPoint gives the size after shrinking, and the engine before.
+        if b is not None and a != b and not (i == 3 and shrinks and a < b):
+            return False
+    return True
 
 
 def differences(deck, seen):
@@ -310,8 +331,9 @@ def differences(deck, seen):
                 if ours is not None and row[7] != ours:
                     out.append(f"{shape['id']}: text {row[7]!r} in PowerPoint, {ours!r} in the engine")
                 if ours and row[8]:
-                    looks = zip(seen_looks(row[8]), expected_looks(body["paragraphs"][0]))
-                    wrong = next(((a, b) for a, b in looks if b and a != b), None)
+                    shrinks, looks = seen_looks(row[8])
+                    pairs = zip(looks, expected_looks(body["paragraphs"][0]))
+                    wrong = next(((a, b) for a, b in pairs if b and not same_look(a, b, shrinks)), None)
                     if wrong:
                         out.append(f"{shape['id']}: text looks {wrong[0]} in PowerPoint, {wrong[1]} in the engine")
     return out
@@ -325,9 +347,7 @@ def main():
         sys.exit("build the command line first: cargo build --release -p deckify-cli")
     failed = 0
     checked = 0
-    if not CONTAINER.is_dir():
-        sys.exit(f"{CONTAINER} is missing: is PowerPoint installed and opened once?")
-    with tempfile.TemporaryDirectory(prefix="deckify-check-", dir=CONTAINER) as work:
+    with tempfile.TemporaryDirectory(prefix="deckify-check-") as work:
         for source in decks:
             print(source.relative_to(ROOT) if source.is_relative_to(ROOT) else source)
             for name, path in variants(source, pathlib.Path(work)):
