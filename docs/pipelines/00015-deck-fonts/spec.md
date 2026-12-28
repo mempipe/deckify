@@ -11,8 +11,6 @@ These are not the builder's to change.
 
 ### D1 — The drawing asks for the deck's font, then the host's alternative
 
-Proposed: awaiting operator approval.
-
 The engine writes `font-family:"Calibri",sans-serif`. The editor changes that to `font-family:"Calibri",deckify-font-x7k2,sans-serif` before it shows the drawing, and registers the host's file under the name `deckify-font-x7k2`. The browser then does the choosing. It takes Calibri where it has it, and it loads the file only when some text falls through to it.
 
 - **The engine does not change.** `deckify render`, the inspection, the shared state and an exported deck are as they were.
@@ -23,8 +21,6 @@ The engine writes `font-family:"Calibri",sans-serif`. The editor changes that to
 
 ### D2 — A host gives fonts through the `fonts` property
 
-Proposed: awaiting operator approval.
-
 `DeckEditor` takes `fonts`, a list of `{ family, url, weight, style, unicodeRange }`. Only `family` and `url` are required. The last three are CSS's own `@font-face` descriptors, passed through. `unicodeRange` is there because open fonts are often published as one file for each script, and it lets the browser fetch only the scripts a deck uses.
 
 The same work is in the `fonts` module, for a host that builds its own interface on the modules.
@@ -34,8 +30,6 @@ A file that cannot be used leaves the text in the fallback, and the browser's co
 **Why not a built-in table, as docxify has.** docxify always draws Calibri as Carlito, because it measures text itself and needs the same widths on every machine. Here the browser lays out the text and the operator asked for the system's font first.
 
 ### D3 — The slide list draws each slide in the page, in a shadow root
-
-Proposed: awaiting operator approval.
 
 Overturns: 00011 D6
 
