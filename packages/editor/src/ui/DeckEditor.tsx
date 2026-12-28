@@ -25,10 +25,10 @@ import {
 import { deckFonts, type DeckFont } from "../fonts.ts";
 import { formatted, formatting, look, whole, type TextFormat } from "../format.ts";
 import { VIEW_ONLY, type DeckSession, type Presence } from "../session.ts";
-import { domAt, placeAt, plan, type Edit, type Place } from "../text.ts";
-import type { Command, Deck, NodeId, Shape, Slide } from "../types.ts";
+import { domAt, follow, placeAt, plan, type Edit, type Place, type Selected } from "../text.ts";
+import type { Command, Deck, NodeId, Shape, Slide, TextBody } from "../types.ts";
 import { Button, Gate } from "./Button.tsx";
-import { FormatControls, type SelectedText } from "./FormatControls.tsx";
+import { FormatControls, LINKED, type SelectedText } from "./FormatControls.tsx";
 
 export interface DeckEditorProps {
   session: DeckSession;
@@ -97,7 +97,8 @@ function Editor({ session, mode = "edit", fileName, presence, fonts, notice }: D
   const [text, setText] = useState<SelectedText>();
   const format = useRef<((change: TextFormat) => void) | null>(null);
   const layout = deck.layouts.find((layout) => layout.id === slide?.layout);
-  const theme = deck.masters.find((master) => master.id === layout?.master)?.theme_colors ?? [];
+  const master = deck.masters.find((master) => master.id === layout?.master);
+  const theme = slide?.theme_colors ?? layout?.theme_colors ?? master?.theme_colors ?? [];
   const why = viewOnly ? (session.canEdit ? "Viewing changes nothing" : VIEW_ONLY) : undefined;
 
   /** Applies a batch, and says why when the engine refuses it. Returns what each command made. */
@@ -145,6 +146,7 @@ function Editor({ session, mode = "edit", fileName, presence, fonts, notice }: D
     const command = /^(Mac|iP)/.test(navigator.platform) ? event.metaKey : event.ctrlKey;
     if (property && command && !event.shiftKey && text?.look) {
       event.preventDefault();
+      if (property === "underline" && text.look.link) return notice(LINKED);
       return format.current?.({ [property]: text.look[property] !== true });
     }
     if (key !== "z" && key !== "y") return;
@@ -201,7 +203,7 @@ function Editor({ session, mode = "edit", fileName, presence, fonts, notice }: D
           <Redo2 size={16} aria-hidden />
         </Button>
         <Toolbar.Separator className="deckify-separator" />
-        <FormatControls text={text} reason={why} theme={theme} format={(change) => format.current?.(change)} />
+        <FormatControls text={text} reason={why} theme={theme} format={(change) => format.current?.(change)} notice={notice} />
         <Toolbar.Separator className="deckify-separator" />
         <Button name="download" label="Download" onClick={download}>
           <Download size={16} aria-hidden />
@@ -338,12 +340,6 @@ function shapes(slide: Slide): Map<NodeId, Shape> {
   return all;
 }
 
-/** Two places in a text body: where a selection starts, and where it was taken to. */
-interface Selected {
-  anchor: Place;
-  focus: Place;
-}
-
 /** What the browser has selected, when it is drawn text in `host`. */
 function selectedIn(host: Element | null): Selected | undefined {
   const selection = getSelection();
@@ -386,8 +382,10 @@ function Stage(props: {
   const [editing, setEditing] = useState<NodeId | null>(null);
   const [box, setBox] = useState<Box | null>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
-  /** A local edit sets the next caret. Otherwise preserve the selection just before a redraw. */
+  /** Where a local edit leaves the selection. */
   const pending = useRef<Selected | null>(null);
+  /** The text as it was last drawn, and what the browser had selected in it. */
+  const last = useRef<{ shape: NodeId; body: TextBody; selected?: Selected } | null>(null);
   /** Kept while a toolbar control has the focus. */
   const [chosen, setChosen] = useState<Chosen | null>(null);
   /** Where a double-click asked for the caret, found once editing has removed the selection's cover. */
@@ -402,6 +400,9 @@ function Stage(props: {
     (id: NodeId) => drawing.current?.querySelector(`[data-shape="${CSS.escape(id)}"]`) ?? null,
     [],
   );
+
+  /** The engine's text body of the shape being edited. */
+  const body = editing ? byId.get(editing)?.text : undefined;
 
   // The engine's drawing replaces the stage's contents each time it changes.
   useLayoutEffect(() => {
@@ -434,7 +435,13 @@ function Stage(props: {
     host.spellcheck = false;
     const selection = getSelection();
     let next = pending.current;
-    pending.current = null;
+    const before = last.current;
+    pending.current = last.current = null;
+    if (!next && before?.shape === editing && body) {
+      const moved = (selected: Selected) => follow(before.body, body, selected);
+      if (before.selected) next = moved(before.selected);
+      if (before.body !== body) setChosen((was) => was && { ...was, ...moved(was) });
+    }
     if (clicked.current || next) host.focus({ preventScroll: true });
     if (clicked.current) {
       const { x, y } = clicked.current;
@@ -449,7 +456,7 @@ function Stage(props: {
       if (anchor && focus) selection?.setBaseAndExtent(anchor.node, anchor.offset, focus.node, focus.offset);
     }
     return () => {
-      if (!pending.current && document.activeElement === host) pending.current = selectedIn(host) ?? null;
+      if (body) last.current = { shape: editing, body, selected: document.activeElement === host ? selectedIn(host) : undefined };
       host.removeAttribute("contenteditable");
       host.removeAttribute("spellcheck");
     };
@@ -493,9 +500,6 @@ function Stage(props: {
       setRedraws((n) => n + 1);
     };
   });
-
-  /** The engine's text body of the shape being edited. */
-  const body = editing ? byId.get(editing)?.text : undefined;
 
   /** Applies a text edit at a selection, and keeps the caret where the edit leaves it. */
   const edit = (start: Place | undefined, end: Place | undefined, change: Edit) => {

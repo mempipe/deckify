@@ -16,6 +16,12 @@ export interface SelectedText {
   reason?: string;
 }
 
+/** Why a link takes neither an underline nor a colour. */
+export const LINKED = "A link is always underlined, in the theme's colour for links";
+
+/** The sizes the engine takes, in points. */
+const [SMALLEST, LARGEST] = [1, 4000];
+
 const SIZES = ["10", "12", "14", "16", "18", "20", "24", "28", "32", "36", "40", "44", "48", "54", "60", "72", "96"];
 
 /** The theme's colours as PowerPoint names them. Its two link colours are for links. */
@@ -44,10 +50,12 @@ export function FormatControls(props: {
   reason?: string;
   theme: ThemeSwatch[];
   format(change: TextFormat): void;
+  notice(message: string): void;
 }) {
-  const { text, theme, format } = props;
+  const { text, theme, format, notice } = props;
   const look = text?.look ?? {};
   const reason = props.reason ?? text?.reason ?? (text?.look ? undefined : "Select some text, or a shape with text");
+  const linked = look.link ? LINKED : undefined;
   return (
     <>
       {TOGGLES.map(({ property, label, Icon }) => (
@@ -55,28 +63,35 @@ export function FormatControls(props: {
           key={property}
           name={property}
           label={label}
-          reason={reason}
+          reason={reason ?? (property === "underline" ? linked : undefined)}
           pressed={text?.look ? (look[property] ?? "mixed") : false}
           onClick={() => format({ [property]: look[property] !== true })}
         >
           <Icon size={16} aria-hidden />
         </Button>
       ))}
-      <Size size={look.size} reason={reason} choose={(size) => format({ size })} />
-      <Color look={look} theme={theme} reason={reason} choose={(color) => format({ color })} />
+      <Size size={look.size} reason={reason} choose={(size) => format({ size })} notice={notice} />
+      <Color look={look} theme={theme} reason={reason ?? linked} choose={(color) => format({ color })} />
     </>
   );
 }
 
-function Size({ size, reason, choose }: { size?: number; reason?: string; choose(size: number): void }) {
+function Size(props: { size?: number; reason?: string; choose(size: number): void; notice(message: string): void }) {
+  const { size, reason, choose, notice } = props;
   const [draft, setDraft] = useState<string | null>(null);
   const highlighted = useRef(false);
   const commit = (value: string) => {
     setDraft(null);
+    if (!value.trim()) return;
     const points = Number(value.replace(",", "."));
-    if (points) choose(points);
+    if (points >= SMALLEST && points <= LARGEST) choose(points);
+    else notice(`A text size is a number from ${SMALLEST} to ${LARGEST}`);
   };
   const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key === "Tab" && draft !== null) {
+      event.preventDefault();
+      return commit(draft);
+    }
     if (event.key !== "Enter") return;
     // Setting a size puts the focus back in the text, where the key would start a paragraph.
     event.preventDefault();
@@ -90,7 +105,10 @@ function Size({ size, reason, choose }: { size?: number; reason?: string; choose
       highlightItemOnHover={false}
       onItemHighlighted={(item) => (highlighted.current = item !== undefined)}
       value={draft ?? (size === undefined ? "" : String(size))}
-      onValueChange={(value, { reason }) => (reason === "item-press" ? commit(value) : setDraft(value))}
+      onValueChange={(value, { reason }) => {
+        if (reason === "item-press") commit(value);
+        else setDraft(reason === "escape-key" ? null : value);
+      }}
     >
       <Gate reason={reason ?? "Size, in points"}>
         <Toolbar.Input

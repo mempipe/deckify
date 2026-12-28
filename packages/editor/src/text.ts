@@ -12,6 +12,12 @@ export interface Place {
   offset: number;
 }
 
+/** Two places in a text body: where a selection starts, and where it was taken to. */
+export interface Selected {
+  anchor: Place;
+  focus: Place;
+}
+
 export type Edit =
   /** Puts text in place of the selection, with `format` set on it. */
   | { kind: "insert"; text: string; format?: TextFormat }
@@ -56,14 +62,14 @@ export function plan(body: TextBody, start: Place, end: Place, edit: Edit): Plan
 
   const collapsed = first === last && start.offset === end.offset;
   if (collapsed && edit.kind === "backward") {
-    if (start.offset > 0) return remove(order, first, start.offset - 1, first, start.offset);
+    if (start.offset > 0) return remove(order, first, start.offset - 1, first, start.offset, text);
     if (first === 0) return undefined;
     const before = order[first - 1];
     const joint = length(text(first - 1));
     return { commands: [{ type: "join_paragraphs", paragraph: before }], caret: () => ({ paragraph: before, offset: joint }) };
   }
   if (collapsed && edit.kind === "forward") {
-    if (start.offset < length(text(first))) return remove(order, first, start.offset, first, start.offset + 1);
+    if (start.offset < length(text(first))) return remove(order, first, start.offset, first, start.offset + 1, text);
     if (first === order.length - 1) return undefined;
     return { commands: [{ type: "join_paragraphs", paragraph: order[first] }], caret: () => start };
   }
@@ -116,23 +122,54 @@ function remove(
   from: number,
   last: number,
   to: number,
-  text?: (i: number) => string,
+  text: (i: number) => string,
 ): Planned {
-  const caret = () => ({ paragraph: order[first], offset: from });
-  if (first === last) {
-    return { commands: [{ type: "delete_text", paragraph: order[first], start: from, end: to }], caret };
-  }
+  const paragraph = order[first];
   const commands: Command[] = [];
-  // The last paragraph first, so the paragraphs before it keep their IDs.
-  if (to > 0) commands.push({ type: "delete_text", paragraph: order[last], start: 0, end: to });
-  for (let i = last - 1; i > first; i--) {
-    const all = length(text!(i));
-    if (all > 0) commands.push({ type: "delete_text", paragraph: order[i], start: 0, end: all });
+  // Joined first, so the text goes in one piece and the engine knows its first character.
+  for (let i = first; i < last; i++) {
+    commands.push({ type: "join_paragraphs", paragraph });
+    to += length(text(i));
   }
-  const tail = length(text!(first));
-  if (tail > from) commands.push({ type: "delete_text", paragraph: order[first], start: from, end: tail });
-  for (let i = first; i < last; i++) commands.push({ type: "join_paragraphs", paragraph: order[first] });
-  return { commands, caret };
+  commands.push({ type: "delete_text", paragraph, start: from, end: to });
+  return { commands, caret: () => ({ paragraph, offset: from }) };
+}
+
+/**
+ * Where a selection in `before` is in `after`, the same body once someone else
+ * has changed it. It stays on the text it was on. The change is taken to be
+ * all that differs between the two, as one piece.
+ */
+export function follow(before: TextBody, after: TextBody, selected: Selected): Selected {
+  // Offsets here count through the whole body, with one between two paragraphs.
+  const offsetOf = ({ paragraph, offset }: Place) => {
+    const i = before.paragraphs.findIndex((p) => p.id === paragraph);
+    return before.paragraphs.slice(0, i).reduce((sum, p) => sum + length(p.text) + 1, offset);
+  };
+  const placeOf = (offset: number): Place => {
+    let i = 0;
+    for (; i < after.paragraphs.length - 1 && offset > length(after.paragraphs[i].text); i++) {
+      offset -= length(after.paragraphs[i].text) + 1;
+    }
+    return { paragraph: after.paragraphs[i].id, offset };
+  };
+  const [a, b] = [before, after].map((body) => [...body.paragraphs.map((p) => p.text).join("\n")]);
+  const shorter = Math.min(a.length, b.length);
+  let head = 0;
+  while (head < shorter && a[head] === b[head]) head++;
+  let tail = 0;
+  while (tail < shorter && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail++;
+  const inTail = (offset: number) => offset >= a.length - tail;
+  const grown = b.length - a.length;
+
+  const [anchor, focus] = [offsetOf(selected.anchor), offsetOf(selected.focus)];
+  const [from, to] = [Math.min(anchor, focus), Math.max(anchor, focus)];
+  // Text put in right before or after a selection stays outside it.
+  const moved = from < to && inTail(from);
+  const end = moved || (to > head && inTail(to)) ? to + grown : Math.min(to, head);
+  const start = moved ? from + grown : from === to ? end : Math.min(from, head, end);
+  const [first, last] = [placeOf(start), placeOf(end)];
+  return anchor <= focus ? { anchor: first, focus: last } : { anchor: last, focus: first };
 }
 
 /** The place a DOM caret is at, or undefined when it is not in drawn text. */

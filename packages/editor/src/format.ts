@@ -1,7 +1,7 @@
 // How selected text looks, and the engine commands that change it. A
 // selection is two places in one text body, as in `text.ts`.
 
-import { length, ordered, type Place } from "./text.ts";
+import { length, ordered, type Place, type Selected } from "./text.ts";
 import type { Command, TextBody, TextColor, TextFormatting } from "./types.ts";
 
 /** What to set on text. What it leaves out stays as it is. */
@@ -18,7 +18,7 @@ export interface TextFormat {
 export type Look = Partial<TextFormatting>;
 
 /** The places that hold all of a body's text. */
-export function whole(body: TextBody): { anchor: Place; focus: Place } {
+export function whole(body: TextBody): Selected {
   const last = body.paragraphs[body.paragraphs.length - 1];
   return {
     anchor: { paragraph: body.paragraphs[0].id, offset: 0 },
@@ -44,17 +44,19 @@ export function look(body: TextBody, start: Place, end: Place): Look | undefined
   const parts = stretches(body, start, end);
   const caret = parts.length === 1 && parts[0].start === parts[0].end;
   const found: TextFormatting[] = [];
-  const empty: TextFormatting[] = [];
+  const between: TextFormatting[] = [];
   for (const { paragraph, start, end } of parts) {
-    if (paragraph.formatting) empty.push(paragraph.formatting);
+    if (paragraph.formatting) between.push(paragraph.formatting);
     const [from, to] = caret ? [Math.max(0, start - 1), Math.max(1, start)] : [start, end];
     paragraph.inlines.forEach((inline, i) => {
       const next = paragraph.inlines[i + 1]?.start ?? length(paragraph.text);
-      if (inline.formatting && inline.start < to && next > from) found.push(inline.formatting);
+      if (!inline.formatting || inline.start >= to || next <= from) return;
+      const text = caret || inline.kind === "run" || inline.kind === "field";
+      (text ? found : between).push(inline.formatting);
     });
   }
-  // An empty line between others does not make them differ.
-  const [first, ...rest] = found.length ? found : empty;
+  // An empty line or a line break between text does not make it differ.
+  const [first, ...rest] = found.length ? found : between;
   if (!first) return undefined;
   const same = <T>(value: (look: TextFormatting) => T): T | undefined => {
     return rest.every((other) => value(other) === value(first)) ? value(first) : undefined;
@@ -66,6 +68,7 @@ export function look(body: TextBody, start: Place, end: Place): Look | undefined
     size: same((look) => look.size),
     color: same((look) => look.color),
     theme_color: same((look) => look.theme_color),
+    link: same((look) => look.link ?? false),
   };
 }
 

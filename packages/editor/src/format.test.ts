@@ -28,7 +28,7 @@ const bold = (session: DeckSession) =>
 test("a selection has what all of it has, and leaves out what differs", () => {
   const text = body(alone(engine, bytes));
   assert.deepEqual(look(text, p(0, 0), p(0, 4)), {
-    bold: true, italic: false, underline: false, size: 18, color: "000000", theme_color: undefined,
+    bold: true, italic: false, underline: false, size: 18, color: "000000", theme_color: undefined, link: false,
   });
   assert.equal(look(text, p(0, 0), p(0, 5))!.bold, undefined);
   assert.equal(look(text, p(0, 5), p(0, 0))!.bold, undefined, "whichever end comes first");
@@ -42,6 +42,7 @@ test("a caret has what text typed there would have", () => {
   assert.deepEqual([at(0, 0).bold, at(0, 4).bold, at(0, 5).bold], [true, true, false]);
   assert.equal(at(1, 12).color, "FF0000");
   assert.equal(at(2, 0).size, 18);
+  assert.equal(at(0, 11).bold, false, "after a line break");
 });
 
 test("formatting a selection reaches every paragraph in it", () => {
