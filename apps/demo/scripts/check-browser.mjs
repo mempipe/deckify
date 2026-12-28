@@ -517,6 +517,17 @@ await ada.until("Bob's word", `${deckText(title)}[0] === "A New Second @slide!"`
 await ada.type("w");
 check((await ada.run(`${deckText(title)}[0]`)) === "A Neww Second @slide!", "a caret stays in its place when someone types before it");
 
+await wordIn(ada, 0, 1);
+await ada.click('[data-deckify="color"]');
+await ada.until("the colours", "document.querySelectorAll('.deckify-swatch').length === 10");
+await bob.send("Page.bringToFront");
+await wordIn(bob, 0, 1);
+await bob.key("Backspace", "Backspace", 8);
+await ada.send("Page.bringToFront");
+await ada.until("no colours to choose", "!document.querySelector('.deckify-swatch') && document.querySelector('[data-deckify=color]').hasAttribute('data-disabled')");
+check(true, "the colours close when someone deletes the selected text");
+await ada.click(`.deckify-drawing [data-shape="${title}"] [data-paragraph]`);
+
 // Both format the same word at about the same time, each a different way.
 await bob.send("Page.bringToFront");
 await bob.click(`.deckify-drawing [data-shape="${box}"] [data-paragraph]`);

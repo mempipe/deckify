@@ -151,7 +151,7 @@ function Color(props: { look: Look; theme: ThemeSwatch[]; reason?: string; choos
   };
   return (
     <Popover.Root
-      open={open}
+      open={open && !reason}
       onOpenChange={(open) => {
         chose.current = false;
         setOpen(open);

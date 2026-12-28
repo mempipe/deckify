@@ -472,8 +472,11 @@ function Stage(props: {
       const moved = (to: Selected) => {
         // One that stayed in place may not be drawn again.
         if (samePlace(at.anchor, to.anchor) && samePlace(at.focus, to.focus)) return;
-        if (host.contains(document.activeElement)) pending.current = to;
-        setChosen({ ...at, ...to });
+        const typing = host.contains(document.activeElement);
+        if (typing) pending.current = to;
+        // A toolbar control has nothing to format once the selected text is gone.
+        const gone = !samePlace(at.anchor, at.focus) && samePlace(to.anchor, to.focus);
+        setChosen(gone && !typing ? null : { ...at, ...to });
       };
       return { at, moved };
     };
