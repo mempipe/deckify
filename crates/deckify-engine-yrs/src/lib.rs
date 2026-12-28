@@ -9,20 +9,21 @@
 //! Removals are a `Y.Array`, so each delete command stays its own fact.
 
 use std::collections::HashMap;
+use std::ops::Range;
 use std::sync::{Arc, Mutex};
 
 use deckify_engine::state::{Basis, Format, Ink, Item, Position, RangeId};
 use deckify_engine::{
-    Base, Command, Corrupt, Deck, ExportError, NodeId, OpenError, PrepareError, Refusal, State,
-    ThemeColor, Write, prepare, read,
+    Base, Command, Corrupt, Deck, ExportError, NodeId, OpenError, Point, PrepareError, Refusal,
+    State, ThemeColor, Write, prepare, read,
 };
 use sha2::{Digest, Sha256};
 use yrs::undo::Options as UndoOptions;
 use yrs::updates::decoder::Decode;
 use yrs::updates::encoder::Encode;
 use yrs::{
-    Any, Array, ArrayRef, ClientID, Doc, Map, MapRef, Number, Options, Origin, Out, ReadTxn,
-    StateVector, Transact, UndoManager, Update,
+    Any, Array, ArrayRef, Assoc, ClientID, Doc, IndexedSequence, Map, MapRef, Number, Options,
+    Origin, Out, ReadTxn, StateVector, StickyIndex, Transact, UndoManager, Update,
 };
 
 /// The shared state's format. Replicas of different formats cannot share a
@@ -289,6 +290,13 @@ pub struct Replica {
     unsent: Arc<Mutex<Vec<Vec<u8>>>>,
     /// The facts as last read from Yrs, until something changes them.
     state: Option<State>,
+}
+
+/// A selection in a shape's text, from [`Replica::hold`].
+pub struct Held {
+    shape: NodeId,
+    ends: [StickyIndex; 2],
+    backward: bool,
 }
 
 impl Replica {
@@ -575,6 +583,55 @@ impl Replica {
             }
         }
         self.undo.reset();
+    }
+
+    /// Holds a selection by the characters at its ends, so `held` can say
+    /// where it is once others have changed the text. None when it names
+    /// places the deck does not have.
+    pub fn hold(&mut self, [anchor, focus]: &[Point; 2]) -> Result<Option<Held>, ReplicaError> {
+        let deck = self.deck()?;
+        let state = self.state.as_ref().expect("just read");
+        let find = |at| deckify_engine::find(state, &deck, at);
+        let (Some((shape, a)), Some((other, b))) = (find(anchor), find(focus)) else {
+            return Ok(None);
+        };
+        if shape != other {
+            return Ok(None);
+        }
+        let text = self.text(shape.as_str());
+        let txn = self.doc.transact();
+        // A caret or an end stays by the character before it, and a start by
+        // the one after it, so text put in beside a selection stays outside.
+        let hold =
+            |at: &Range<usize>, starts: bool| match starts && at.end < text.len(&txn) as usize {
+                true => text.sticky_index(&txn, at.end as u32, Assoc::After),
+                false => text.sticky_index(&txn, at.start as u32, Assoc::Before),
+            };
+        let ends = hold(&a, a.start < b.start).zip(hold(&b, b.start < a.start));
+        Ok(ends.map(|(anchor, focus)| Held {
+            backward: b.start < a.start,
+            shape,
+            ends: [anchor, focus],
+        }))
+    }
+
+    /// Where a selection is now. None when its shape is gone.
+    pub fn held(&mut self, held: &Held) -> Result<Option<[Point; 2]>, ReplicaError> {
+        let deck = self.deck()?;
+        let state = self.state.as_ref().expect("just read");
+        let txn = self.doc.transact();
+        let [anchor, focus] = &held.ends;
+        let index = |end: &StickyIndex| end.get_offset(&txn).map(|at| at.index as usize);
+        let (Some(mut a), Some(mut b)) = (index(anchor), index(focus)) else {
+            return Ok(None);
+        };
+        // With all its text gone, its start can be after its end.
+        match held.backward {
+            true => b = b.min(a),
+            false => a = a.min(b),
+        }
+        let point = |index| deckify_engine::point(state, &deck, &held.shape, index);
+        Ok(point(a).zip(point(b)).map(|(a, b)| [a, b]))
     }
 
     /// Takes back this replica's last batch, and leaves everyone else's.

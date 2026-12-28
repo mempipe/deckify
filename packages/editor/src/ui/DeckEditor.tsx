@@ -25,8 +25,8 @@ import {
 import { deckFonts, type DeckFont } from "../fonts.ts";
 import { formatted, formatting, look, whole, type TextFormat } from "../format.ts";
 import { VIEW_ONLY, type DeckSession, type Presence } from "../session.ts";
-import { domAt, follow, placeAt, plan, type Edit, type Place, type Selected } from "../text.ts";
-import type { Command, Deck, NodeId, Shape, Slide, TextBody } from "../types.ts";
+import { domAt, placeAt, plan, type Edit, type Place, type Selected } from "../text.ts";
+import type { Command, Deck, NodeId, Shape, Slide } from "../types.ts";
 import { Button, Gate } from "./Button.tsx";
 import { FormatControls, LINKED, type SelectedText } from "./FormatControls.tsx";
 
@@ -214,6 +214,7 @@ function Editor({ session, mode = "edit", fileName, presence, fonts, notice }: D
         {slide ? (
           <Stage
             key={`${slide.id}:${viewOnly}`}
+            session={session}
             slide={slide}
             svg={slides[index]}
             viewOnly={viewOnly}
@@ -364,6 +365,7 @@ function latest(was: Chosen | null, now: Selected | undefined): Chosen | null {
 
 /** The slide being edited, drawn by the engine, with handles and text editing on it. */
 function Stage(props: {
+  session: DeckSession;
   slide: Slide;
   svg: string;
   viewOnly: boolean;
@@ -374,7 +376,7 @@ function Stage(props: {
   /** Set to what formats that text. */
   format: RefObject<((change: TextFormat) => void) | null>;
 }) {
-  const { slide, svg, viewOnly, apply, notice, select } = props;
+  const { session, slide, svg, viewOnly, apply, notice, select } = props;
   const stage = useRef<HTMLDivElement>(null);
   const drawing = useRef<HTMLDivElement>(null);
   const byId = useMemo(() => shapes(slide), [slide]);
@@ -382,10 +384,8 @@ function Stage(props: {
   const [editing, setEditing] = useState<NodeId | null>(null);
   const [box, setBox] = useState<Box | null>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
-  /** Where a local edit leaves the selection. */
+  /** Where a change leaves the selection. Otherwise preserve the selection just before a redraw. */
   const pending = useRef<Selected | null>(null);
-  /** The text as it was last drawn, and what the browser had selected in it. */
-  const last = useRef<{ shape: NodeId; body: TextBody; selected?: Selected } | null>(null);
   /** Kept while a toolbar control has the focus. */
   const [chosen, setChosen] = useState<Chosen | null>(null);
   /** Where a double-click asked for the caret, found once editing has removed the selection's cover. */
@@ -400,9 +400,6 @@ function Stage(props: {
     (id: NodeId) => drawing.current?.querySelector(`[data-shape="${CSS.escape(id)}"]`) ?? null,
     [],
   );
-
-  /** The engine's text body of the shape being edited. */
-  const body = editing ? byId.get(editing)?.text : undefined;
 
   // The engine's drawing replaces the stage's contents each time it changes.
   useLayoutEffect(() => {
@@ -435,13 +432,7 @@ function Stage(props: {
     host.spellcheck = false;
     const selection = getSelection();
     let next = pending.current;
-    const before = last.current;
-    pending.current = last.current = null;
-    if (!next && before?.shape === editing && body) {
-      const moved = (selected: Selected) => follow(before.body, body, selected);
-      if (before.selected) next = moved(before.selected);
-      if (before.body !== body) setChosen((was) => was && { ...was, ...moved(was) });
-    }
+    pending.current = null;
     if (clicked.current || next) host.focus({ preventScroll: true });
     if (clicked.current) {
       const { x, y } = clicked.current;
@@ -456,7 +447,7 @@ function Stage(props: {
       if (anchor && focus) selection?.setBaseAndExtent(anchor.node, anchor.offset, focus.node, focus.offset);
     }
     return () => {
-      if (body) last.current = { shape: editing, body, selected: document.activeElement === host ? selectedIn(host) : undefined };
+      if (!pending.current && document.activeElement === host) pending.current = selectedIn(host) ?? null;
       host.removeAttribute("contenteditable");
       host.removeAttribute("spellcheck");
     };
@@ -472,6 +463,24 @@ function Stage(props: {
     document.addEventListener("selectionchange", changed);
     return () => document.removeEventListener("selectionchange", changed);
   }, [editing, element]);
+
+  useLayoutEffect(() => {
+    session.selection = () => {
+      const host = editing && element(editing);
+      const at = host ? latest(chosen, selectedIn(host)) : null;
+      if (!host || !at) return undefined;
+      const moved = (to: Selected) => {
+        // One that stayed in place may not be drawn again.
+        if (samePlace(at.anchor, to.anchor) && samePlace(at.focus, to.focus)) return;
+        if (host.contains(document.activeElement)) pending.current = to;
+        setChosen({ ...at, ...to });
+      };
+      return { at, moved };
+    };
+    return () => {
+      session.selection = undefined;
+    };
+  });
 
   const text = shape?.text;
   const range = useMemo(() => (editing ? chosen : text?.paragraphs.length ? whole(text) : null), [editing, chosen, text]);
@@ -500,6 +509,9 @@ function Stage(props: {
       setRedraws((n) => n + 1);
     };
   });
+
+  /** The engine's text body of the shape being edited. */
+  const body = editing ? byId.get(editing)?.text : undefined;
 
   /** Applies a text edit at a selection, and keeps the caret where the edit leaves it. */
   const edit = (start: Place | undefined, end: Place | undefined, change: Edit) => {

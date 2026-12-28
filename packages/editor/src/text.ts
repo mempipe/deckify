@@ -135,43 +135,6 @@ function remove(
   return { commands, caret: () => ({ paragraph, offset: from }) };
 }
 
-/**
- * Where a selection in `before` is in `after`, the same body once someone else
- * has changed it. It stays on the text it was on. The change is taken to be
- * all that differs between the two, as one piece.
- */
-export function follow(before: TextBody, after: TextBody, selected: Selected): Selected {
-  // Offsets here count through the whole body, with one between two paragraphs.
-  const offsetOf = ({ paragraph, offset }: Place) => {
-    const i = before.paragraphs.findIndex((p) => p.id === paragraph);
-    return before.paragraphs.slice(0, i).reduce((sum, p) => sum + length(p.text) + 1, offset);
-  };
-  const placeOf = (offset: number): Place => {
-    let i = 0;
-    for (; i < after.paragraphs.length - 1 && offset > length(after.paragraphs[i].text); i++) {
-      offset -= length(after.paragraphs[i].text) + 1;
-    }
-    return { paragraph: after.paragraphs[i].id, offset };
-  };
-  const [a, b] = [before, after].map((body) => [...body.paragraphs.map((p) => p.text).join("\n")]);
-  const shorter = Math.min(a.length, b.length);
-  let head = 0;
-  while (head < shorter && a[head] === b[head]) head++;
-  let tail = 0;
-  while (tail < shorter && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail++;
-  const inTail = (offset: number) => offset >= a.length - tail;
-  const grown = b.length - a.length;
-
-  const [anchor, focus] = [offsetOf(selected.anchor), offsetOf(selected.focus)];
-  const [from, to] = [Math.min(anchor, focus), Math.max(anchor, focus)];
-  // Text put in right before or after a selection stays outside it.
-  const moved = from < to && inTail(from);
-  const end = moved || (to > head && inTail(to)) ? to + grown : Math.min(to, head);
-  const start = moved ? from + grown : from === to ? end : Math.min(from, head, end);
-  const [first, last] = [placeOf(start), placeOf(end)];
-  return anchor <= focus ? { anchor: first, focus: last } : { anchor: last, focus: first };
-}
-
 /** The place a DOM caret is at, or undefined when it is not in drawn text. */
 export function placeAt(node: Node, offset: number): Place | undefined {
   const element = node instanceof Element ? node : node.parentElement;

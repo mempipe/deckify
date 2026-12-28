@@ -3,8 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { loadDeckEngine } from "./engine.ts";
 import { alone } from "./session.ts";
-import type { TextBody } from "./types.ts";
-import { follow, length, plan, type Edit, type Place } from "./text.ts";
+import { plan, type Edit, type Place } from "./text.ts";
 
 const engine = await loadDeckEngine(readFileSync(new URL("./pkg/deckify_engine_wasm_bg.wasm", import.meta.url)));
 const bytes = readFileSync(new URL("../../../fixtures/generated/basic.pptx", import.meta.url));
@@ -68,39 +67,4 @@ test("pasted lines become paragraphs, and the caret ends the last", () => {
 
 test("text outside the basic plane counts as one character each", () => {
   assert.deepEqual(edited(box, p(0, 0), p(0, 0), { kind: "insert", text: "🙂" }).caret, p(0, 1));
-});
-
-test("a selection stays on its text when someone else changes the text around it", () => {
-  const body = (text: string) =>
-    ({ paragraphs: text.split("/").map((text, i) => ({ id: `${box}/p:${i}`, text })) }) as unknown as TextBody;
-  /** Text with `[` where the selection starts and `]` where it ends, or `|` for a caret. */
-  const read = (marked: string) => {
-    const place = (mark: string) => {
-      const before = marked.slice(0, marked.indexOf(mark)).replace(/[[\]|]/g, "").split("/");
-      return p(before.length - 1, length(before.at(-1)!));
-    };
-    const selected = marked.includes("|")
-      ? { anchor: place("|"), focus: place("|") }
-      : { anchor: place("["), focus: place("]") };
-    return { body: body(marked.replace(/[[\]|]/g, "")), selected };
-  };
-  for (const [before, after] of [
-    ["[Second] point", "New [Second] point"],
-    ["[Second] point", "Some [Second] point"],
-    ["[Second] point", "[Second]ly point"],
-    ["[Second] point", "[Seco🙂nd] point"],
-    ["[Second] point", "[Sec] point"],
-    ["A [Second] point", "A []"],
-    ["One/T[wo/Th]ree", "Zero/One/T[wo/Th]ree"],
-    ["One/T[wo/Th]ree", "OneT[wo/Th]ree"],
-    ["One two|", "Zero one, One two|"],
-    ["One |two", "One |more two"],
-    ["he[l]lo", "he[l]lo"],
-  ]) {
-    const [was, now] = [read(before), read(after)];
-    assert.deepEqual(follow(was.body, now.body, was.selected), now.selected, `${before} to ${after}`);
-    const backward = { anchor: was.selected.focus, focus: was.selected.anchor };
-    const expected = { anchor: now.selected.focus, focus: now.selected.anchor };
-    assert.deepEqual(follow(was.body, now.body, backward), expected, `backward, ${before} to ${after}`);
-  }
 });

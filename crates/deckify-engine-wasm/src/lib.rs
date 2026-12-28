@@ -3,8 +3,8 @@
 //! Structured results cross the boundary as JSON strings. Text offsets are
 //! Unicode scalar values, as in the Rust API, not UTF-16 units.
 
-use deckify_engine::Command;
-use deckify_engine_yrs::{Replica, ReplicaError};
+use deckify_engine::{Command, Point};
+use deckify_engine_yrs::{Held, Replica, ReplicaError};
 use serde_json::json;
 use wasm_bindgen::prelude::*;
 
@@ -22,6 +22,7 @@ pub fn notices() -> String {
 #[wasm_bindgen]
 pub struct DeckReplica {
     inner: Replica,
+    held: Option<Held>,
 }
 
 #[wasm_bindgen]
@@ -30,13 +31,13 @@ impl DeckReplica {
     /// session uses.
     pub fn open(client: u32, bytes: &[u8]) -> Result<DeckReplica, JsError> {
         let inner = Replica::open(client.into(), bytes).map_err(js_error)?;
-        Ok(DeckReplica { inner })
+        Ok(DeckReplica { inner, held: None })
     }
 
     /// Opens a PPTX and joins the session another replica saved.
     pub fn join(client: u32, bytes: &[u8], saved: &[u8]) -> Result<DeckReplica, JsError> {
         let inner = Replica::join(client.into(), bytes, saved).map_err(js_error)?;
-        Ok(DeckReplica { inner })
+        Ok(DeckReplica { inner, held: None })
     }
 
     /// The whole state, which is also an update for a replica with nothing.
@@ -68,6 +69,24 @@ impl DeckReplica {
             }
             Err(e) => Err(js_error(e)),
         }
+    }
+
+    /// Holds a selection, given as a JSON array of its two places, until the
+    /// next call.
+    pub fn hold(&mut self, selected: &str) -> Result<(), JsError> {
+        let selected: [Point; 2] = serde_json::from_str(selected).map_err(js_error)?;
+        self.held = self.inner.hold(&selected).map_err(js_error)?;
+        Ok(())
+    }
+
+    /// Where the held selection is now, as a JSON array of its two places, or
+    /// nothing when it is gone.
+    pub fn held(&mut self) -> Result<Option<String>, JsError> {
+        let Some(held) = &self.held else {
+            return Ok(None);
+        };
+        let selected = self.inner.held(held).map_err(js_error)?;
+        Ok(selected.map(|places| serde_json::to_string(&places).expect("places serialize")))
     }
 
     pub fn undo(&mut self) -> bool {
