@@ -58,7 +58,7 @@ Proposed: awaiting operator approval.
 
 00001 D6 says typed text takes the formatting of the character before it, or of the first character at the start of a paragraph. The engine now also puts it next to that character, inside every range that holds it.
 
-**An empty paragraph has no such character, so it holds its look in a range of its own.** The range has nothing between its ends, and text typed there goes between them. The look does not depend on what happens to the lines beside it. A command writes the range when it leaves a paragraph empty that should not look plain:
+**An empty paragraph has no such character, so it holds its look in a range of its own.** The range has nothing between its ends, and text typed there goes between them. The look does not depend on what happens to the lines beside it, or on someone undoing the formatting around it. Of two looks two people set there at the same time, one holds whole. A command writes the range when it leaves a paragraph empty that should not look plain:
 
 | Command | How text typed in the empty paragraph looks |
 | --- | --- |
@@ -94,7 +94,7 @@ Proposed: awaiting operator approval.
 
 Overturns: 00003 D1, for the inspection, which it leaves as it was.
 
-An agent cannot change formatting it cannot see, and the toolbar has to show it. Everything in a paragraph on a slide now has `formatting`, and so does an empty paragraph. For a line break or unknown markup, it is how text typed after it would look. It is the result of the text's own properties, its layout, its master, the theme and the commands, as the drawing shows it.
+An agent cannot change formatting it cannot see, and the toolbar has to show it. Everything in a paragraph on a slide now has `formatting`, and so does an empty paragraph. For a line break or unknown markup, it is how text typed after it would look. For unknown markup, it leaves out what commands set there. It is the result of the text's own properties, its layout, its master, the theme and the commands, as the drawing shows it.
 
 - **`color` is the colour drawn,** as six digits. `theme_color` names the theme's colour when the text takes one unchanged.
 - **`size` is before any shrinking to fit** the text's shape.
@@ -120,7 +120,7 @@ With only a caret there is no text to format. The editor holds what was set and 
 - **Nobody else sees it before something is typed.** Formatting nothing would put a fact in the shared state that no one can see or remove.
 - **An empty paragraph is the exception.** It holds its own formatting (D3), so setting it there is an edit, as in PowerPoint.
 - **Pressing Enter first also forgets it.** The new paragraph goes on as D3 says.
-- **Someone else's edit does not move the selection off its text.** The replica holds the characters at its ends, by the names Yrs gives them, while an update is applied. So a colour chosen while a collaborator types goes where it was meant to. A caret keeps its place the same way. Comparing the text before and after was tried and dropped: it cannot tell which `go` in `go go go` is new.
+- **Someone else's edit does not move the selection off its text.** The replica holds the characters at its ends, by the names Yrs gives them, while an update is applied. So a colour chosen while a collaborator types goes where it was meant to. A caret keeps its place the same way. When someone deletes the selected text while its colour is being chosen, the choice closes. Comparing the text before and after was tried and dropped: it cannot tell which `go` in `go go go` is new.
 
 ### D8 — A mixed selection turns on
 
