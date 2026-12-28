@@ -142,6 +142,7 @@ function Size(props: { size?: number; reason?: string; choose(size: number): voi
 function Color(props: { look: Look; theme: ThemeSwatch[]; reason?: string; choose(color: TextColor): void }) {
   const { look, theme, reason } = props;
   const [open, setOpen] = useState(false);
+  if (open && reason) setOpen(false);
   const chose = useRef(false);
   const rgb = theme.find((swatch) => swatch.theme === look.theme_color)?.rgb ?? look.color;
   const choose = (color: TextColor) => {
@@ -151,7 +152,7 @@ function Color(props: { look: Look; theme: ThemeSwatch[]; reason?: string; choos
   };
   return (
     <Popover.Root
-      open={open && !reason}
+      open={open}
       onOpenChange={(open) => {
         chose.current = false;
         setOpen(open);

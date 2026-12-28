@@ -527,6 +527,9 @@ await ada.send("Page.bringToFront");
 await ada.until("no colours to choose", "!document.querySelector('.deckify-swatch') && document.querySelector('[data-deckify=color]').hasAttribute('data-disabled')");
 check(true, "the colours close when someone deletes the selected text");
 await ada.click(`.deckify-drawing [data-shape="${title}"] [data-paragraph]`);
+await ada.until("a caret", "!document.querySelector('[data-deckify=color]').hasAttribute('data-disabled')");
+await delay(200);
+check(await ada.run("!document.querySelector('.deckify-swatch') && document.activeElement.isContentEditable"), "they stay closed when the text is clicked again");
 
 // Both format the same word at about the same time, each a different way.
 await bob.send("Page.bringToFront");
