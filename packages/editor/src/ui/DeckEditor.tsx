@@ -22,6 +22,7 @@ import {
   type ReactElement,
   type ReactNode,
 } from "react";
+import { addFonts, type AddedFonts, type DeckFont } from "../fonts.ts";
 import { VIEW_ONLY, type DeckSession, type Presence } from "../session.ts";
 import { domAt, placeAt, plan, type Edit, type Place } from "../text.ts";
 import type { Command, Deck, NodeId, Shape, Slide } from "../types.ts";
@@ -34,6 +35,8 @@ export interface DeckEditorProps {
   fileName?: string;
   /** Who else is in a shared deck, from `connect`'s `presence`. */
   presence?: Presence;
+  /** Files that stand in for fonts the deck names, where the browser does not have them. */
+  fonts?: readonly DeckFont[];
   /** Called with everything the editor says in a toast, such as why the engine refused an edit. */
   onNotice?: (message: string) => void;
 }
@@ -73,13 +76,15 @@ function Toasts() {
   );
 }
 
-function Editor({ session, mode = "edit", fileName, presence, notice }: DeckEditorProps & { notice(message: string): void }) {
+function Editor({ session, mode = "edit", fileName, presence, fonts, notice }: DeckEditorProps & { notice(message: string): void }) {
   useSyncExternalStore(
     useCallback((changed: () => void) => session.subscribe(changed), [session]),
     () => session.version,
   );
   const deck = session.deck;
-  const slides = session.slides;
+  const added = useFonts(fonts);
+  const drawn = session.slides;
+  const slides = useMemo(() => (added ? drawn.map(added.draw) : drawn), [drawn, added]);
   const [current, setCurrent] = useState<NodeId | null>(deck.slides[0]?.id ?? null);
   const index = Math.max(0, deck.slides.findIndex((slide) => slide.id === current));
   const slide = deck.slides[index] as Slide | undefined;
@@ -207,6 +212,19 @@ function Editor({ session, mode = "edit", fileName, presence, notice }: DeckEdit
       </div>
     </div>
   );
+}
+
+/** Keeps a host's fonts on the page while the editor shows. */
+function useFonts(fonts: readonly DeckFont[] = []): AddedFonts | null {
+  // A host may write the list inline, which makes a new one each time it draws.
+  const list = JSON.stringify(fonts);
+  const [added, setAdded] = useState<AddedFonts | null>(null);
+  useLayoutEffect(() => {
+    const next = addFonts(JSON.parse(list));
+    setAdded(next);
+    return next.remove;
+  }, [list]);
+  return added;
 }
 
 function Gate({ reason, children }: { reason?: string; children: ReactElement }) {
