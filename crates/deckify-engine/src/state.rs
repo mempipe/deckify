@@ -5,6 +5,7 @@
 //! writes it needs. Every key is a node ID.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::ops::Range;
 
 use crate::deck::ThemeColor;
 use crate::error::Corrupt;
@@ -290,36 +291,66 @@ impl Span {
             .collect()
     }
 
-    /// Where in the sequence something put at `offset` in the paragraph's
-    /// text goes: in every range that holds the character before it, or the
-    /// first character at the start. In an empty paragraph it goes in the
-    /// ranges that open there.
-    pub(crate) fn place(&self, items: &[Item], offset: usize) -> usize {
+    /// Where `offset` in the paragraph's text is in the sequence: from just
+    /// after the character before it to just before the one after it.
+    pub(crate) fn gap(&self, items: &[Item], offset: usize) -> Range<usize> {
         let text = self.text(items);
-        match (offset.checked_sub(1), text.first()) {
-            (Some(before), _) => text[before] + 1,
-            (None, Some(first)) => *first,
-            (None, None) => {
-                let content = &items[self.start..self.start + self.len];
-                let opens = content
-                    .iter()
-                    .take_while(|i| matches!(i, Item::Open { .. }));
-                self.start + opens.count()
-            }
-        }
+        let start = offset
+            .checked_sub(1)
+            .map_or(self.start, |before| text[before] + 1);
+        let end = text.get(offset).copied();
+        start..end.unwrap_or(self.start + self.len)
     }
 
-    /// Where in the sequence the mark that splits the paragraph at `offset`
-    /// goes. The text after it keeps its ranges, and takes no others. At the
-    /// end of the text, the new paragraph goes on in the ranges of the last
-    /// character.
+    /// Where in the sequence text put at `offset` goes: in every range that
+    /// holds the character before it, or the first character at the start.
+    /// In an empty paragraph it goes in the empty range that says how the
+    /// paragraph looks, and in none that ends there or starts there and goes
+    /// on below.
+    pub(crate) fn place(&self, items: &[Item], offset: usize) -> usize {
+        let gap = self.gap(items, offset);
+        if offset > 0 {
+            return gap.start;
+        }
+        if gap.end < self.start + self.len {
+            return gap.end;
+        }
+        let content = &items[gap.clone()];
+        let opens =
+            |id| (content.iter()).any(|i| matches!(i, Item::Open { id: o, .. } if *o == id));
+        let from = (content.iter())
+            .rposition(|item| matches!(item, Item::Close(id) if !opens(*id)))
+            .map_or(0, |i| i + 1);
+        let whole = (content[from..].iter()).take_while(
+            |i| matches!(i, Item::Open { id, .. } if content.contains(&Item::Close(*id))),
+        );
+        gap.start + from + whole.count()
+    }
+
+    /// Where in the sequence a mark that splits the paragraph at `offset`
+    /// goes: outside every range that ends there or starts there.
     pub(crate) fn split(&self, items: &[Item], offset: usize) -> usize {
-        let at = self.place(items, offset);
-        let next = self.text(items).get(offset).copied().unwrap_or(at);
-        let ended = items[at..next]
-            .iter()
-            .rposition(|item| matches!(item, Item::Close(_)));
-        at + ended.map_or(0, |i| i + 1)
+        let gap = self.gap(items, offset);
+        let ended = (items[gap.clone()].iter()).rposition(|item| matches!(item, Item::Close(_)));
+        gap.start + ended.map_or(0, |i| i + 1)
+    }
+
+    /// What goes when a command deletes the characters `of` the paragraph's
+    /// text: those, and the ends of the ranges in the paragraph that then
+    /// hold no text.
+    pub(crate) fn deleted(&self, items: &[Item], of: Range<usize>) -> Vec<usize> {
+        let text = self.text(items);
+        let kept = [&text[..of.start], &text[of.end..]].concat();
+        let mut gone = text[of].to_vec();
+        let own = self.start..self.start + self.len;
+        for (open, close) in ranges(items) {
+            let here = own.contains(&open) && own.contains(&close);
+            if here && !kept.iter().any(|i| (open..close).contains(i)) {
+                gone.extend([open, close]);
+            }
+        }
+        gone.sort_unstable();
+        gone
     }
 }
 
@@ -336,24 +367,6 @@ fn ranges(items: &[Item]) -> impl Iterator<Item = (usize, usize)> {
         Item::Open { id, .. } => ends.get(id).map(|end| (i, *end)).filter(|(i, end)| i < end),
         _ => None,
     })
-}
-
-/// What goes with the characters at `text` when a command deletes them: the
-/// ends of the ranges that then hold no text. When that empties the
-/// paragraph, the ranges of its first character stay, for what is typed there
-/// next.
-pub(crate) fn deleted(items: &[Item], text: &[usize], empties: bool) -> Vec<usize> {
-    let first = text[0];
-    let mut all = text.to_vec();
-    for (open, close) in ranges(items) {
-        let held = text.iter().filter(|i| (open..close).contains(i)).count();
-        let stays = empties && open < first;
-        if held > 0 && !stays && items[open..close].iter().filter(|i| i.shows()).count() == held {
-            all.extend([open, close]);
-        }
-    }
-    all.sort_unstable();
-    all
 }
 
 /// How the ranges over a sequence set text to look before each of its items,
@@ -476,10 +489,18 @@ mod tests {
         assert_eq!([0, 1, 2, 3].map(|offset| at(&items, offset)), [0, 1, 3, 5]);
         // At the start, those of the first character.
         assert_eq!(at(&[open(1, 1, BOLD), x, close], 0), 1);
-        // With no character left, those that open there.
-        assert_eq!(at(&[open(1, 1, BOLD), close], 0), 1);
         assert_eq!(at(&[close, x], 0), 1);
-        assert_eq!(at(&[close], 0), 0);
+        // With no character, those that are whole there.
+        assert_eq!(at(&[open(1, 1, BOLD), close], 0), 1);
+        assert_eq!(at(&[close], 0), 1);
+        assert_eq!(at(&[open(1, 1, BOLD)], 0), 0);
+        let both = [
+            close,
+            open(2, 1, BOLD),
+            Item::Close(range(2)),
+            open(3, 1, BOLD),
+        ];
+        assert_eq!(at(&both, 0), 2);
     }
 
     #[test]

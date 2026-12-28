@@ -312,6 +312,74 @@ fn a_retyped_line_looks_as_its_first_character_did() {
 }
 
 #[test]
+fn an_empty_line_keeps_its_look_when_the_lines_beside_it_change() {
+    let bold = json!({"bold": true});
+    // "Box & more kept " and "Kept".
+    let join = |paragraph: usize| json!({"type": "join_paragraphs", "paragraph": format!("{BOX}/p:{paragraph}")});
+    let look = |batch: Value| {
+        let (s, _) = edited(&fixture("basic.pptx"), batch);
+        let lines = text(&s.deck(), BOX);
+        let empty = lines.iter().position(|line| line.is_empty()).unwrap();
+        let deck = serde_json::to_value(s.deck().shape(&id(BOX)).unwrap()).unwrap();
+        deck["text"]["paragraphs"][empty]["formatting"]["bold"] == json!(true)
+    };
+    let bolded = format(BOX, 0, [11, 16], bold.clone());
+    // Enter at the end of bold text, whose own text then goes.
+    assert!(look(json!([
+        bolded.clone(),
+        split(BOX, 0, 16),
+        delete(BOX, 0, [11, 16])
+    ])));
+    // Enter twice, Enter at the start, and undoing the bold above it.
+    assert!(look(json!([
+        bolded.clone(),
+        split(BOX, 0, 16),
+        split(BOX, 1, 0),
+        join(0)
+    ])));
+    assert!(look(json!([
+        format(BOX, 0, [0, 3], bold.clone()),
+        split(BOX, 0, 0)
+    ])));
+    assert!(look(json!([
+        bolded.clone(),
+        split(BOX, 0, 16),
+        format(BOX, 0, [0, 16], json!({"bold": false}))
+    ])));
+    // Enter after plain text, with bold text before it or below it.
+    assert!(!look(json!([
+        format(BOX, 0, [0, 3], bold.clone()),
+        split(BOX, 0, 16)
+    ])));
+    assert!(!look(json!([
+        format(BOX, 1, [0, 4], bold.clone()),
+        split(BOX, 0, 16)
+    ])));
+
+    // What an emptied line held does not reach the text it is joined to.
+    let retyped = |mut batch: Vec<Value>, end: usize| {
+        batch.extend([delete(BOX, 1, [0, end]), insert(BOX, 1, 0, "Again")]);
+        let (s, _) = edited(&fixture("basic.pptx"), Value::Array(batch));
+        texts_with(&s, BOX, 1, "bold")
+    };
+    let added = vec![
+        split(BOX, 1, 4),
+        format(BOX, 2, [0, 0], bold.clone()),
+        insert(BOX, 2, 0, "note"),
+        delete(BOX, 2, [0, 4]),
+        join(1),
+    ];
+    assert_eq!(retyped(added, 4), "");
+    // Nor does a range that began on the line above.
+    let replaced = vec![
+        format(BOX, 0, [0, 8], bold),
+        split(BOX, 0, 6),
+        delete(BOX, 1, [0, 2]),
+    ];
+    assert_eq!(retyped(replaced, 8), "");
+}
+
+#[test]
 fn deleted_formatted_text_leaves_nothing_for_the_next_line_to_take() {
     let (s, _) = edited(
         &fixture("basic.pptx"),

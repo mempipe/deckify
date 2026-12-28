@@ -367,7 +367,8 @@ export interface TextFormatting {
 export interface Inline {
   /**
    * How a run or a field on a slide looks. For a line break or other
-   * markup, how text typed after it would look.
+   * markup, how text typed after it would look. Markup the engine does not
+   * know leaves out what commands set there.
    */
   formatting?: TextFormatting | null;
   id: NodeId;

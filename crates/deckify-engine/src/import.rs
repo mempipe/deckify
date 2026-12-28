@@ -275,7 +275,7 @@ pub(crate) struct RunSite {
     pub range: Range<usize>,
     /// The values of `b`, `i`, `u` and `sz`.
     pub attributes: [Option<Range<usize>>; 4],
-    /// What states the text's fill, in alternate content too.
+    /// What states the text's fill.
     pub fills: Vec<Range<usize>>,
     /// The end of the outline, which a fill follows. With none, a fill is
     /// first.

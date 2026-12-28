@@ -412,7 +412,8 @@ pub struct Inline {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub text: String,
     /// How a run or a field on a slide looks. For a line break or other
-    /// markup, how text typed after it would look.
+    /// markup, how text typed after it would look. Markup the engine does not
+    /// know leaves out what commands set there.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub formatting: Option<TextFormatting>,
     /// What commands set, over the properties it takes.

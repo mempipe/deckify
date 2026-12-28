@@ -2,7 +2,7 @@
 //! its author sees. A batch applies whole or is refused, and a refusal
 //! changes nothing.
 
-use std::ops::RangeInclusive;
+use std::ops::{Range, RangeInclusive};
 
 use serde::{Deserialize, Serialize};
 
@@ -10,7 +10,7 @@ use crate::deck::{Deck, Frame, NodeId, Paragraph, Shape, ShapeKind, Slide, Suppo
 use crate::error::{EditError, PrepareError, Refusal};
 use crate::import::Base;
 use crate::read::read;
-use crate::state::{self, Basis, Format, Ink, Item, Position, RangeId, State, Write};
+use crate::state::{self, Basis, Format, Ink, Item, Position, RangeId, Span, State, Write};
 use crate::style;
 use crate::xml;
 
@@ -30,6 +30,27 @@ pub struct Point {
     pub paragraph: NodeId,
     /// Counted in Unicode scalar values of the paragraph's `text`.
     pub offset: usize,
+}
+
+/// Where a place is in its shape's sequence of items: from just after the
+/// character before it to just before the one after it.
+pub fn find(state: &State, deck: &Deck, at: &Point) -> Option<(NodeId, Range<usize>)> {
+    let (shape, paragraph) = deck.paragraph(&at.paragraph)?;
+    let items = state.text.get(shape.id.as_str())?;
+    inside(paragraph, at.offset, at.offset).ok()?;
+    Some((shape.id.clone(), paragraph.span.gap(items, at.offset)))
+}
+
+/// The place in a shape's text that is before item `index` of its sequence.
+pub fn point(state: &State, deck: &Deck, shape: &NodeId, index: usize) -> Option<Point> {
+    let items = state.text.get(shape.as_str())?;
+    let paragraphs = &deck.shape(shape)?.text.as_ref()?.paragraphs;
+    let paragraph = paragraphs.iter().rfind(|p| p.span.start <= index)?;
+    let text = paragraph.span.text(items);
+    Some(Point {
+        paragraph: paragraph.id.clone(),
+        offset: text.partition_point(|at| *at < index),
+    })
 }
 
 /// A colour for text.
@@ -196,6 +217,11 @@ fn one(
         let items = state.text.get(shape.id.as_str());
         items.map(Vec::as_slice).unwrap_or(&[])
     };
+    let range = RangeId {
+        client: state.client,
+        clock: state.clock,
+        command: index as u32,
+    };
     match command {
         Command::InsertText { at, text } => {
             let (shape, paragraph) = editable_paragraph(deck, &at.paragraph)?;
@@ -243,11 +269,11 @@ fn one(
                 return Ok((Vec::new(), None));
             }
             let items = items_of(shape);
-            let text_at = paragraph.span.text(items);
-            let empties = end - start == text_at.len();
-            let gone = state::deleted(items, &text_at[*start..*end], empties);
+            let span = &paragraph.span;
+            let text_at = span.text(items);
+            let gone = span.deleted(items, *start..*end);
             // The last stretch goes first, so the places before it hold.
-            let writes = (gone.chunk_by(|a, b| a + 1 == *b))
+            let mut writes: Vec<Write> = (gone.chunk_by(|a, b| a + 1 == *b))
                 .rev()
                 .map(|stretch| Write::TextRemove {
                     body: shape.id.0.clone(),
@@ -255,6 +281,24 @@ fn one(
                     len: stretch.len(),
                 })
                 .collect();
+            if end - start == text_at.len() {
+                // The line still looks as its first character did.
+                let look = state::formats(items)[text_at[0]];
+                let mut left = items.to_vec();
+                for at in gone.iter().rev() {
+                    left.remove(*at);
+                }
+                let line = Span {
+                    len: span.len - gone.len(),
+                    ..span.clone()
+                };
+                let index = line.place(&left, 0);
+                let items = line_look(&left, index, look, range);
+                if !items.is_empty() {
+                    let body = shape.id.0.clone();
+                    writes.push(Write::TextInsert { body, index, items });
+                }
+            }
             Ok((writes, None))
         }
         Command::FormatText {
@@ -284,26 +328,12 @@ fn one(
                 return Ok((Vec::new(), None));
             }
             let items = items_of(shape);
-            let turns = items.iter().filter_map(|item| match item {
-                Item::Open { turn, .. } => Some(*turn),
-                _ => None,
-            });
-            let range = RangeId {
-                client: state.client,
-                clock: state.clock,
-                command: index as u32,
-            };
-            let opened = Item::Open {
-                id: range,
-                turn: turns.max().unwrap_or(0).saturating_add(1),
-                format,
-            };
+            let [opened, closed] = new_range(items, range, format);
             let insert = |index: usize, items: Vec<Item>| Write::TextInsert {
                 body: shape.id.0.clone(),
                 index,
                 items,
             };
-            let closed = Item::Close(range);
             if empty {
                 let at = paragraph.span.place(items, 0);
                 return Ok((vec![insert(at, vec![opened, closed])], None));
@@ -319,10 +349,26 @@ fn one(
         Command::SplitParagraph { at } => {
             let (shape, paragraph) = editable_paragraph(deck, &at.paragraph)?;
             inside(paragraph, at.offset, at.offset)?;
+            let items = items_of(shape);
+            let span = &paragraph.span;
+            let index = span.split(items, at.offset);
+            let mark = Item::Mark(span.basis);
+            // An empty line, above or below, looks as the character beside it.
+            let text_at = span.text(items);
+            let formats = state::formats(items);
+            let empty = |beside: usize| line_look(items, index, formats[beside], range);
+            let new = match (text_at.first(), text_at.last()) {
+                (Some(first), _) if at.offset == 0 => [empty(*first), vec![mark]].concat(),
+                (_, Some(last)) if at.offset == text_at.len() => {
+                    [vec![mark], empty(*last)].concat()
+                }
+                (None, _) => [vec![mark], empty(span.place(items, 0))].concat(),
+                _ => vec![mark],
+            };
             let write = Write::TextInsert {
                 body: shape.id.0.clone(),
-                index: paragraph.span.split(items_of(shape), at.offset),
-                items: vec![Item::Mark(paragraph.span.basis)],
+                index,
+                items: new,
             };
             let paragraphs = &shape.text.as_ref().expect("a text body").paragraphs;
             let place = paragraphs.iter().position(|p| p.id == paragraph.id);
@@ -449,6 +495,25 @@ fn one(
                 .collect();
             Ok((writes, None))
         }
+    }
+}
+
+/// The two ends of a new range, which holds over every other in the sequence.
+fn new_range(items: &[Item], id: RangeId, format: Format) -> [Item; 2] {
+    let turns = items.iter().filter_map(|item| match item {
+        Item::Open { turn, .. } => Some(*turn),
+        _ => None,
+    });
+    let turn = turns.max().unwrap_or(0).saturating_add(1);
+    [Item::Open { id, turn, format }, Item::Close(id)]
+}
+
+/// The empty range that makes an empty line at `index` look like `look`.
+/// None is needed where the ranges around it do that.
+fn line_look(items: &[Item], index: usize, look: Format, id: RangeId) -> Vec<Item> {
+    match state::formats(items)[index] == look {
+        true => Vec::new(),
+        false => new_range(items, id, look).to_vec(),
     }
 }
 

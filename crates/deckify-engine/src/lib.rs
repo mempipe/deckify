@@ -25,7 +25,7 @@ mod table;
 mod validate;
 mod xml;
 
-pub use command::{Command, Point, Prepared, TextColor, prepare};
+pub use command::{Command, Point, Prepared, TextColor, find, point, prepare};
 pub use deck::*;
 pub use error::{Corrupt, EditError, ExportError, OpenError, PrepareError, Refusal};
 pub use export::export;
