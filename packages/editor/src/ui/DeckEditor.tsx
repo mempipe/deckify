@@ -22,6 +22,7 @@ import {
   type ReactElement,
   type ReactNode,
 } from "react";
+import { deckFonts, type DeckFont } from "../fonts.ts";
 import { VIEW_ONLY, type DeckSession, type Presence } from "../session.ts";
 import { domAt, placeAt, plan, type Edit, type Place } from "../text.ts";
 import type { Command, Deck, NodeId, Shape, Slide } from "../types.ts";
@@ -34,6 +35,8 @@ export interface DeckEditorProps {
   fileName?: string;
   /** Who else is in a shared deck, from `connect`'s `presence`. */
   presence?: Presence;
+  /** Files that stand in for fonts the deck names, where the browser does not have them. */
+  fonts?: readonly DeckFont[];
   /** Called with everything the editor says in a toast, such as why the engine refused an edit. */
   onNotice?: (message: string) => void;
 }
@@ -73,13 +76,15 @@ function Toasts() {
   );
 }
 
-function Editor({ session, mode = "edit", fileName, presence, notice }: DeckEditorProps & { notice(message: string): void }) {
+function Editor({ session, mode = "edit", fileName, presence, fonts, notice }: DeckEditorProps & { notice(message: string): void }) {
   useSyncExternalStore(
     useCallback((changed: () => void) => session.subscribe(changed), [session]),
     () => session.version,
   );
   const deck = session.deck;
-  const slides = session.slides;
+  const { draw } = useFonts(fonts);
+  const drawn = session.slides;
+  const slides = useMemo(() => drawn.map(draw), [drawn, draw]);
   const [current, setCurrent] = useState<NodeId | null>(deck.slides[0]?.id ?? null);
   const index = Math.max(0, deck.slides.findIndex((slide) => slide.id === current));
   const slide = deck.slides[index] as Slide | undefined;
@@ -209,6 +214,15 @@ function Editor({ session, mode = "edit", fileName, presence, notice }: DeckEdit
   );
 }
 
+/** Keeps a host's fonts on the page while the editor shows. */
+function useFonts(given: readonly DeckFont[] = []) {
+  // A host may write the list inline, which makes a new one each time it draws.
+  const list = JSON.stringify(given);
+  const fonts = useMemo(() => deckFonts(JSON.parse(list)), [list]);
+  useLayoutEffect(() => fonts.add(), [fonts]);
+  return fonts;
+}
+
 function Gate({ reason, children }: { reason?: string; children: ReactElement }) {
   return (
     <Tooltip.Root disabled={!reason}>
@@ -247,7 +261,28 @@ function Button(props: { name: string; label: string; reason?: string; onClick()
   );
 }
 
-/** The slides as pictures. Each is an image, so the drawings' own IDs never meet. */
+// The page's text styles must not reach a drawing. `all` leaves direction out.
+const PICTURE_STYLE = `
+[inert] { all: initial; display: block; direction: ltr; visibility: inherit; }
+svg { display: block; width: 100%; height: auto; }
+rect[stroke="#4a7fc1"][stroke-dasharray="3 2"] { visibility: hidden; }
+table { outline: none !important; }`;
+
+/**
+ * A slide in the list. Drawings number their fills and clip paths alike, so
+ * each has a shadow root to keep its own IDs in. The page's fonts still reach it.
+ */
+function SlidePicture({ svg, label }: { svg: string; label: string }) {
+  const host = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const element = host.current;
+    if (!element) return;
+    const root = element.shadowRoot ?? element.attachShadow({ mode: "open" });
+    root.innerHTML = `<style>${PICTURE_STYLE}</style><div inert>${svg}</div>`;
+  }, [svg]);
+  return <div ref={host} className="deckify-slide-picture" role="img" aria-label={label} />;
+}
+
 function SlideList(props: {
   deck: Deck;
   slides: string[];
@@ -258,16 +293,6 @@ function SlideList(props: {
 }) {
   const { deck, slides, current, select, apply } = props;
   const dragged = useRef<number | null>(null);
-  const urls = useMemo(
-    () =>
-      slides.map((svg) => {
-        // The engine outlines each frame for editing; a picture of the slide
-        // shows none, and page styles cannot reach into an image to hide them.
-        const plain = svg.replace(/<rect [^>]*stroke="#4a7fc1" [^>]*stroke-dasharray="3 2"\/>/g, "").replace(/;outline:0\.75px dashed #4a7fc1/g, "");
-        return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(plain)}`;
-      }),
-    [slides],
-  );
   const movable = !props.viewOnly && !deck.slide_order_locked;
   const drop = (target: number) => {
     const from = dragged.current;
@@ -296,7 +321,7 @@ function SlideList(props: {
           onClick={() => select(slide.id)}
         >
           <span className="deckify-slide-number">{i + 1}</span>
-          <img src={urls[i]} alt={`Slide ${i + 1}`} draggable={false} />
+          <SlidePicture svg={slides[i]} label={`Slide ${i + 1}`} />
         </li>
       ))}
     </ol>

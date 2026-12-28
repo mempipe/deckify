@@ -36,9 +36,34 @@ const session = alone(engine, bytes);
 | `mode` | `"edit"`, the default, or `"view"`, in which nothing changes the deck |
 | `fileName` | The name the downloaded PPTX takes |
 | `presence` | Who else is in a shared deck, from `connect`'s `presence` |
+| `fonts` | Files that stand in for fonts the deck names. See [Fonts](#fonts) |
 | `onNotice` | Called with everything the editor says in a toast, such as why the engine refused an edit |
 
 A session the server made read-only has `canEdit` false, and stays view-only whatever `mode` says.
+
+### Fonts
+
+A deck names its fonts but does not usually carry them. Where the browser lacks one, text is drawn in a fallback of another width, and lines break at other places. A host can give a file for each font it expects:
+
+```tsx
+<DeckEditor
+  session={session}
+  fonts={[
+    { family: "Calibri", url: "/fonts/carlito-400.woff2" },
+    { family: "Calibri", url: "/fonts/carlito-700.woff2", weight: 700 },
+    { family: "Calibri", url: "/fonts/carlito-400-italic.woff2", style: "italic" },
+    { family: "Calibri", url: "/fonts/carlito-700-italic.woff2", weight: 700, style: "italic" },
+  ]}
+/>
+```
+
+- **`family` is the name the deck uses.** The font in the file may have another name. Carlito is an open font with Calibri's widths.
+- **The system's font comes first.** A file is fetched only when text needs it, so one list can serve every deck. Where the browser has the font, a file is still fetched for characters that font lacks, unless `unicodeRange` leaves them out.
+- **`url` is an address the page can load.** A file on another site needs that site to allow cross-origin requests. For a file the page already holds, use a `blob:` or `data:` address. Browsers do not let a page read a `file://` address.
+- **`weight`, `style` and `unicodeRange`** are the CSS `@font-face` descriptors. Give `unicodeRange` when a font comes as one file for each script, as Fontsource publishes them.
+- **Nothing else changes.** The rest of the page keeps its fonts, and a downloaded deck names the fonts it named before.
+
+The package ships no fonts. Serve them under their own licenses.
 
 ### Styling
 
@@ -56,6 +81,7 @@ Without the component, a host builds its own interface on the modules:
 | --- | --- |
 | `engine` | `loadDeckEngine`, a typed wrapper over the WebAssembly module |
 | `session` | `alone` and `connect`, and `DeckSession`, which applies commands, undoes and redoes, and reads the deck and its drawings |
+| `fonts` | `deckFonts`, which takes a host's list. Pass each of the session's drawings through its `draw` before showing it. Its `add` puts the fonts on the page, and returns a function that takes them off |
 | `text` | How a caret in the drawing maps to a paragraph and an offset, and how an edit at a selection becomes engine commands |
 | `types`, `wire.generated` | The engine's commands and inspection. `wire.generated` is generated from `deckify schema` |
 | `collab-deps` | Yjs and the Hocuspocus provider, for a host that does not list them |
@@ -65,6 +91,7 @@ Without the component, a host builds its own interface on the modules:
 
 - **The WebAssembly module.** `loadDeckEngine()` fetches `deckify_engine_wasm_bg.wasm` beside the package's modules. A bundler may move it; pass its URL then. In Node, pass its bytes.
 - **Licenses.** Keep the module's embedded notices intact. `NOTICES.md` in the package holds the same text that `engine.notices()` returns. Make it available to users alongside `LICENSE.md` and the license texts of the JavaScript dependencies you bundle. The [demo build](../../apps/demo/web/build.mjs) shows how.
+- **Fonts,** if decks use ones a browser may lack. See [Fonts](#fonts).
 - **Yjs and y-protocols,** as peer dependencies, so the host, the editor and the provider share one copy.
 - **A collaboration server,** for `connect`. The demo's `web/collab-server.ts` is one.
 
@@ -94,4 +121,4 @@ From the repository's root:
 moon run editor:build editor:test editor:types
 ```
 
-`build` compiles the WebAssembly module, generates its glue with `wasm-bindgen-cli` at the version in `Cargo.lock`, and compiles the modules, which checks their types. `test` runs the session and text tests against the real module in Node. `types` fails when `src/wire.generated.ts` is not what `deckify schema` generates; `node src/generate-types.mjs` regenerates it.
+`build` compiles the WebAssembly module, generates its glue with `wasm-bindgen-cli` at the version in `Cargo.lock`, and compiles the modules, which checks their types. `test` runs the modules' tests against the real WebAssembly module in Node. `types` fails when `src/wire.generated.ts` is not what `deckify schema` generates; `node src/generate-types.mjs` regenerates it.

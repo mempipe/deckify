@@ -6,8 +6,8 @@
 // bundled with the editor, and the WebAssembly module beside it, where the
 // engine looks for it.
 
-import { copyFileSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { copyFileSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 import { build } from "esbuild";
@@ -22,6 +22,17 @@ const samples = ["generated", "real-world"].flatMap((dir) =>
   readdirSync(join(fixtures, dir)).filter((name) => name.endsWith(".pptx")).sort().map((name) => `${dir}/${name}`),
 );
 
+// Carlito has Calibri's widths. Fontsource publishes a file for each script.
+const carlito = dirname(fileURLToPath(import.meta.resolve("@fontsource/carlito/package.json")));
+const scripts = JSON.parse(readFileSync(join(carlito, "unicode.json"), "utf8"));
+const fonts = Object.entries(scripts).flatMap(([script, unicodeRange]) =>
+  [400, 700].flatMap((weight) =>
+    ["normal", "italic"].map((style) => ({
+      family: "Calibri", url: `./dist/fonts/carlito-${script}-${weight}-${style}.woff2`, weight, style, unicodeRange,
+    })),
+  ),
+);
+
 rmSync(dist, { recursive: true, force: true });
 const { metafile } = await build({
   metafile: true,
@@ -32,17 +43,20 @@ const { metafile } = await build({
   format: "esm",
   jsx: "automatic",
   // React's development build is several times slower to load and to run.
-  define: { "process.env.NODE_ENV": '"production"', SAMPLES: JSON.stringify(samples) },
+  define: { "process.env.NODE_ENV": '"production"', SAMPLES: JSON.stringify(samples), FONTS: JSON.stringify(fonts) },
   minify: true,
   logLevel: "warning",
 });
 const wasm = join(dist, "deckify_engine_wasm_bg.wasm");
 copyFileSync(fileURLToPath(import.meta.resolve("@mempipe/deckify-editor/deckify_engine_wasm_bg.wasm")), wasm);
 
+mkdirSync(join(dist, "fonts"));
+for (const { url } of fonts) copyFileSync(join(carlito, "files", basename(url)), join(dist, "fonts", basename(url)));
+
 const engine = await loadDeckEngine(readFileSync(wasm));
 const notices = [engine.notices()];
 // esbuild's legal comments alone omit licenses kept in package files.
-const packages = new Set();
+const packages = new Set([carlito]);
 for (const output of Object.values(metafile.outputs)) {
   for (const input of Object.keys(output.inputs)) {
     const dir = input.match(/^.*node_modules\/(?:@[^/]+\/)?[^/]+/)?.[0];
@@ -70,6 +84,6 @@ const size = (path) => {
   const bytes = readFileSync(path);
   return `${(statSync(path).size / 1024).toFixed(0)} KiB raw, ${(gzipSync(bytes, { level: 9 }).length / 1024).toFixed(0)} KiB gzip`;
 };
-for (const name of readdirSync(dist).sort()) {
+for (const name of readdirSync(dist).filter((entry) => entry !== "fonts").sort()) {
   console.log(`${name}: ${size(join(dist, name))}`);
 }

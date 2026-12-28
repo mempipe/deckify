@@ -29,6 +29,7 @@ Open `http://127.0.0.1:8767/`. The page opens a sample alone.
 
 **Licenses and notices** opens `web/dist/NOTICES.txt` for the browser bundle and samples. Keep it with the build. The [sample inventory](../../fixtures/real-world/README.md) records source licenses and their limits. Individual images and other content inside third-party decks have not been cleared for republication.
 
+- Text in Calibri is drawn in Carlito where the browser does not have Calibri. The build copies Carlito from its Fontsource package.
 - The panel lists the fixture decks. `?fixture=real-world/python-pptx.pptx` opens one by its path.
 - Open a PPTX takes a deck from your computer.
 - Share puts the open deck in a room on the server, and gives a link. Anyone with the link can edit; the same link without its `key` opens the deck view-only.
@@ -60,4 +61,4 @@ The third needs Google Chrome, so it is run by hand:
 moon run demo:browser
 ```
 
-It drives the built demo in headless Chrome. It checks typing, bullet positions, keyboard history, leaving text, dragging, selection handles after resizing, a locked table, adding and deleting slides, the unsupported line break notice and the licenses link. Two editors share a room, check that a move preserves the other person's caret and open a view-only link.
+It drives the built demo in headless Chrome. It checks typing, bullet positions, keyboard history, leaving text, dragging, selection handles after resizing, a locked table, adding and deleting slides, the unsupported line break notice and the licenses link. It checks that Carlito stands in for Calibri with PowerPoint's line breaks, and that no font is fetched where the browser has Calibri. Two editors share a room, check that a move preserves the other person's caret and open a view-only link.

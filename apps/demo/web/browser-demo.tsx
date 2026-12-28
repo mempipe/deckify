@@ -8,11 +8,13 @@
 import { useCallback, useEffect, useState, type ChangeEvent } from "react";
 import { createRoot } from "react-dom/client";
 import { loadDeckEngine } from "@mempipe/deckify-editor/engine";
+import type { DeckFont } from "@mempipe/deckify-editor/fonts";
 import { DeckEditor } from "@mempipe/deckify-editor/react";
 import { alone, connect, guest, type DeckSession, type Presence } from "@mempipe/deckify-editor/session";
 import "@mempipe/deckify-editor/styles.css";
 
 declare const SAMPLES: string[];
+declare const FONTS: DeckFont[];
 
 const engine = await loadDeckEngine(new URL("./deckify_engine_wasm_bg.wasm", import.meta.url));
 const user = guest();
@@ -143,6 +145,7 @@ function Demo() {
             session={opened.session}
             fileName={opened.name}
             presence={presence}
+            fonts={FONTS}
           />
         )}
       </main>
