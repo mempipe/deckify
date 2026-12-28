@@ -10,7 +10,8 @@ control it. With no arguments it runs every deck under fixtures/.
 For each deck it writes the original and several edited copies with the
 `deckify` command line, opens each in PowerPoint through AppleScript, and
 reads back the slides, and each top-level shape's frame and text. In the
-copy with formatted text it also reads how that text looks. A deck
+copy with formatted text it also reads how the text of each shape's first
+paragraph looks, which is all that copy formats. A deck
 fails when PowerPoint does not open it within the time limit, which is what
 a prompt to repair or an error looks like from here, or when PowerPoint reads
 something other than what `deckify inspect` reads. PowerPoint is restarted
@@ -332,7 +333,10 @@ def differences(deck, seen):
                     out.append(f"{shape['id']}: text {row[7]!r} in PowerPoint, {ours!r} in the engine")
                 if ours and row[8]:
                     shrinks, looks = seen_looks(row[8])
-                    pairs = zip(looks, expected_looks(body["paragraphs"][0]))
+                    ours = expected_looks(body["paragraphs"][0])
+                    if len(looks) < len(ours):
+                        out.append(f"{shape['id']}: PowerPoint gives the look of {len(looks)} of {len(ours)} characters")
+                    pairs = zip(looks, ours)
                     wrong = next(((a, b) for a, b in pairs if b and not same_look(a, b, shrinks)), None)
                     if wrong:
                         out.append(f"{shape['id']}: text looks {wrong[0]} in PowerPoint, {wrong[1]} in the engine")
