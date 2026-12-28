@@ -179,6 +179,32 @@ fn row_8_both_halves_of_a_paragraph_split_in_a_range_keep_its_formatting() {
     });
 }
 
+#[test]
+fn an_empty_line_keeps_its_look_when_someone_undoes_the_formatting_around_it() {
+    let split = |paragraph: usize, offset: usize| json!({"type": "split_paragraph", "at": {"paragraph": format!("{BODY}/p:{paragraph}"), "offset": offset}});
+    // Between the halves of the line, and after it.
+    for (splits, empty) in [
+        (json!([split(0, 2), split(1, 0)]), 1),
+        (json!([split(0, 5)]), 1),
+    ] {
+        let mut session = Session::open("contract.pptx", Delivery::AliceFirst);
+        apply(&mut session.alice, json!([bold([0, 5], true)]));
+        session.sync();
+        apply(&mut session.bob, splits);
+        session.sync();
+        assert!(session.alice.undo());
+        let deck = session.sync();
+        assert_eq!(bolded(&deck).replace('/', ""), "");
+        let body = deck
+            .shape(&NodeId::from(BODY))
+            .unwrap()
+            .text
+            .as_ref()
+            .unwrap();
+        assert!(body.paragraphs[empty].formatting.as_ref().unwrap().bold);
+    }
+}
+
 /// An update that depends on one that has not arrived is held back. The
 /// range it ends sets nothing until then.
 #[test]

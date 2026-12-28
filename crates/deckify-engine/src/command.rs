@@ -293,7 +293,7 @@ fn one(
                     ..span.clone()
                 };
                 let index = line.place(&left, 0);
-                let items = line_look(&left, index, look, range);
+                let items = line_look(&left, look, range);
                 if !items.is_empty() {
                     let body = shape.id.0.clone();
                     writes.push(Write::TextInsert { body, index, items });
@@ -356,7 +356,7 @@ fn one(
             // An empty line, above or below, looks as the character beside it.
             let text_at = span.text(items);
             let formats = state::formats(items);
-            let empty = |beside: usize| line_look(items, index, formats[beside], range);
+            let empty = |beside: usize| line_look(items, formats[beside], range);
             let new = match (text_at.first(), text_at.last()) {
                 (Some(first), _) if at.offset == 0 => [empty(*first), vec![mark]].concat(),
                 (_, Some(last)) if at.offset == text_at.len() => {
@@ -508,10 +508,10 @@ fn new_range(items: &[Item], id: RangeId, format: Format) -> [Item; 2] {
     [Item::Open { id, turn, format }, Item::Close(id)]
 }
 
-/// The empty range that makes an empty line at `index` look like `look`.
-/// None is needed where the ranges around it do that.
-fn line_look(items: &[Item], index: usize, look: Format, id: RangeId) -> Vec<Item> {
-    match state::formats(items)[index] == look {
+/// The empty range that makes an empty line look like `look`. A plain line
+/// needs none.
+fn line_look(items: &[Item], look: Format, id: RangeId) -> Vec<Item> {
+    match look == Format::default() {
         true => Vec::new(),
         false => new_range(items, id, look).to_vec(),
     }
