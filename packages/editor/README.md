@@ -58,7 +58,7 @@ A deck names its fonts but does not usually carry them. Where the browser lacks 
 ```
 
 - **`family` is the name the deck uses.** The font in the file may have another name. Carlito is an open font with Calibri's widths.
-- **The system's font comes first.** A file is fetched only when text needs it and the browser does not have the font, so one list can serve every deck.
+- **The system's font comes first.** A file is fetched only when text needs it, so one list can serve every deck. Where the browser has the font, a file is still fetched for characters that font lacks, unless `unicodeRange` leaves them out.
 - **`url` is an address the page can load.** A file on another site needs that site to allow cross-origin requests. For a file the page already holds, use a `blob:` or `data:` address. Browsers do not let a page read a `file://` address.
 - **`weight`, `style` and `unicodeRange`** are the CSS `@font-face` descriptors. Give `unicodeRange` when a font comes as one file for each script, as Fontsource publishes them.
 - **Nothing else changes.** The rest of the page keeps its fonts, and a downloaded deck names the fonts it named before.
@@ -81,7 +81,7 @@ Without the component, a host builds its own interface on the modules:
 | --- | --- |
 | `engine` | `loadDeckEngine`, a typed wrapper over the WebAssembly module |
 | `session` | `alone` and `connect`, and `DeckSession`, which applies commands, undoes and redoes, and reads the deck and its drawings |
-| `fonts` | `addFonts`, which adds a host's fonts to the page and names them in a drawing. Pass each of the session's drawings through its `draw` before showing it, and call `remove` when done |
+| `fonts` | `deckFonts`, which takes a host's list. Pass each of the session's drawings through its `draw` before showing it. Its `add` puts the fonts on the page, and returns a function that takes them off |
 | `text` | How a caret in the drawing maps to a paragraph and an offset, and how an edit at a selection becomes engine commands |
 | `types`, `wire.generated` | The engine's commands and inspection. `wire.generated` is generated from `deckify schema` |
 | `collab-deps` | Yjs and the Hocuspocus provider, for a host that does not list them |

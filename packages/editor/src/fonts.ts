@@ -15,41 +15,41 @@ export interface DeckFont {
   unicodeRange?: string;
 }
 
-export interface AddedFonts {
+export interface DeckFonts {
   /** A slide's drawing, with each alternative named after the font it stands for. */
   draw(svg: string): string;
-  /** Takes the fonts off the page. */
-  remove(): void;
+  /** Adds the files to the page, and returns what takes them off. Nothing is fetched until text needs it. */
+  add(): () => void;
 }
 
-let added = 0;
-
-/** Adds a host's fonts to the page. Nothing is fetched until text needs it. */
-export function addFonts(fonts: readonly DeckFont[]): AddedFonts {
+/** A host's fonts, to name in drawings and to add to the page. */
+export function deckFonts(fonts: readonly DeckFont[]): DeckFonts {
   // The system's font of the same name must stay in reach, and the host's own
-  // text must not change, so each family is added under a name nothing else uses.
+  // text must not change, so each family has a name nothing else uses. It is
+  // random because another copy of this module may have fonts on the page.
   const names = new Map<string, string>();
-  const faces = fonts.map(({ family, url, weight, style, unicodeRange }) => {
+  for (const { family } of fonts) {
     const key = family.toLowerCase();
-    let name = names.get(key);
-    if (!name) {
-      added += 1;
-      name = `deckify-font-${added}`;
-      names.set(key, name);
-    }
-    const face = new FontFace(name, `url(${JSON.stringify(url)})`, {
-      weight: String(weight ?? 400),
-      style: style ?? "normal",
-      unicodeRange: unicodeRange ?? "U+0-10FFFF",
-      display: "swap",
-    });
-    document.fonts.add(face);
-    return face;
-  });
+    if (!names.has(key)) names.set(key, `deckify-font-${Math.random().toString(36).slice(2)}`);
+  }
   return {
     draw: (svg) => nameFonts(svg, names),
-    remove() {
-      for (const face of faces) document.fonts.delete(face);
+    add() {
+      const faces = fonts.map(({ family, url, weight, style, unicodeRange }) => {
+        const face = new FontFace(names.get(family.toLowerCase())!, `url(${JSON.stringify(url)})`, {
+          weight: String(weight ?? 400),
+          style: style ?? "normal",
+          unicodeRange: unicodeRange ?? "U+0-10FFFF",
+          display: "swap",
+        });
+        // The browser reports a file it cannot fetch, but not a weight or a style it cannot read.
+        face.loaded.catch((error) => console.error(`A font file for ${family} cannot be used.`, error));
+        document.fonts.add(face);
+        return face;
+      });
+      return () => {
+        for (const face of faces) document.fonts.delete(face);
+      };
     },
   };
 }

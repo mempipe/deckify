@@ -22,7 +22,7 @@ import {
   type ReactElement,
   type ReactNode,
 } from "react";
-import { addFonts, type AddedFonts, type DeckFont } from "../fonts.ts";
+import { deckFonts, type DeckFont } from "../fonts.ts";
 import { VIEW_ONLY, type DeckSession, type Presence } from "../session.ts";
 import { domAt, placeAt, plan, type Edit, type Place } from "../text.ts";
 import type { Command, Deck, NodeId, Shape, Slide } from "../types.ts";
@@ -82,9 +82,9 @@ function Editor({ session, mode = "edit", fileName, presence, fonts, notice }: D
     () => session.version,
   );
   const deck = session.deck;
-  const added = useFonts(fonts);
+  const { draw } = useFonts(fonts);
   const drawn = session.slides;
-  const slides = useMemo(() => (added ? drawn.map(added.draw) : drawn), [drawn, added]);
+  const slides = useMemo(() => drawn.map(draw), [drawn, draw]);
   const [current, setCurrent] = useState<NodeId | null>(deck.slides[0]?.id ?? null);
   const index = Math.max(0, deck.slides.findIndex((slide) => slide.id === current));
   const slide = deck.slides[index] as Slide | undefined;
@@ -215,16 +215,12 @@ function Editor({ session, mode = "edit", fileName, presence, fonts, notice }: D
 }
 
 /** Keeps a host's fonts on the page while the editor shows. */
-function useFonts(fonts: readonly DeckFont[] = []): AddedFonts | null {
+function useFonts(given: readonly DeckFont[] = []) {
   // A host may write the list inline, which makes a new one each time it draws.
-  const list = JSON.stringify(fonts);
-  const [added, setAdded] = useState<AddedFonts | null>(null);
-  useLayoutEffect(() => {
-    const next = addFonts(JSON.parse(list));
-    setAdded(next);
-    return next.remove;
-  }, [list]);
-  return added;
+  const list = JSON.stringify(given);
+  const fonts = useMemo(() => deckFonts(JSON.parse(list)), [list]);
+  useLayoutEffect(() => fonts.add(), [fonts]);
+  return fonts;
 }
 
 function Gate({ reason, children }: { reason?: string; children: ReactElement }) {
@@ -266,7 +262,7 @@ function Button(props: { name: string; label: string; reason?: string; onClick()
 }
 
 const PICTURE_STYLE = `
-:host { all: initial; }
+:host { all: initial; cursor: inherit; }
 svg { display: block; width: 100%; height: auto; }
 rect[stroke="#4a7fc1"][stroke-dasharray="3 2"] { visibility: hidden; }
 table { outline: none !important; }`;
