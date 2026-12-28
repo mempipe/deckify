@@ -185,7 +185,7 @@ check(true, "adding a slide from a layout adds it to the list");
 await page.click('[data-deckify="delete-slide"]');
 await page.until("three slides", "document.querySelectorAll('.deckify-slide').length === 3");
 check(true, "deleting a slide removes it");
-check((await page.run("document.querySelectorAll('.deckify-slide img').length")) === 3, "the slide pictures follow the deck");
+check((await page.run("document.querySelectorAll('.deckify-slide-picture').length")) === 3, "the slide pictures follow the deck");
 await page.click(".deckify-slide");
 await page.key("z", "KeyZ", 90, { modifiers: 4 });
 check(await page.run("document.querySelectorAll('.deckify-slide').length === 4"), "keyboard undo still works after choosing a slide");

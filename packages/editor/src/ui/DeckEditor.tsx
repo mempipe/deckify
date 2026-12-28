@@ -247,7 +247,27 @@ function Button(props: { name: string; label: string; reason?: string; onClick()
   );
 }
 
-/** The slides as pictures. Each is an image, so the drawings' own IDs never meet. */
+const PICTURE_STYLE = `
+:host { all: initial; }
+svg { display: block; width: 100%; height: auto; }
+rect[stroke="#4a7fc1"][stroke-dasharray="3 2"] { visibility: hidden; }
+table { outline: none !important; }`;
+
+/**
+ * A slide in the list. Drawings number their fills and clip paths alike, so
+ * each has a shadow root to keep its own IDs in. The page's fonts still reach it.
+ */
+function SlidePicture({ svg, label }: { svg: string; label: string }) {
+  const host = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const element = host.current;
+    if (!element) return;
+    const root = element.shadowRoot ?? element.attachShadow({ mode: "open" });
+    root.innerHTML = `<style>${PICTURE_STYLE}</style><div inert>${svg}</div>`;
+  }, [svg]);
+  return <div ref={host} className="deckify-slide-picture" role="img" aria-label={label} />;
+}
+
 function SlideList(props: {
   deck: Deck;
   slides: string[];
@@ -258,16 +278,6 @@ function SlideList(props: {
 }) {
   const { deck, slides, current, select, apply } = props;
   const dragged = useRef<number | null>(null);
-  const urls = useMemo(
-    () =>
-      slides.map((svg) => {
-        // The engine outlines each frame for editing; a picture of the slide
-        // shows none, and page styles cannot reach into an image to hide them.
-        const plain = svg.replace(/<rect [^>]*stroke="#4a7fc1" [^>]*stroke-dasharray="3 2"\/>/g, "").replace(/;outline:0\.75px dashed #4a7fc1/g, "");
-        return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(plain)}`;
-      }),
-    [slides],
-  );
   const movable = !props.viewOnly && !deck.slide_order_locked;
   const drop = (target: number) => {
     const from = dragged.current;
@@ -296,7 +306,7 @@ function SlideList(props: {
           onClick={() => select(slide.id)}
         >
           <span className="deckify-slide-number">{i + 1}</span>
-          <img src={urls[i]} alt={`Slide ${i + 1}`} draggable={false} />
+          <SlidePicture svg={slides[i]} label={`Slide ${i + 1}`} />
         </li>
       ))}
     </ol>
