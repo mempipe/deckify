@@ -3,12 +3,13 @@
 
 use std::collections::BTreeSet;
 
+use crate::cascade::{self, Origin, Scope};
 use crate::deck::*;
 use crate::error::Corrupt;
 use crate::import::{
     Base, Body, LAYOUT_ONLY, LeafKind, SourceLayout, SourcePlaceholder, SourceShape, XfrmSite,
 };
-use crate::state::{self, Basis, Item, Position, State};
+use crate::state::{self, Basis, Format, Item, Position, Span, State};
 use crate::table::SourceTable;
 
 /// PowerPoint puts a new slide in the section of the slide before it, and
@@ -60,8 +61,15 @@ pub fn read(base: &Base, state: &State) -> Result<Deck, Corrupt> {
         let id = source_id(i);
         let layout = slide.layout.map(|l| &base.layouts[l]);
         let position = state.positions.get(id.as_str()).cloned();
+        let mut shapes = shapes(base, state, &id, &slide.shapes, layout, true);
+        let origins = slide.shapes.iter().map(Origin::Own);
+        cascade::describe(
+            &Scope::of(base, Some(i), slide.layout),
+            &mut shapes,
+            origins,
+        );
         slides.push(Slide {
-            shapes: shapes(base, state, &id, &slide.shapes, layout, true),
+            shapes,
             support: Support::Editable,
             part: Some(slide.part.name.clone()),
             layout: slide.layout.map(layout_id),
@@ -82,8 +90,11 @@ pub fn read(base: &Base, state: &State) -> Result<Deck, Corrupt> {
             });
         };
         let id = NodeId(id.clone());
+        let mut shapes = created_shapes(base, state, &id, &base.layouts[index]);
+        let origins = created_placeholders(&base.layouts[index]).map(Origin::Layout);
+        cascade::describe(&Scope::of(base, None, Some(index)), &mut shapes, origins);
         slides.push(Slide {
-            shapes: created_shapes(base, state, &id, &base.layouts[index]),
+            shapes,
             support: Support::Editable,
             part: None,
             layout: Some(layout_id(index)),
@@ -110,6 +121,7 @@ pub fn read(base: &Base, state: &State) -> Result<Deck, Corrupt> {
                     part: master.part.clone(),
                     theme: master.theme.map(|t| NodeId(format!("theme:{}", t + 1))),
                     layouts: master.layouts.iter().map(|l| layout_id(*l)).collect(),
+                    theme_colors: cascade::swatches(base, master),
                 }
             })
             .collect(),
@@ -339,6 +351,25 @@ fn created_shapes(base: &Base, state: &State, slide: &NodeId, layout: &SourceLay
         .collect()
 }
 
+/// A paragraph's characters, each with what commands set on it.
+pub(crate) fn formatted(
+    span: &Span,
+    items: &[Item],
+    formats: &[Format],
+    body: Option<&Body>,
+) -> Vec<(Item, Format)> {
+    let kept = |n: u32| {
+        let leaf = body.and_then(|b| b.leaves.get(n as usize));
+        !leaf.is_some_and(|leaf| leaf.formats)
+    };
+    (span.text(items).into_iter())
+        .map(|i| match items[i] {
+            Item::Leaf(n) if kept(n) => (items[i], Format::default()),
+            item => (item, formats[i]),
+        })
+        .collect()
+}
+
 pub(crate) fn text_body(shape: &NodeId, items: &[Item], body: Option<&Body>) -> TextBody {
     let lock = body.and_then(|b| b.lock);
     let support = match lock {
@@ -346,6 +377,7 @@ pub(crate) fn text_body(shape: &NodeId, items: &[Item], body: Option<&Body>) -> 
         None => Support::Editable,
     };
     let first = body.filter(|b| !b.paragraphs.is_empty()).map(|_| 0);
+    let formats = state::formats(items);
     let paragraphs = state::paragraphs(items, first)
         .into_iter()
         .enumerate()
@@ -353,12 +385,17 @@ pub(crate) fn text_body(shape: &NodeId, items: &[Item], body: Option<&Body>) -> 
             let id = shape.child("p", i);
             let mut text = String::new();
             let mut inlines: Vec<Inline> = Vec::new();
-            let mut run: Option<Basis> = None;
-            for (at, item) in items[span.start..span.start + span.len].iter().enumerate() {
+            let mut run: Option<(Basis, Format)> = None;
+            let content = formatted(&span, items, &formats, body);
+            let format = match content.is_empty() {
+                true => formats[span.place(items, 0)],
+                false => Format::default(),
+            };
+            for (at, (item, format)) in content.iter().enumerate() {
                 let basis = match item {
                     Item::Char(_, basis) => *basis,
                     Item::Leaf(n) => Basis::Leaf(*n),
-                    Item::Mark(_) => unreachable!("a paragraph holds no mark"),
+                    _ => unreachable!("a paragraph's text is characters and inlines"),
                 };
                 let mut inline = |kind, support, shown: String| {
                     inlines.push(Inline {
@@ -367,17 +404,19 @@ pub(crate) fn text_body(shape: &NodeId, items: &[Item], body: Option<&Body>) -> 
                         support,
                         start: at,
                         text: shown,
+                        formatting: None,
+                        format: *format,
                         basis,
                     })
                 };
                 match item {
                     Item::Char(c, basis) => {
                         text.push(*c);
-                        if run != Some(*basis) {
+                        if run != Some((*basis, *format)) {
                             inline(InlineKind::Run, support, String::new());
                         }
                         inlines.last_mut().expect("a run").text.push(*c);
-                        run = Some(*basis);
+                        run = Some((*basis, *format));
                         continue;
                     }
                     Item::Leaf(n) => match body
@@ -402,7 +441,7 @@ pub(crate) fn text_body(shape: &NodeId, items: &[Item], body: Option<&Body>) -> 
                             inline(InlineKind::Opaque, Support::Opaque, String::new());
                         }
                     },
-                    Item::Mark(_) => unreachable!("a paragraph holds no mark"),
+                    _ => unreachable!("a paragraph's text is characters and inlines"),
                 }
                 run = None;
             }
@@ -411,6 +450,8 @@ pub(crate) fn text_body(shape: &NodeId, items: &[Item], body: Option<&Body>) -> 
                 support,
                 text,
                 inlines,
+                formatting: None,
+                format,
                 span,
             }
         })

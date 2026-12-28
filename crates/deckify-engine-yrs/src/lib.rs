@@ -11,10 +11,10 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use deckify_engine::state::{Basis, Item, Position};
+use deckify_engine::state::{Basis, Format, Ink, Item, Position, RangeId};
 use deckify_engine::{
     Base, Command, Corrupt, Deck, ExportError, NodeId, OpenError, PrepareError, Refusal, State,
-    Write, prepare, read,
+    ThemeColor, Write, prepare, read,
 };
 use sha2::{Digest, Sha256};
 use yrs::undo::Options as UndoOptions;
@@ -28,7 +28,7 @@ use yrs::{
 /// The shared state's format. Replicas of different formats cannot share a
 /// session. Edits name places in the seed by number, so an engine that reads
 /// other text, or locks other text, in the same bytes needs a new one.
-pub const FORMAT: &str = "deckify-engine.yrs/2";
+pub const FORMAT: &str = "deckify-engine.yrs/3";
 
 /// Every replica writes the seed as this client, so the seeds of two replicas
 /// opened from the same bytes are the same items.
@@ -96,7 +96,8 @@ fn as_int(any: &Any) -> Option<i64> {
 /// A character is `[char, basis]`, a paragraph mark is `[null, paragraph]`,
 /// and a source inline is its number. A basis is a source inline's number,
 /// minus one minus a source paragraph's number for its end properties, or
-/// null for none.
+/// null for none. A formatted range starts with `[name, turn, format]` and
+/// ends with `[name]`.
 fn encode(item: &Item) -> Any {
     let pair = |a: Any, b: Any| Any::Array(Arc::from([a, b]));
     match item {
@@ -110,7 +111,80 @@ fn encode(item: &Item) -> Any {
         }
         Item::Mark(basis) => pair(Any::Null, basis.map_or(Any::Null, |j| int(j as i64))),
         Item::Leaf(n) => int(*n as i64),
+        Item::Open { id, turn, format } => Any::Array(Arc::from([
+            name(id),
+            int(*turn as i64),
+            encode_format(format),
+        ])),
+        Item::Close(id) => Any::Array(Arc::from([name(id)])),
     }
+}
+
+/// A range's name: its client, clock and command.
+fn name(id: &RangeId) -> Any {
+    Any::String(format!("{}.{}.{}", id.client, id.clock, id.command).into())
+}
+
+fn named(any: &Any) -> Option<RangeId> {
+    let Any::String(text) = any else {
+        return None;
+    };
+    let mut parts = text.split('.');
+    let id = RangeId {
+        client: parts.next()?.parse().ok()?,
+        clock: parts.next()?.parse().ok()?,
+        command: parts.next()?.parse().ok()?,
+    };
+    parts.next().is_none().then_some(id)
+}
+
+/// `[bold, italic, underline, size, color]`, with null for what it leaves
+/// alone. A colour is the theme's name for it, or its RGB value as a number.
+fn encode_format(format: &Format) -> Any {
+    let flag = |on: Option<bool>| on.map_or(Any::Null, Any::Bool);
+    let color = match format.color {
+        None => Any::Null,
+        Some(Ink::Theme(theme)) => Any::String(theme.name().into()),
+        Some(Ink::Rgb([r, g, b])) => int(i64::from(u32::from_be_bytes([0, r, g, b]))),
+    };
+    Any::Array(Arc::from([
+        flag(format.bold),
+        flag(format.italic),
+        flag(format.underline),
+        format.size.map_or(Any::Null, |size| int(i64::from(size))),
+        color,
+    ]))
+}
+
+fn decode_format(any: &Any) -> Option<Format> {
+    let Any::Array(fields) = any else {
+        return None;
+    };
+    let [bold, italic, underline, size, color] = &fields[..] else {
+        return None;
+    };
+    let flag = |any: &Any| match any {
+        Any::Null => Some(None),
+        Any::Bool(on) => Some(Some(*on)),
+        _ => None,
+    };
+    Some(Format {
+        bold: flag(bold)?,
+        italic: flag(italic)?,
+        underline: flag(underline)?,
+        size: match size {
+            Any::Null => None,
+            size => Some(u32::try_from(as_int(size)?).ok()?),
+        },
+        color: match color {
+            Any::Null => None,
+            Any::String(name) => Some(Ink::Theme(ThemeColor::named(name)?)),
+            rgb => match u32::try_from(as_int(rgb)?).ok()?.to_be_bytes() {
+                [0, r, g, b] => Some(Ink::Rgb([r, g, b])),
+                _ => return None,
+            },
+        },
+    })
 }
 
 fn decode(any: &Any) -> Option<Item> {
@@ -122,6 +196,12 @@ fn decode(any: &Any) -> Option<Item> {
         return None;
     };
     match &pair[..] {
+        [id] => Some(Item::Close(named(id)?)),
+        [id, turn, format] => Some(Item::Open {
+            id: named(id)?,
+            turn: number(as_int(turn)?)?,
+            format: decode_format(format)?,
+        }),
         [Any::Null, Any::Null] => Some(Item::Mark(None)),
         [Any::Null, basis] => Some(Item::Mark(Some(number(as_int(basis)?)?))),
         [Any::String(text), basis] => {
@@ -556,8 +636,36 @@ mod tests {
             Item::Mark(Some(4)),
             Item::Leaf(0),
             Item::Leaf(9),
+            Item::Close(RangeId {
+                client: MAX_CLIENT,
+                clock: 7,
+                command: 1,
+            }),
         ];
-        for item in items {
+        let formats = [
+            Format {
+                bold: Some(true),
+                underline: Some(false),
+                color: Some(Ink::Rgb([0, 1, 255])),
+                ..Format::default()
+            },
+            Format {
+                italic: Some(true),
+                size: Some(1050),
+                color: Some(Ink::Theme(ThemeColor::Accent1)),
+                ..Format::default()
+            },
+        ];
+        let ranges = formats.map(|format| Item::Open {
+            id: RangeId {
+                client: 1,
+                clock: 0,
+                command: 0,
+            },
+            turn: 3,
+            format,
+        });
+        for item in items.into_iter().chain(ranges) {
             assert_eq!(decode(&encode(&item)), Some(item));
         }
     }
@@ -565,6 +673,15 @@ mod tests {
     #[test]
     fn what_no_command_writes_is_not_read_as_an_item() {
         let pair = |a: Any, b: Any| Any::Array(Arc::from([a, b]));
+        let text = |text: &str| Any::String(text.into());
+        let open = |format: Vec<Any>| {
+            Any::Array(Arc::from([
+                text("1.0.0"),
+                int(1),
+                Any::Array(format.into()),
+            ]))
+        };
+        let none = Any::Null;
         for any in [
             Any::Null,
             int(-1),
@@ -574,6 +691,30 @@ mod tests {
             pair(Any::String("a".into()), Any::Bool(true)),
             pair(Any::Null, int(-1)),
             Any::Array(Arc::from([Any::Null])),
+            Any::Array(Arc::from([text("1.0")])),
+            Any::Array(Arc::from([text("1.0.0.0")])),
+            open(vec![Any::Bool(true)]),
+            open(vec![
+                int(1),
+                none.clone(),
+                none.clone(),
+                none.clone(),
+                none.clone(),
+            ]),
+            open(vec![
+                none.clone(),
+                none.clone(),
+                none.clone(),
+                none.clone(),
+                text("red"),
+            ]),
+            open(vec![
+                none.clone(),
+                none.clone(),
+                none.clone(),
+                none.clone(),
+                int(1 << 24),
+            ]),
         ] {
             assert_eq!(decode(&any), None, "{any:?}");
         }

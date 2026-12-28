@@ -1,0 +1,394 @@
+//! Setting how text looks: what is written, drawn and reported.
+
+mod common;
+
+use common::*;
+use serde_json::{Value, json};
+
+const TITLE: &str = "slide:257/shape:1";
+const BODY: &str = "slide:257/shape:2";
+const BOX: &str = "slide:257/shape:3";
+const EMPTY: &str = "slide:258/shape:2";
+const SLIDE: &str = "ppt/slides/slide2.xml";
+
+fn format(shape: &str, paragraph: usize, range: [usize; 2], set: Value) -> Value {
+    let mut command = json!({
+        "type": "format_text",
+        "paragraph": format!("{shape}/p:{paragraph}"),
+        "start": range[0],
+        "end": range[1],
+    });
+    let fields = command.as_object_mut().unwrap();
+    fields.extend(set.as_object().unwrap().clone());
+    command
+}
+
+fn insert(shape: &str, paragraph: usize, offset: usize, text: &str) -> Value {
+    json!({"type": "insert_text", "at": {"paragraph": format!("{shape}/p:{paragraph}"), "offset": offset}, "text": text})
+}
+
+/// The deck after these commands, and the edited part.
+fn edited(bytes: &[u8], batch: Value) -> (Session, String) {
+    let mut s = Session::open(bytes);
+    s.apply(&commands(batch));
+    let slide = part_text(&s.export(), SLIDE);
+    (s, slide)
+}
+
+/// Each run or field of a paragraph with how the inspection says it looks.
+fn looks(session: &Session, shape: &str, paragraph: usize) -> Vec<(String, Value)> {
+    let deck = serde_json::to_value(session.deck().shape(&id(shape)).unwrap()).unwrap();
+    let inlines = deck["text"]["paragraphs"][paragraph]["inlines"].clone();
+    (inlines.as_array().unwrap().iter())
+        .filter(|inline| inline.get("formatting").is_some())
+        .map(|inline| {
+            let text = inline["text"].as_str().unwrap().to_string();
+            (text, inline["formatting"].clone())
+        })
+        .collect()
+}
+
+/// The texts of a paragraph for which the inspection says `what`.
+fn texts_with(session: &Session, shape: &str, paragraph: usize, what: &str) -> String {
+    (looks(session, shape, paragraph).into_iter())
+        .filter(|(_, look)| look[what] == json!(true))
+        .map(|(text, _)| text)
+        .collect()
+}
+
+#[test]
+fn formatting_part_of_a_run_splits_it_and_keeps_its_other_properties() {
+    let set = json!({"bold": true, "italic": true, "underline": true, "size": 10.5, "color": {"theme": "accent2"}});
+    let (s, slide) = edited(
+        &fixture("basic.pptx"),
+        json!([format(BODY, 1, [0, 6], set)]),
+    );
+    let red = r#"<a:solidFill><a:srgbClr val="FF0000"/></a:solidFill>"#;
+    let expected = format!(
+        concat!(
+            r#"<a:p><a:pPr lvl="1"/><a:r><a:rPr b="1" i="1" u="sng" sz="1050" lang="en-US" dirty="0">"#,
+            r#"<a:solidFill><a:schemeClr val="accent2"/></a:solidFill></a:rPr><a:t>Second</a:t></a:r>"#,
+            r#"<a:r><a:rPr lang="en-US" dirty="0">{red}</a:rPr><a:t> point</a:t></a:r></a:p>"#
+        ),
+        red = red
+    );
+    assert!(slide.contains(&expected), "{slide}");
+    let found = looks(&s, BODY, 1);
+    assert_eq!(found[0].0, "Second");
+    assert_eq!(found[0].1["theme_color"], "accent2");
+    assert_eq!(found[0].1["size"], 10.5);
+    assert_eq!(found[1].0, " point");
+    assert_eq!(found[1].1["color"], "FF0000");
+    assert_eq!(found[1].1.get("bold"), None);
+}
+
+#[test]
+fn only_the_formatted_paragraph_is_written_anew() {
+    let source = part_text(&fixture("basic.pptx"), SLIDE);
+    let (_, slide) = edited(
+        &fixture("basic.pptx"),
+        json!([format(BODY, 1, [0, 12], json!({"bold": true}))]),
+    );
+    let from = r#"<a:rPr lang="en-US" dirty="0">"#;
+    assert_eq!(
+        slide,
+        source.replace(from, r#"<a:rPr b="1" lang="en-US" dirty="0">"#)
+    );
+}
+
+#[test]
+fn a_stated_value_is_replaced_and_inherited_formatting_can_be_turned_off() {
+    let (_, slide) = edited(
+        &fixture("basic.pptx"),
+        json!([format(BODY, 0, [0, 4], json!({"bold": false}))]),
+    );
+    assert!(
+        slide.contains(r#"<a:rPr lang="en-US" b="0"/><a:t>Bold</a:t>"#),
+        "{slide}"
+    );
+
+    // A title its layout makes bold.
+    let bytes = patched(
+        &fixture("basic.pptx"),
+        "ppt/slideLayouts/slideLayout2.xml",
+        "<a:lstStyle/><a:p><a:r><a:rPr lang=\"en-US\"/><a:t>Layout title",
+        "<a:lstStyle><a:lvl1pPr><a:defRPr b=\"1\"/></a:lvl1pPr></a:lstStyle><a:p><a:r><a:rPr lang=\"en-US\"/><a:t>Layout title",
+    );
+    assert_eq!(
+        texts_with(&Session::open(&bytes), TITLE, 0, "bold"),
+        "Second slide"
+    );
+    let (s, _) = edited(
+        &bytes,
+        json!([format(TITLE, 0, [0, 6], json!({"bold": false}))]),
+    );
+    assert_eq!(texts_with(&s, TITLE, 0, "bold"), " slide");
+    assert_eq!(
+        texts_with(&Session::open(&s.export()), TITLE, 0, "bold"),
+        " slide"
+    );
+}
+
+#[test]
+fn a_colour_replaces_whatever_stated_the_fill_and_goes_after_the_outline() {
+    let red = r#"<a:solidFill><a:srgbClr val="FF0000"/></a:solidFill>"#;
+    let line = r#"<a:ln w="9525"><a:solidFill><a:srgbClr val="00FF00"/></a:solidFill></a:ln>"#;
+    let rest = r#"<a:latin typeface="Georgia"/><a:hlinkClick r:id=""/>"#;
+    let alternate = concat!(
+        r#"<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">"#,
+        r#"<mc:Choice xmlns:x="urn:x" Requires="x"><a:noFill/></mc:Choice>"#,
+        r#"<mc:Fallback><a:gradFill/></mc:Fallback></mc:AlternateContent>"#
+    );
+    for (stated, before) in [
+        (format!("{line}{red}{rest}"), line),
+        (format!("<a:noFill/>{rest}"), ""),
+        (format!("{line}{alternate}{rest}"), line),
+        (format!("{line}{rest}"), line),
+    ] {
+        let bytes = patched(&fixture("basic.pptx"), SLIDE, red, &stated);
+        let (_, slide) = edited(
+            &bytes,
+            json!([format(
+                BODY,
+                1,
+                [0, 12],
+                json!({"color": {"rgb": "1f4e79"}})
+            )]),
+        );
+        let expected = format!(
+            r#"<a:rPr lang="en-US" dirty="0">{before}<a:solidFill><a:srgbClr val="1F4E79"/></a:solidFill>{rest}</a:rPr>"#
+        );
+        assert!(slide.contains(&expected), "{stated}: {slide}");
+    }
+}
+
+#[test]
+fn a_break_and_a_field_take_formatting_and_unknown_markup_keeps_its_own() {
+    let (s, slide) = edited(
+        &fixture("basic.pptx"),
+        json!([format(BODY, 0, [0, 12], json!({"size": 40}))]),
+    );
+    for part in [
+        r#"<a:br><a:rPr sz="4000" lang="en-US"/></a:br>"#,
+        r#"type="slidenum"><a:rPr sz="4000" lang="en-US"/><a:t>2</a:t></a:fld>"#,
+        // The end's properties are not the text's.
+        r#"<a:endParaRPr lang="en-US" i="1"/>"#,
+    ] {
+        assert!(slide.contains(part), "{part}: {slide}");
+    }
+    assert!(
+        looks(&s, BODY, 0)
+            .iter()
+            .all(|(_, look)| look["size"] == 40.0)
+    );
+
+    // Ones that state no properties.
+    let bare = rezip(&fixture("basic.pptx"), |name, data| {
+        Some(match name == SLIDE {
+            true => (String::from_utf8(data).unwrap())
+                .replace(
+                    r#"<a:br><a:rPr lang="en-US"/></a:br>"#,
+                    "<a:br/><m:x xmlns:m=\"urn:m\"/>",
+                )
+                .replace(
+                    r#"type="slidenum"><a:rPr lang="en-US"/>"#,
+                    r#"type="slidenum">"#,
+                )
+                .into_bytes(),
+            false => data,
+        })
+    });
+    let (_, slide) = edited(
+        &bare,
+        json!([format(BODY, 0, [0, 13], json!({"size": 40}))]),
+    );
+    for part in [
+        r#"<a:br><a:rPr sz="4000"/></a:br><m:x xmlns:m="urn:m"/>"#,
+        r#"type="slidenum"><a:rPr sz="4000"/><a:t>2</a:t>"#,
+    ] {
+        assert!(slide.contains(part), "{part}: {slide}");
+    }
+}
+
+#[test]
+fn typed_text_takes_the_formatting_of_the_character_before_it() {
+    let bold = json!({"bold": true});
+    let (s, _) = edited(
+        &fixture("basic.pptx"),
+        json!([
+            format(BOX, 0, [0, 3], bold),
+            insert(BOX, 0, 3, "es"),
+            insert(BOX, 0, 0, "Two "),
+            insert(BOX, 0, 10, "!"),
+        ]),
+    );
+    assert_eq!(text(&s.deck(), BOX)[0], "Two Boxes !& more kept ");
+    assert_eq!(texts_with(&s, BOX, 0, "bold"), "Two Boxes");
+}
+
+#[test]
+fn a_new_paragraph_and_an_emptied_one_keep_the_formatting() {
+    let bold = json!({"bold": true});
+    // Enter after bold text, then typing.
+    let (s, _) = edited(
+        &fixture("basic.pptx"),
+        json!([
+            format(BOX, 1, [0, 4], bold.clone()),
+            {"type": "split_paragraph", "at": {"paragraph": format!("{BOX}/p:1"), "offset": 4}},
+            insert(BOX, 2, 0, "next"),
+        ]),
+    );
+    assert_eq!(text(&s.deck(), BOX)[1..], ["Kept", "next"]);
+    assert_eq!(texts_with(&s, BOX, 2, "bold"), "next");
+
+    // All of it removed, then typing.
+    let (s, slide) = edited(
+        &fixture("basic.pptx"),
+        json!([
+            format(BOX, 1, [0, 4], bold),
+            {"type": "delete_text", "paragraph": format!("{BOX}/p:1"), "start": 0, "end": 4},
+        ]),
+    );
+    assert!(
+        slide.contains(r#"<a:p><a:endParaRPr b="1"/></a:p>"#),
+        "{slide}"
+    );
+    let mut s = Session::open(&s.export());
+    s.apply(&commands(json!([insert(BOX, 1, 0, "new")])));
+    assert_eq!(texts_with(&s, BOX, 1, "bold"), "new");
+}
+
+#[test]
+fn an_empty_paragraph_is_formatted_for_the_text_typed_there() {
+    let set = json!({"bold": true, "size": 32});
+    let mut s = Session::fixture("basic.pptx");
+    s.apply(&commands(json!([format(EMPTY, 0, [0, 0], set)])));
+    let slide = part_text(&s.export(), "ppt/slides/slide3.xml");
+    assert!(
+        slide.contains(r#"<a:p><a:endParaRPr b="1" lang="en-US" sz="3200"/></a:p>"#),
+        "{slide}"
+    );
+    let deck = serde_json::to_value(s.deck().shape(&id(EMPTY)).unwrap()).unwrap();
+    let look = &deck["text"]["paragraphs"][0]["formatting"];
+    assert_eq!((&look["bold"], &look["size"]), (&json!(true), &json!(32.0)));
+
+    // A second setting is over the first, and typing takes both.
+    s.apply(&commands(json!([
+        format(EMPTY, 0, [0, 0], json!({"size": 12})),
+        insert(EMPTY, 0, 0, "typed"),
+    ])));
+    let slide = part_text(&s.export(), "ppt/slides/slide3.xml");
+    assert!(
+        slide.contains(r#"<a:rPr b="1" lang="en-US" sz="1200"/><a:t>typed</a:t>"#),
+        "{slide}"
+    );
+
+    // A new slide's placeholder has no properties to start from.
+    let mut s = Session::fixture("basic.pptx");
+    let made = s.apply(&commands(
+        json!([{"type": "add_slide", "layout": "layout:2"}]),
+    ));
+    let shape = format!("{}/shape:1", made[0].as_ref().unwrap());
+    s.apply(&commands(json!([
+        format(&shape, 0, [0, 0], json!({"color": {"theme": "accent1"}})),
+        insert(&shape, 0, 0, "New"),
+    ])));
+    assert_eq!(looks(&s, &shape, 0)[0].1["theme_color"], "accent1");
+    let again = Session::open(&s.export());
+    let title = again.deck().slides[0].shapes[0].id.0.clone();
+    assert_eq!(looks(&again, &title, 0)[0].1["theme_color"], "accent1");
+}
+
+#[test]
+fn the_last_command_holds_and_deleting_and_joining_leave_the_rest_formatted() {
+    let (s, _) = edited(
+        &fixture("basic.pptx"),
+        json!([
+            format(BOX, 0, [0, 10], json!({"bold": true})),
+            format(BOX, 0, [4, 5], json!({"bold": false})),
+            format(BOX, 0, [2, 8], json!({"italic": true})),
+        ]),
+    );
+    assert_eq!(texts_with(&s, BOX, 0, "bold"), "Box  more");
+    assert_eq!(texts_with(&s, BOX, 0, "italic"), "x & mo");
+
+    let (s, _) = edited(
+        &fixture("basic.pptx"),
+        json!([
+            format(BOX, 0, [0, 3], json!({"bold": true})),
+            format(BOX, 0, [6, 10], json!({"bold": true})),
+            {"type": "delete_text", "paragraph": format!("{BOX}/p:0"), "start": 1, "end": 8},
+            {"type": "join_paragraphs", "paragraph": format!("{BOX}/p:0")},
+        ]),
+    );
+    assert_eq!(text(&s.deck(), BOX), ["Bre kept Kept"]);
+    assert_eq!(texts_with(&s, BOX, 0, "bold"), "Bre");
+}
+
+#[test]
+fn formatting_is_drawn() {
+    let set = json!({"bold": true, "italic": true, "underline": true, "size": 30, "color": {"rgb": "00AA00"}});
+    let mut s = Session::fixture("basic.pptx");
+    s.apply(&commands(json!([format(BOX, 0, [0, 3], set)])));
+    let svg = &deckify_engine::render(&s.base, &s.deck())[1];
+    let run = svg
+        .split("<span ")
+        .find(|span| span.ends_with(">Box</span>"))
+        .unwrap();
+    for css in [
+        "font-size:30px",
+        "font-weight:bold",
+        "font-style:italic",
+        "text-decoration:underline",
+        "color:#00aa00",
+    ] {
+        assert!(run.contains(css), "{css}: {run}");
+    }
+}
+
+#[test]
+fn a_master_lists_its_themes_colours() {
+    let deck = Session::fixture("basic.pptx").deck();
+    let colors = serde_json::to_value(&deck.masters[0].theme_colors).unwrap();
+    let names: Vec<&str> = (colors.as_array().unwrap().iter())
+        .map(|swatch| swatch["theme"].as_str().unwrap())
+        .collect();
+    let all = "bg1 tx1 bg2 tx2 accent1 accent2 accent3 accent4 accent5 accent6 hlink folHlink";
+    assert_eq!(names.join(" "), all);
+    assert_eq!(deck.masters[0].theme_colors[0].rgb, "FFFFFF");
+}
+
+#[test]
+fn each_refusal_of_formatting_says_why() {
+    let mut s = Session::fixture("basic.pptx");
+    let mut reason = |command: Value| {
+        let refusal = s.refusal(&commands(json!([command])));
+        (
+            refusal["code"].as_str().unwrap().to_string(),
+            refusal["reason"].to_string(),
+        )
+    };
+    let bold = json!({"bold": true});
+    assert_eq!(reason(format(BOX, 0, [0, 99], bold)).0, "range");
+    let shape =
+        json!({"type": "format_text", "paragraph": BOX, "start": 0, "end": 1, "bold": true});
+    assert_eq!(reason(shape).0, "wrong_kind");
+    for (set, why) in [
+        (json!({}), "names no formatting"),
+        (json!({"size": 0.5}), "from 1 to 4000 points"),
+        (json!({"size": 4000.01}), "from 1 to 4000 points"),
+        (json!({"color": {"rgb": "red"}}), "six hexadecimal digits"),
+    ] {
+        let (code, said) = reason(format(BOX, 0, [0, 1], set));
+        assert_eq!(code, "refused");
+        assert!(said.contains(why), "{said}");
+    }
+    // Nothing is selected, so nothing changes.
+    s.apply(&commands(json!([format(
+        BOX,
+        0,
+        [1, 1],
+        json!({"bold": true})
+    )])));
+    assert_eq!(s.export(), fixture("basic.pptx"));
+}

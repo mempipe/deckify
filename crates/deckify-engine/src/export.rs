@@ -13,16 +13,17 @@ use std::ops::Range;
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, DateTime, ZipWriter};
 
+use crate::cascade::hex;
 use crate::deck::{Deck, Frame, Shape, Slide};
 use crate::error::{Corrupt, ExportError};
 use crate::import::{
-    Base, Body, BodySite, LeafKind, SLIDE_IDS, SourceLayout, SourceShape, SourceSlide, Xfrm,
-    XfrmSite,
+    Base, Body, BodySite, LeafKind, RunSite, SLIDE_IDS, SourceLayout, SourceShape, SourceSlide,
+    Xfrm, XfrmSite,
 };
 use crate::package::{REL_EXTENDED_PROPERTIES, REL_SLIDE_LAYOUT, SLIDE_CONTENT_TYPE};
-use crate::read::{created_placeholders, read};
+use crate::read::{created_placeholders, formatted, read};
 use crate::space::{Place, Space, css};
-use crate::state::{self, Basis, Item, State};
+use crate::state::{self, Basis, Format, Ink, Item, State};
 use crate::xml::{self, A, P, R};
 
 const DECLARATION: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#;
@@ -368,7 +369,7 @@ fn first_child(text: &str, range: &Range<usize>, markup: String) -> Splice {
 
 /// A text body's paragraphs as markup. A paragraph that reads as its source
 /// is copied. An edited one keeps its source start tag and properties, and a
-/// source run whose text is unchanged is copied whole.
+/// source run whose text and formatting are unchanged is copied whole.
 fn paragraphs_markup(
     text: &str,
     body: Option<&Body>,
@@ -376,9 +377,16 @@ fn paragraphs_markup(
     items: &[Item],
 ) -> Result<String, String> {
     let seed = body.map(|b| state::paragraphs(&b.seed, Some(0)));
+    let formats = state::formats(items);
     let mut out = String::new();
     for span in state::paragraphs(items, body.filter(|b| !b.paragraphs.is_empty()).map(|_| 0)) {
-        let content = &items[span.start..span.start + span.len];
+        let content = &formatted(&span, items, &formats, body);
+        // The end's properties are what an empty paragraph shows. Those of
+        // one with text stay as the file has them.
+        let end = match content.is_empty() {
+            true => formats[span.place(items, 0)],
+            false => Format::default(),
+        };
         let source = match (body, span.basis) {
             (Some(body), Some(j)) => {
                 let j = j as usize;
@@ -398,19 +406,32 @@ fn paragraphs_markup(
         };
         let Some((body, paragraph, seeded)) = source else {
             out.push_str(&format!(
-                "<{a}p>{}</{a}p>",
-                inlines_markup(text, body, a, content)?
+                "<{a}p>{}{}</{a}p>",
+                inlines_markup(text, body, a, content)?,
+                run_markup(text, None, a, "endParaRPr", &end)
             ));
             continue;
         };
-        if content == seeded {
+        let unset = Format::default();
+        if end == unset
+            && content
+                .iter()
+                .copied()
+                .eq(seeded.iter().map(|i| (*i, unset)))
+        {
             out.push_str(&text[paragraph.range.clone()]);
             continue;
         }
         out.push_str(&xml::open_tag(text, &paragraph.range));
         out.extend(paragraph.properties.clone().map(|range| &text[range]));
         out.push_str(&inlines_markup(text, Some(body), a, content)?);
-        out.extend(paragraph.end.clone().map(|range| &text[range]));
+        out.push_str(&run_markup(
+            text,
+            paragraph.end.as_ref(),
+            a,
+            "endParaRPr",
+            &end,
+        ));
         out.push_str(&format!("</{}>", xml::qname(text, &paragraph.range)));
     }
     Ok(out)
@@ -420,7 +441,7 @@ fn inlines_markup(
     text: &str,
     body: Option<&Body>,
     a: &str,
-    items: &[Item],
+    items: &[(Item, Format)],
 ) -> Result<String, String> {
     let leaf = |n: u32| {
         body.and_then(|b| b.leaves.get(n as usize))
@@ -429,19 +450,28 @@ fn inlines_markup(
     let mut out = String::new();
     let mut at = 0;
     while at < items.len() {
-        let basis = match items[at] {
+        let (item, format) = items[at];
+        let basis = match item {
             Item::Char(_, basis) => basis,
             Item::Leaf(n) => {
-                out.push_str(&text[leaf(n)?.range.clone()]);
+                let leaf = leaf(n)?;
+                let element = &text[leaf.range.clone()];
+                let properties = run_markup(text, leaf.properties.as_ref(), a, "rPr", &format);
+                let splice = match &leaf.properties {
+                    _ if format == Format::default() => None,
+                    Some(site) => Some((within(&site.range, leaf.range.start), properties)),
+                    None => Some(first_child(element, &(0..element.len()), properties)),
+                };
+                out.push_str(&spliced(element, splice.into_iter().collect()));
                 at += 1;
                 continue;
             }
-            Item::Mark(_) => unreachable!("a paragraph holds no mark"),
+            _ => unreachable!("a paragraph's text is characters and inlines"),
         };
         let run: String = items[at..]
             .iter()
-            .map_while(|item| match item {
-                Item::Char(c, b) if *b == basis => Some(*c),
+            .map_while(|(item, f)| match item {
+                Item::Char(c, b) if *b == basis && *f == format => Some(*c),
                 _ => None,
             })
             .collect();
@@ -449,30 +479,83 @@ fn inlines_markup(
         let properties = match basis {
             Basis::Leaf(n) => {
                 let leaf = leaf(n)?;
-                if matches!(&leaf.kind, LeafKind::Run(source) if *source == run) {
+                if format == Format::default()
+                    && matches!(&leaf.kind, LeafKind::Run(source) if *source == run)
+                {
                     out.push_str(&text[leaf.range.clone()]);
                     continue;
                 }
-                leaf.properties.clone().map(|range| text[range].to_string())
+                run_markup(text, leaf.properties.as_ref(), a, "rPr", &format)
             }
             Basis::ParagraphEnd(j) => {
                 let paragraph = body.and_then(|b| b.paragraphs.get(j as usize));
                 let paragraph = paragraph
                     .ok_or("text takes the end properties of a paragraph the file lacks")?;
-                paragraph
-                    .end
-                    .clone()
-                    .map(|range| renamed(&text[range], "rPr"))
+                let end = run_markup(text, paragraph.end.as_ref(), a, "rPr", &format);
+                match end.is_empty() {
+                    true => end,
+                    false => renamed(&end, "rPr"),
+                }
             }
-            Basis::None => None,
+            Basis::None => run_markup(text, None, a, "rPr", &format),
         };
         out.push_str(&format!(
-            "<{a}r>{}<{a}t>{}</{a}t></{a}r>",
-            properties.unwrap_or_default(),
+            "<{a}r>{properties}<{a}t>{}</{a}t></{a}r>",
             xml::escape_text(&run)
         ));
     }
     Ok(out)
+}
+
+/// A run's properties with what commands set written over them, or as the
+/// file has them where commands set nothing. A new element is named `local`.
+fn run_markup(text: &str, site: Option<&RunSite>, a: &str, local: &str, format: &Format) -> String {
+    if *format == Format::default() {
+        return site.map_or(String::new(), |site| text[site.range.clone()].to_string());
+    }
+    let new = format!("<{a}{local}/>");
+    let element = site.map_or(new.as_str(), |site| &text[site.range.clone()]);
+    let start = site.map_or(0, |site| site.range.start);
+
+    let mut splices = Vec::new();
+    if let Some(ink) = format.color {
+        let color = match ink {
+            Ink::Rgb(rgb) => format!(r#"<{a}srgbClr val="{}"/>"#, hex(rgb)),
+            Ink::Theme(theme) => format!(r#"<{a}schemeClr val="{}"/>"#, theme.name()),
+        };
+        let fill = format!("<{a}solidFill>{color}</{a}solidFill>");
+        let fills = site.iter().flat_map(|site| &site.fills);
+        splices.extend(fills.map(|range| (within(range, start), String::new())));
+        splices.push(match site.and_then(|site| site.outline_end) {
+            Some(end) => (end - start..end - start, fill),
+            None => first_child(element, &(0..element.len()), fill),
+        });
+    }
+    // The attributes come before all that, so their places still hold.
+    let element = spliced(element, splices);
+    let flag = |on: bool| if on { "1" } else { "0" }.to_string();
+    let line = |on: bool| if on { "sng" } else { "none" }.to_string();
+    let values = [
+        ("b", format.bold.map(flag)),
+        ("i", format.italic.map(flag)),
+        ("u", format.underline.map(line)),
+        ("sz", format.size.map(|size| size.to_string())),
+    ];
+    let name_end = 1 + xml::start_tag_name(&element).len();
+    let mut splices = Vec::new();
+    for (i, (name, value)) in values.into_iter().enumerate() {
+        let Some(value) = value else { continue };
+        splices.push(match site.and_then(|site| site.attributes[i].as_ref()) {
+            Some(range) => (within(range, start), value),
+            None => (name_end..name_end, format!(r#" {name}="{value}""#)),
+        });
+    }
+    spliced(&element, splices)
+}
+
+/// A range of a part, counted from `start`.
+fn within(range: &Range<usize>, start: usize) -> Range<usize> {
+    range.start - start..range.end - start
 }
 
 /// An element's markup under another local name, with its prefix kept.

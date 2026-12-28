@@ -18,6 +18,20 @@ export type Command =
       type: "delete_text";
     }
   | {
+      bold?: boolean | null;
+      color?: TextColor | null;
+      end: number;
+      italic?: boolean | null;
+      paragraph: NodeId;
+      /**
+       * In points, to a hundredth.
+       */
+      size?: number | null;
+      start: number;
+      type: "format_text";
+      underline?: boolean | null;
+    }
+  | {
       at: Point;
       type: "split_paragraph";
     }
@@ -51,6 +65,26 @@ export type Command =
       slide: NodeId;
       type: "move_slide";
     };
+/**
+ * A colour for text.
+ */
+export type TextColor =
+  | {
+      rgb: string;
+    }
+  | {
+      theme: ThemeColor;
+    };
+/**
+ * A colour of the deck's theme, as text names it. A master says which of
+ * its theme's colours each one is.
+ */
+export type ThemeColor =
+  | ("bg2" | "tx2" | "accent1" | "accent2" | "accent3" | "accent4" | "accent5" | "accent6")
+  | "bg1"
+  | "tx1"
+  | "hlink"
+  | "folHlink";
 export type ShapeKind = ("shape" | "picture" | "connector" | "group" | "table") | "graphic" | "opaque";
 /**
  * What a command may do to a node.
@@ -286,6 +320,10 @@ export interface TextBody {
   support: Support;
 }
 export interface Paragraph {
+  /**
+   * How text typed into the paragraph would look, when it is empty.
+   */
+  formatting?: TextFormatting | null;
   id: NodeId;
   inlines: Inline[];
   support: Support;
@@ -295,7 +333,32 @@ export interface Paragraph {
    */
   text: string;
 }
+/**
+ * How text looks, from its own properties, its layout, its master and the
+ * theme.
+ */
+export interface TextFormatting {
+  bold?: boolean;
+  /**
+   * The colour it is drawn in, as six hexadecimal digits.
+   */
+  color: string;
+  italic?: boolean;
+  /**
+   * In points, before any scale that shrinks the text to fit its shape.
+   */
+  size: number;
+  /**
+   * The theme's colour it takes, when it takes one unchanged.
+   */
+  theme_color?: ThemeColor | null;
+  underline?: boolean;
+}
 export interface Inline {
+  /**
+   * How a run or a field on a slide looks.
+   */
+  formatting?: TextFormatting | null;
   id: NodeId;
   kind: InlineKind;
   /**
@@ -316,6 +379,17 @@ export interface Master {
   shapes: Shape[];
   support: Support;
   theme?: NodeId | null;
+  /**
+   * The theme's colours as this master names them.
+   */
+  theme_colors: ThemeSwatch[];
+}
+export interface ThemeSwatch {
+  /**
+   * As six hexadecimal digits.
+   */
+  rgb: string;
+  theme: ThemeColor;
 }
 export interface Size {
   height: number;

@@ -8,18 +8,19 @@ use std::cell::Cell;
 use std::collections::HashMap;
 use std::fmt::Write;
 
-use crate::deck::{Deck, InlineKind, Paragraph, Shape, ShapeKind, TextBody};
+use crate::cascade::{DEFAULT_SIZE, Origin, Scope, Styles, resolve};
+use crate::deck::{Deck, InlineKind, Shape, ShapeKind, TextBody};
 use crate::fill::{
     Background, End, Fill, FormatScheme, Geometry, Gradient, GradientKind, Line, Path, Turn,
 };
 use crate::geometry::{Definition, Drawn, Outline};
-use crate::import::{Backdrop, Base, Body, Leaf, LeafKind, SourceShape};
+use crate::import::{Backdrop, Base, LeafKind, SourceShape};
 use crate::read::{created_placeholders, placeholder_sources, shapes, text_body};
 use crate::space::{EMU_PER_POINT, Place, Space, css};
-use crate::state::{Basis, State};
+use crate::state::State;
 use crate::style::{
-    Align, Anchor, Bullet, Caps, Color, ColorBase, Levels, ParagraphStyle, Placement, RunStyle,
-    Spacing, ThemeStyle, decode, encode,
+    Align, Anchor, Bullet, Caps, Color, ColorBase, ParagraphStyle, Placement, RunStyle, Spacing,
+    ThemeStyle, decode, encode,
 };
 use crate::table::{Border, SourceTable, Styled};
 use crate::xml::{escape_attr, escape_text};
@@ -39,9 +40,6 @@ const SHOWN_IMAGES: [&str; 6] = [
 
 /// Single line spacing, as a multiple of the text size.
 const LINE: f64 = 1.2;
-
-/// The text size where no style states one, in points.
-const DEFAULT_SIZE: f64 = 18.0;
 
 /// The left and right, and the top and bottom, inset of text whose body
 /// states none, in EMU. A table cell's margins default to the same.
@@ -96,20 +94,16 @@ pub fn render(base: &Base, deck: &Deck) -> Vec<String> {
                 width: points(width),
                 height: points(height),
             };
+            let scope = Scope::of(base, slide.source, slide.layout_index);
             let context = Context {
                 base,
                 page,
                 layout,
-                theme: theme.map(|t| &t.style),
+                theme: scope.theme,
                 formats,
                 background,
                 ids: Cell::new(0),
-                // A slide's own colour names are over its layout's, and those
-                // over its master's.
-                map: (slide.source)
-                    .and_then(|i| base.slides[i].color_map.as_ref())
-                    .or_else(|| layout?.color_map.as_ref())
-                    .or_else(|| master.map(|m| &m.color_map)),
+                map: scope.map,
             };
             if let Some(fill) = &context.background {
                 paint(&context, fill, page, None, &mut svg);
@@ -161,6 +155,15 @@ impl Context<'_> {
     fn rgba(&self, color: &Color) -> Option<([u8; 3], f64)> {
         resolve(self.theme, self.map, color)
     }
+
+    fn scope(&self) -> Scope<'_> {
+        Scope {
+            base: self.base,
+            layout: self.layout,
+            theme: self.theme,
+            map: self.map,
+        }
+    }
 }
 
 /// How a shape is drawn besides itself.
@@ -174,16 +177,6 @@ struct Layer<'a> {
     /// Whether the groups it is in mirror it across and down, an odd
     /// number of times each.
     flips: [bool; 2],
-}
-
-/// The source of a shape the deck shows.
-#[derive(Clone, Copy)]
-enum Origin<'a> {
-    /// The shape was read from this one.
-    Own(&'a SourceShape),
-    /// A new slide's placeholder, made from this layout placeholder.
-    Layout(&'a SourceShape),
-    None,
 }
 
 /// The layout's or master's own shapes. Their placeholders only show
@@ -438,7 +431,7 @@ fn draw(
         svg.push_str("</g>");
     }
     if let Some(body) = &shape.text {
-        let styles = Styles::of(context, origin);
+        let styles = Styles::of(&context.scope(), origin);
         let box_at = match &outline_shape {
             Some(o) => {
                 let [x, y, width, height] = o.text;
@@ -1203,148 +1196,7 @@ fn border_css(context: &Context, border: Border) -> String {
     format!("{}px {kind} {}", css(width), css_color(color))
 }
 
-/// Where a shape's text takes what it does not state, nearest first.
-struct Styles<'a> {
-    body: Option<&'a Body>,
-    /// The shape's own list style, then its layout placeholder's and its
-    /// master placeholder's.
-    lists: Vec<&'a Levels>,
-    /// The font and colour of the shape's theme style reference, or a table
-    /// cell's text properties from its table.
-    font: Option<&'a RunStyle>,
-    /// The master's text style for the placeholder's kind, its other style
-    /// for a table cell, or for other text outside a placeholder the
-    /// presentation's default.
-    fallback: Option<&'a Levels>,
-    theme: Option<&'a ThemeStyle>,
-    map: Option<&'a HashMap<String, String>>,
-    /// Where the text sits: the shape's own body properties, then its
-    /// layout placeholder's and its master placeholder's.
-    placement: Placement,
-    /// The scale shrinking text to fit draws it at.
-    scale: f64,
-}
-
-impl<'a> Styles<'a> {
-    fn of(context: &Context<'a>, origin: Origin<'a>) -> Styles<'a> {
-        let (own, placeholder) = match origin {
-            Origin::Own(shape) => (Some(shape), shape.placeholder.as_ref()),
-            Origin::Layout(shape) => (None, shape.placeholder.as_ref()),
-            Origin::None => (None, None),
-        };
-        let body = own.and_then(|s| s.body.as_ref());
-        let [on_layout, on_master] = match (context.layout, placeholder) {
-            (Some(layout), Some(placeholder)) => {
-                placeholder_sources(context.base, layout, placeholder)
-            }
-            _ => [None, None],
-        };
-        let bodies: Vec<&Body> = [body, on_layout.and_then(|s| s.body.as_ref())]
-            .into_iter()
-            .chain([on_master.and_then(|s| s.body.as_ref())])
-            .flatten()
-            .collect();
-        let lists = bodies.iter().map(|b| &b.levels).collect();
-        let placement =
-            (bodies.iter().rev()).fold(Placement::default(), |under, b| b.placement.over(&under));
-        let master = context
-            .layout
-            .and_then(|l| context.base.masters.get(l.master?));
-        let fallback = match placeholder {
-            None => Some(&context.base.default_style),
-            Some(placeholder) => {
-                let kind = on_layout
-                    .and_then(|s| s.placeholder.as_ref())
-                    .map_or(placeholder.kind.as_str(), |p| p.kind.as_str());
-                match kind {
-                    "title" | "ctrTitle" => master.map(|m| &m.text_styles.title),
-                    // A footer, date or slide number takes the presentation's
-                    // default, as text outside a placeholder does. Only a
-                    // table cell was seen to take the master's other style.
-                    "dt" | "ftr" | "sldNum" => Some(&context.base.default_style),
-                    _ => master.map(|m| &m.text_styles.body),
-                }
-            }
-        };
-        Styles {
-            body,
-            lists,
-            font: body.and_then(|b| b.font.as_ref()),
-            fallback,
-            theme: context.theme,
-            map: context.map,
-            placement,
-            scale: placement.shrink.map_or(1.0, |[scale, _]| scale),
-        }
-    }
-
-    fn paragraph(&self, paragraph: &Paragraph) -> ParagraphStyle {
-        let source = paragraph
-            .span
-            .basis
-            .and_then(|i| self.body?.paragraphs.get(i as usize));
-        let mut style = source.map(|p| p.style.clone()).unwrap_or_default();
-        let level = style.level.unwrap_or(0);
-        for list in &self.lists {
-            style = style.over(&list.at(level));
-        }
-        if let Some(font) = self.font {
-            style.run = style.run.over(font);
-        }
-        if let Some(fallback) = self.fallback {
-            style = style.over(&fallback.at(level));
-        }
-        style
-    }
-
-    /// The properties of an inline or of typed text, over its paragraph's.
-    fn run(&self, basis: Basis, paragraph: &ParagraphStyle) -> RunStyle {
-        let own = match basis {
-            Basis::Leaf(n) => self
-                .body
-                .and_then(|b| b.leaves.get(n as usize))
-                .map(|l| &l.style),
-            Basis::ParagraphEnd(n) => self
-                .body
-                .and_then(|b| b.paragraphs.get(n as usize))
-                .map(|p| &p.end_style),
-            Basis::None => None,
-        };
-        match own {
-            Some(own) => own.over(&paragraph.run),
-            None => paragraph.run.clone(),
-        }
-    }
-
-    /// What is drawn in place of an opaque inline.
-    fn selected(&self, basis: Basis) -> &'a [Leaf] {
-        match (basis, self.body) {
-            (Basis::Leaf(n), Some(body)) => {
-                (body.leaves.get(n as usize)).map_or(&[], |leaf| &leaf.selected)
-            }
-            _ => &[],
-        }
-    }
-
-    /// The properties an empty paragraph's line takes.
-    fn end(&self, paragraph: &Paragraph, style: &ParagraphStyle) -> RunStyle {
-        match paragraph.span.basis {
-            Some(n) => self.run(Basis::ParagraphEnd(n), style),
-            None => style.run.clone(),
-        }
-    }
-
-    fn color(&self, color: &Color) -> Option<String> {
-        resolve(self.theme, self.map, color).map(css_color)
-    }
-
-    fn typeface(&self, face: &str) -> Option<String> {
-        match self.theme {
-            Some(theme) => theme.typeface(face),
-            None => Some(face.to_string()).filter(|f| !f.starts_with('+')),
-        }
-    }
-
+impl Styles<'_> {
     /// A run's CSS declarations.
     fn css(&self, run: &RunStyle) -> String {
         let size = run.size.unwrap_or(DEFAULT_SIZE);
@@ -1390,16 +1242,9 @@ impl<'a> Styles<'a> {
             )
             .expect("a string");
         }
-        let link = Color {
-            base: ColorBase::Scheme("hlink".into()),
-            modifiers: Vec::new(),
-        };
-        let color = match run.link {
-            true => Some(&link),
-            false => run.color.as_ref(),
-        };
-        if let Some(color) = color.and_then(|c| self.color(c)) {
-            write!(out, ";color:{color}").expect("a string");
+        let color = self.color(run);
+        if let Some(color) = color.and_then(|c| resolve(self.theme, self.map, &c)) {
+            write!(out, ";color:{}", css_color(color)).expect("a string");
         }
         out
     }
@@ -1464,7 +1309,7 @@ fn paragraphs(styles: &Styles, body: &TextBody, html: &mut String) {
                     let leaf = styles.selected(inline.basis).first()?;
                     Some(leaf.style.over(&style.run))
                 }
-                _ => Some(styles.run(inline.basis, &style)),
+                _ => Some(styles.run(inline.basis, &inline.format, &style)),
             })
             .unwrap_or_else(|| styles.end(paragraph, &style));
         let size = lead.size.unwrap_or(DEFAULT_SIZE) * styles.scale;
@@ -1572,7 +1417,7 @@ fn paragraphs(styles: &Styles, body: &TextBody, html: &mut String) {
         for inline in &paragraph.inlines {
             match inline.kind {
                 InlineKind::Run | InlineKind::Field => {
-                    let run = styles.run(inline.basis, &style);
+                    let run = styles.run(inline.basis, &inline.format, &style);
                     // A field is one character of the text, whatever it shows.
                     let field = match inline.kind {
                         InlineKind::Field => " data-field=\"\"",
@@ -1750,21 +1595,6 @@ fn bounds(at: Place) -> String {
         number(at.width.max(0.0)),
         number(at.height.max(0.0)),
     )
-}
-
-/// A colour as sRGB and opacity, through the theme and the slide's colour
-/// names.
-fn resolve(
-    theme: Option<&ThemeStyle>,
-    map: Option<&HashMap<String, String>>,
-    color: &Color,
-) -> Option<([u8; 3], f64)> {
-    let empty = HashMap::new();
-    match (theme, &color.base) {
-        (Some(theme), _) => theme.resolve(color, map.unwrap_or(&empty)),
-        (None, ColorBase::Rgb(_)) => ThemeStyle::default().resolve(color, &empty),
-        (None, ColorBase::Scheme(_)) => None,
-    }
 }
 
 fn css_color(([r, g, b], alpha): ([u8; 3], f64)) -> String {

@@ -1,0 +1,99 @@
+# Edit text formatting: decisions
+
+## Set by the operator
+
+These are not the builder's to change.
+
+- 2026-12-28, the request: bold, italic, underline, size and colour come first.
+- 2026-12-28, approval: the operator approved the intent. Colours come from the deck's theme or are chosen freely. A session saved by version 0.2.0 may be refused.
+
+## Decisions
+
+### D1 — A formatting command puts the two ends of a range in the text
+
+Proposed: awaiting operator approval.
+
+`format_text` names a stretch of one paragraph and any of `bold`, `italic`, `underline`, `size` and `color`. It adds two items to the text body's sequence: one that starts a range and says what it sets, and one that ends it. The characters are not touched. This follows docxify 00002 D3.
+
+- **Text typed inside the range by someone else takes its formatting,** because the text lands between the two ends.
+- **Undo removes both ends,** so it takes back that command and nothing else. A value another person set at the same time then shows.
+- **Deleting text leaves the ends where they are.** Someone else may be typing between them.
+- **A range whose end has not arrived sets nothing.** Updates can arrive in any order.
+
+The ends are not part of the text. Offsets in commands and in the inspection count characters, as before.
+
+**Why not delete the characters and add them again with new formatting.** Two people formatting one word would each add it, and it would show twice.
+
+**Why not Yrs's own text formatting.** A text body is a sequence of characters, paragraph marks and kept markup, each with the source properties it takes (00001 D7). Moving it to Yrs's text type would replace that model, and its undo, to gain what two items give.
+
+### D2 — The later command holds, for each property on its own
+
+Proposed: awaiting operator approval.
+
+Each range carries a turn, one past the highest its author could see in the text body. Of the ranges over a character, the one with the highest turn holds for each property it sets. Two made at the same time have the same turn, and the range's name decides, the same for everyone.
+
+In the table the text reads `abcde`, and the two edits happen at the same time and then sync, unless a row gives a sequence.
+
+| # | Alice | Bob | All replicas display |
+| --- | --- | --- | --- |
+| 1 | Bolds `bc` | Bolds `cde` | `bcde` bold |
+| 2 | Bolds `bcd` | Makes `bcd` italic, at 30 points | `bcd` bold, italic and at 30 points |
+| 3 | Sets `bcd` to 30 points | Sets `cde` to 40 points | `cd` at one of the two, the same for both. If either undoes, the other's size on all they set |
+| 4 | After syncing, makes `bc` plain | Bolds `abcde` first | `ade` bold. If Bob undoes, none |
+| 5 | Bolds `bcd` | Types `Q` after `c` | `bcQd` bold |
+| 6 | Bolds `bc` | Types `Q` after `c` | `Q` bold or plain, the same for both |
+| 7 | Bolds `bcde` | Deletes `abc` | `de` bold. If Bob undoes, `bcde` |
+| 8 | Bolds `bcde` | Splits the paragraph after `c` | `bc` and `de` bold, in two paragraphs |
+
+- Every row runs in `crates/deckify-engine-yrs/tests/format.rs`, with the replicas and deliveries of the table in 00001 D7.
+- `tests/pairs.rs` now runs every ordered pair of 31 single edits, four of them formatting: 8,649 runs.
+
+Row 3 differs from a shape's offset in 00001 D7. There, undoing the value that holds returns to what it was before either.
+
+### D3 — Typed text is put in the ranges of the character before it
+
+Proposed: awaiting operator approval.
+
+00001 D6 says typed text takes the formatting of the character before it, or of the first character at the start of a paragraph. The engine now also puts it next to that character, inside every range that holds it.
+
+An empty paragraph has no such character. `format_text` on one sets how text typed there will look. A paragraph whose formatted text was all deleted keeps that formatting too, as does one started by Enter after formatted text.
+
+### D4 — An export changes only the properties a command set
+
+Proposed: awaiting operator approval.
+
+A formatted run gets its own copy of its source properties, with the values that were set written over them.
+
+| Set | Written |
+| --- | --- |
+| Bold, italic | `b`, `i`, as `1` or `0`. A stated `0` turns off what the layout or master gives |
+| Underline | `u`, as `sng` or `none`. A double or wavy underline becomes a single one |
+| Size | `sz`, in hundredths of a point |
+| Colour | One `a:solidFill` in place of whatever stated the text's fill. A theme colour is an `a:schemeClr`, so it follows the theme |
+
+- **A line break and a field in the range are formatted too.** A break's size sets how tall its line is, and a field shows text. Markup the engine does not model is left as it is.
+- **A paragraph's end properties change only when the paragraph is empty.** They then set its line's height and how text typed there looks.
+- **A paragraph no command reached is still copied as it was.**
+
+### D5 — The inspection says how text looks
+
+Proposed: awaiting operator approval.
+
+Overturns: 00003 D1, for the inspection, which it leaves as it was.
+
+An agent cannot change formatting it cannot see, and the toolbar has to show it. Each run and field on a slide now has `formatting`, and so does an empty paragraph. It is the result of the text's own properties, its layout, its master, the theme and the commands, as the drawing shows it.
+
+- **`color` is the colour drawn,** as six digits. `theme_color` names the theme's colour when the text takes one unchanged.
+- **`size` is before any shrinking to fit** the text's shape.
+- **A link reads as it is drawn,** underlined and in the theme's link colour. A colour set on a link is saved, and does not show.
+- **Each master lists `theme_colors`,** the colours to choose from. A slide or layout that renames the theme's colours is not covered. No sample deck does so.
+
+**What it costs.** The slides' part of the inspection grows from 8,294 to 9,638 bytes for `python-pptx.pptx`, and from 25,793 to 26,469 for `opc-PB001-Input1.pptx`. Layouts and masters, which are most of an inspection (#2), do not report their text's look.
+
+### D6 — The shared state has a new format, `deckify-engine.yrs/3`
+
+Proposed: awaiting operator approval.
+
+Overturns: 00014 D9, which names the format `deckify-engine.yrs/2`.
+
+An older engine reports a range's ends as damage and stops reading the deck. A new format keeps such engines apart, as 00014 D9 describes. A session saved by version 0.2.0 is refused. The operator accepted this with the intent.
