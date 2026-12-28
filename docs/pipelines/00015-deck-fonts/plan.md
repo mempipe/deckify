@@ -30,6 +30,7 @@ All are done.
 | A file that cannot be used leaves text readable | By hand: a missing file, and a weight CSS does not know. The text shows, and the console says why |
 | A drawing's font names are changed wherever the engine wrote them, and nowhere else | `fonts.test.ts`, on the engine's own drawing among others |
 | Two copies of the package on one page do not change each other's text | `fonts.test.ts`: they never give a font the same name |
+| The page's text direction does not reach the list, as it did not reach the images | `demo:browser`, in a right-to-left page |
 | The list still works as a list | `demo:browser` for choosing, adding and deleting. By hand: dragging a picture moves its slide, and a picture's content takes no clicks |
 | Editing is not slower | By hand: typing on the 22-slide `zenodo-15563088-lesson-with-math.pptx`, from key to paint, three runs each. Medians 8.4 to 13.1 ms, and 9.9 to 14.2 ms on `main` |
 | Every check passes | `moon check --all`, 25 tasks |

@@ -273,6 +273,12 @@ check(await lacking.run(`(() => {
   };
   return width("Calibri, monospace") === width("monospace");
 })()`), "the page's own text in that font is drawn as before");
+check(await lacking.run(`(() => {
+  document.documentElement.dir = "rtl";
+  const bullet = ${third}.querySelector("span.bullet");
+  const text = bullet.parentElement.querySelector("[data-start]");
+  return bullet.getBoundingClientRect().left < text.getBoundingClientRect().left;
+})()`), "a slide in the list keeps its direction in a right-to-left page");
 lacking.close();
 
 const having = await open(`document.fonts.add(new FontFace("Calibri", "local(Georgia)"))`);

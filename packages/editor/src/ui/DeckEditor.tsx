@@ -261,8 +261,9 @@ function Button(props: { name: string; label: string; reason?: string; onClick()
   );
 }
 
+// The page's text styles must not reach a drawing. `all` leaves direction out.
 const PICTURE_STYLE = `
-:host { all: initial; cursor: inherit; }
+[inert] { all: initial; display: block; direction: ltr; visibility: inherit; }
 svg { display: block; width: 100%; height: auto; }
 rect[stroke="#4a7fc1"][stroke-dasharray="3 2"] { visibility: hidden; }
 table { outline: none !important; }`;
