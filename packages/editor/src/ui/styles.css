@@ -178,6 +178,11 @@
   color: var(--deckify-muted);
 }
 
+/* A drawing states no text direction, so it would take the page's. */
+.deckify-drawing {
+  direction: ltr;
+}
+
 .deckify-drawing svg {
   display: block;
   width: 100%;
