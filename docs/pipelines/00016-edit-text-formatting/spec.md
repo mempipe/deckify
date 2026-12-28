@@ -97,3 +97,19 @@ Proposed: awaiting operator approval.
 Overturns: 00014 D9, which names the format `deckify-engine.yrs/2`.
 
 An older engine reports a range's ends as damage and stops reading the deck. A new format keeps such engines apart, as 00014 D9 describes. A session saved by version 0.2.0 is refused. The operator accepted this with the intent.
+
+### D7 — Formatting set at a caret waits in the editor for the next typed text
+
+Proposed: awaiting operator approval.
+
+With only a caret there is no text to format. The editor holds what was set and shows it in the toolbar. The next typed or pasted text is added and formatted in one step, so one undo takes back both. Moving the caret forgets it.
+
+- **Nobody else sees it before something is typed.** Formatting nothing would put a fact in the shared state that no one can see or remove.
+- **An empty paragraph is the exception.** It holds its own formatting (D3), so setting it there is an edit, as in PowerPoint.
+- **Pressing Enter first also forgets it.** The new paragraph takes the formatting of the text before the caret.
+
+### D8 — A mixed selection turns on
+
+Proposed: awaiting operator approval.
+
+Where part of the selected text is bold, the bold control is neither on nor off, and the size field is empty. Pressing bold then makes all of the text bold, and pressing it again makes all of it plain. Italic and underline work alike. An empty line between lines of text is formatted with them, and does not count as a difference.
