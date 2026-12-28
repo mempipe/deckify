@@ -100,12 +100,19 @@ async function tab(url, before) {
         await mouse("mouseReleased", x, y, n);
       }
     },
+    /**
+     * Lets go further on than the last movement, as a hand still moving does.
+     * Returns how far what is dragged had followed by then.
+     */
     async drag(selector, dx, dy) {
       const [x, y] = await center(selector);
       await mouse("mouseMoved", x, y);
       await mouse("mousePressed", x, y);
-      for (let step = 1; step <= 5; step++) await mouse("mouseMoved", x + (dx * step) / 5, y + (dy * step) / 5);
+      for (let step = 1; step <= 4; step++) await mouse("mouseMoved", x + (dx * step) / 5, y + (dy * step) / 5);
+      await run("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))");
+      const [left, top] = await center(selector);
       await mouse("mouseReleased", x + dx, y + dy);
+      return [Math.round(left - x), Math.round(top - y)];
     },
     type: (text) => send("Input.insertText", { text }),
     async key(key, code, keyCode, { text, modifiers = 0, commands } = {}) {
@@ -156,20 +163,32 @@ check(true, "Backspace at a paragraph's start joins it to the one before");
 
 // Select the text box and drag it.
 const box = "slide:257/shape:3";
-const frame = (shape) => `(() => { const r = document.querySelector('.deckify-drawing [data-shape="${shape}"] > rect').getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top)]; })()`;
+const frame = (shape) => `(() => { const r = document.querySelector('.deckify-drawing [data-shape="${shape}"] > rect').getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round); })()`;
+/** Whether a frame's left, top, width and height changed by these, give or take what rounding does. */
+const changed = (from, to, by) => by.every((change, i) => Math.abs(to[i] - from[i] - change) <= 2);
 await page.click(".deckify-stage", 1);
 check(await page.run("!document.querySelector('.deckify-drawing [contenteditable=true]')"), "leaving text stops native edits");
 await page.click(`.deckify-drawing [data-shape="${box}"] [data-paragraph]`);
 await page.until("a selection", "!!document.querySelector('.deckify-move')");
 const before = await page.run(frame(box));
-await page.drag(".deckify-move", 40, 20);
+const followed = await page.drag(".deckify-move", 40, 20);
+check(followed.join() === "32,16", `the selection follows the pointer (${followed})`);
 await page.until("the move", `(${frame(box)})[0] !== ${before[0]}`);
 const after = await page.run(frame(box));
-check(Math.abs(after[0] - before[0] - 40) <= 2 && Math.abs(after[1] - before[1] - 20) <= 2, `dragging moves the shape by the drag (${after[0] - before[0]}, ${after[1] - before[1]})`);
+check(changed(before, after, [40, 20, 0, 0]), `dragging moves the shape by the drag (${before} to ${after})`);
 
 await page.click('[data-deckify="undo"]');
 await page.until("the undone move", `(${frame(box)})[0] === ${before[0]}`);
 check(true, "Undo takes the move back");
+await page.click(`.deckify-drawing [data-shape="${title}"] [data-paragraph]`);
+const corner = await page.run(frame(title));
+await page.drag('.deckify-handle[data-handle="nw"]', 40, 20);
+await page.until("the resize", `(${frame(title)})[0] !== ${corner[0]}`);
+const resized = await page.run(frame(title));
+check(changed(corner, resized, [40, 20, -40, -20]), `dragging a handle resizes the shape by the drag (${corner} to ${resized})`);
+await page.click('[data-deckify="undo"]');
+await page.until("the undone resize", `(${frame(title)})[0] === ${corner[0]}`);
+await page.click(`.deckify-drawing [data-shape="${box}"] [data-paragraph]`);
 await page.send("Emulation.setDeviceMetricsOverride", { width: 1024, height: 768, deviceScaleFactor: 1, mobile: false });
 await page.run("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))");
 check(await page.run(`Math.abs(document.querySelector('.deckify-selection').getBoundingClientRect().width -

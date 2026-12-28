@@ -577,11 +577,12 @@ function Stage(props: {
   };
 
   const onDragMove = (event: ReactPointerEvent) => {
-    if (drag) setDrag({ ...drag, dx: event.clientX - drag.x, dy: event.clientY - drag.y });
+    if (drag) setDrag(draggedTo(drag, event));
   };
 
-  const endDrag = () => {
-    const done = drag;
+  const endDrag = (event: ReactPointerEvent) => {
+    // The last movement may not be drawn yet, so the release says how far it went.
+    const done = drag && draggedTo(drag, event);
     setDrag(null);
     const frame = shape?.frame;
     if (!done || !shape || !frame || (done.dx === 0 && done.dy === 0)) return;
@@ -642,6 +643,10 @@ function Stage(props: {
       )}
     </div>
   );
+}
+
+function draggedTo(drag: Drag, { clientX, clientY }: ReactPointerEvent): Drag {
+  return { ...drag, dx: clientX - drag.x, dy: clientY - drag.y };
 }
 
 function dragged(box: Box, drag: Drag): Box {
