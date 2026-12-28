@@ -100,11 +100,12 @@ async function tab(url, before) {
         await mouse("mouseReleased", x, y, n);
       }
     },
+    /** Lets go further on than the last movement, as a hand still moving does. */
     async drag(selector, dx, dy) {
       const [x, y] = await center(selector);
       await mouse("mouseMoved", x, y);
       await mouse("mousePressed", x, y);
-      for (let step = 1; step <= 5; step++) await mouse("mouseMoved", x + (dx * step) / 5, y + (dy * step) / 5);
+      for (let step = 1; step <= 4; step++) await mouse("mouseMoved", x + (dx * step) / 5, y + (dy * step) / 5);
       await mouse("mouseReleased", x + dx, y + dy);
     },
     type: (text) => send("Input.insertText", { text }),
@@ -170,6 +171,15 @@ check(Math.abs(after[0] - before[0] - 40) <= 2 && Math.abs(after[1] - before[1] 
 await page.click('[data-deckify="undo"]');
 await page.until("the undone move", `(${frame(box)})[0] === ${before[0]}`);
 check(true, "Undo takes the move back");
+await page.click(`.deckify-drawing [data-shape="${title}"] [data-paragraph]`);
+const corner = await page.run(frame(title));
+await page.drag('.deckify-handle[data-handle="nw"]', 40, 20);
+await page.until("the resize", `(${frame(title)})[0] !== ${corner[0]}`);
+const resized = await page.run(frame(title));
+check(Math.abs(resized[0] - corner[0] - 40) <= 2 && Math.abs(resized[1] - corner[1] - 20) <= 2, `dragging a handle resizes the shape by the drag (${resized[0] - corner[0]}, ${resized[1] - corner[1]})`);
+await page.click('[data-deckify="undo"]');
+await page.until("the undone resize", `(${frame(title)})[0] === ${corner[0]}`);
+await page.click(`.deckify-drawing [data-shape="${box}"] [data-paragraph]`);
 await page.send("Emulation.setDeviceMetricsOverride", { width: 1024, height: 768, deviceScaleFactor: 1, mobile: false });
 await page.run("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))");
 check(await page.run(`Math.abs(document.querySelector('.deckify-selection').getBoundingClientRect().width -

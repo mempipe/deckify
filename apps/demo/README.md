@@ -61,4 +61,4 @@ The third needs Google Chrome, so it is run by hand:
 moon run demo:browser
 ```
 
-It drives the built demo in headless Chrome. It checks typing, bullet positions, keyboard history, leaving text, dragging, selection handles after resizing, a locked table, adding and deleting slides, the unsupported line break notice and the licenses link. It checks that Carlito stands in for Calibri with PowerPoint's line breaks, and that no font is fetched where the browser has Calibri. Two editors share a room, check that a move preserves the other person's caret and open a view-only link.
+It drives the built demo in headless Chrome. It checks typing, bullet positions, keyboard history, leaving text, dragging, resizing, selection handles after resizing the window, a locked table, adding and deleting slides, the unsupported line break notice and the licenses link. It checks that Carlito stands in for Calibri with PowerPoint's line breaks, and that no font is fetched where the browser has Calibri. Two editors share a room, check that a move preserves the other person's caret and open a view-only link.
