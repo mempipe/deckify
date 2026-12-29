@@ -75,10 +75,10 @@ Enter inside a line leaves each half with its own ranges. Joining an empty line 
 - **Properties the file states for the line's end come first,** as 00001 D6 says, with what commands set on the last text that is not a link over them. An export writes that on the line's end too (D4). They come first even when they set only a language, or nothing.
 - **A link does not go on to an empty line,** so that Enter does not make more text a link. The line looks as the nearest text that is not a link, and is plain when all of it is one. A link the file sets on the line's end itself does go on. No sample deck has one.
 
-So pressing Enter in a line gives the same result just before a deck is saved and just after it is opened again. A save can still change the result. The cases found have two causes, and both are tolerated:
+So Enter mostly gives the same line in a deck being edited and in the same deck saved and opened again. It can differ for two reasons, and both are tolerated:
 
-- **After the save, an edit gives the line a different last text,** by deleting, splitting or joining. The end the file states keeps the look that was saved on it, and the next line has that look. Without the save, the next line looks as the new last text. PowerPoint keeps the look on the end too, when the text is deleted. Making the two agree would need the line's end to hold formatting of its own in the shared state.
-- **An empty line lies inside a formatted range, and is plain by the rules above.** It then holds nothing of its own, so the range around it shows, until a save or until someone undoes that range. Pressing Enter twice inside a bold word does this, when the file states the line's end and the line's last text is plain.
+- **The end the file states keeps the look a save wrote on it,** also when a later edit gives the line a different last text. PowerPoint does the same when that text is deleted. Without the save, the new last text decides. Making the two agree would need the line's end to hold formatting of its own in the shared state.
+- **A formatted range shows in an empty line made inside it,** when commands set nothing on that line by the rules above. A deck opened from a file has no ranges.
 
 PowerPoint 16.118, driven by AppleScript, gave the same results for a line added at the end or the start of a line, and for a cleared line, with two exceptions. It carries a link on, and a cleared line with no end properties took the last text's look, not the first's. The Return key itself was not tried.
 
