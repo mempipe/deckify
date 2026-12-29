@@ -75,10 +75,10 @@ Enter inside a line leaves each half with its own ranges. Joining an empty line 
 - **Properties the file states for the line's end come first,** as 00001 D6 says, with what commands set on the last text that is not a link over them. An export writes that on the line's end too (D4). They come first even when they set only a language, or nothing.
 - **A link does not go on to an empty line,** so that Enter does not make more text a link. The line looks as the nearest text that is not a link, and is plain when all of it is one. A link the file sets on the line's end itself does go on. No sample deck has one.
 
-So pressing Enter in a line gives the same result before a deck is saved and after it is opened again. Two rare cases differ:
+So pressing Enter in a line gives the same result just before a deck is saved and just after it is opened again. A save can still change the result in two cases, and both are tolerated:
 
-- **The formatted end of a line is deleted, then Enter pressed.** Before a save, the formatting goes with the text. After one it is on the line's end, and the new line has it, as in PowerPoint. Keeping it before a save too would need the line's end to hold formatting of its own in the shared state.
-- **Enter is pressed twice before a link, inside a range that holds the link.** The empty line between is formatted before a save and plain after it.
+- **After the save, an edit gives the line a different last text,** by deleting, splitting or joining. The end the file states keeps the look that was saved on it, and the next line has that look. Without the save, the next line looks as the new last text. PowerPoint keeps the look on the end too, when the text is deleted. Making the two agree would need the line's end to hold formatting of its own in the shared state.
+- **Enter is pressed twice before a link, inside a range that holds the link.** The empty line between is formatted without the save and plain with it.
 
 PowerPoint 16.118, driven by AppleScript, gave the same results for a line added at the end or the start of a line, and for a cleared line, with two exceptions. It carries a link on, and a cleared line with no end properties took the last text's look, not the first's. The Return key itself was not tried.
 
