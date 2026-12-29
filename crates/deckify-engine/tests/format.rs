@@ -468,6 +468,36 @@ fn an_empty_line_takes_the_look_the_file_sets_for_its_end_and_no_link() {
     }
 }
 
+/// The file's look and what commands set come from the same text.
+#[test]
+fn an_empty_line_beside_a_link_takes_the_whole_look_of_the_text_before_it() {
+    let text = "<a:t>Second point</a:t></a:r>";
+    let after = |ending: &str, set: Value| {
+        let bytes = patched(&fixture("basic.pptx"), SLIDE, text, ending);
+        let mut batch = set.as_array().unwrap().clone();
+        batch.extend([split(BODY, 1, 12), insert(BODY, 2, 0, "next")]);
+        let (s, _) = edited(&bytes, Value::Array(batch));
+        looks(&s, BODY, 2)[0].1.clone()
+    };
+    let link = r#"<a:t>Second</a:t></a:r><a:r><a:rPr lang="en-US"><a:hlinkClick r:id=""/></a:rPr><a:t> point</a:t></a:r>"#;
+    let bold = |range| json!([format(BODY, 1, range, json!({"bold": true}))]);
+    let look = after(link, bold([0, 6]));
+    assert_eq!(
+        (&look["bold"], &look["color"]),
+        (&json!(true), &json!("FF0000"))
+    );
+    let look = after(link, bold([6, 12]));
+    assert_eq!((look.get("bold"), &look["color"]), (None, &json!("FF0000")));
+
+    // Unknown markup is no text to take a look from.
+    let math = r#"<a:t>Second poin</a:t></a:r><m:oMath xmlns:m="urn:example:math"/>"#;
+    let look = after(math, bold([0, 12]));
+    assert_eq!(
+        (&look["bold"], &look["color"]),
+        (&json!(true), &json!("FF0000"))
+    );
+}
+
 #[test]
 fn deleted_formatted_text_leaves_nothing_for_the_next_line_to_take() {
     let (s, _) = edited(

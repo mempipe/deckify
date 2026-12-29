@@ -179,7 +179,8 @@ impl<'a> Styles<'a> {
 
     /// The properties an empty paragraph's line takes.
     pub fn end(&self, paragraph: &Paragraph, style: &ParagraphStyle) -> RunStyle {
-        self.run(paragraph.beside[0], &paragraph.format, style)
+        let (basis, format) = &paragraph.beside[0];
+        self.run(*basis, format, style)
     }
 
     /// The colour a run is drawn in. A hyperlink takes the theme's link

@@ -377,25 +377,28 @@ pub(crate) fn formatted(
         .collect()
 }
 
-/// Whose properties an empty line above a paragraph's text takes, and one
-/// below it. Any the file states for the line's end come first, as in
-/// PowerPoint. Else it is those of the nearest text that is not a link, which
-/// does not go on to another line.
-fn beside(span: &Span, inlines: &[Inline], body: Option<&Body>) -> [Basis; 2] {
+/// How an empty line above a paragraph's text looks, and one below it: as the
+/// nearest text that is not a link, which does not go on to another line.
+/// Properties the file states for the line's end come before that text's, as
+/// in PowerPoint.
+fn beside(span: &Span, inlines: &[Inline], body: Option<&Body>) -> [(Basis, Format); 2] {
     let source = body.zip(span.basis);
     let paragraph = source.and_then(|(body, j)| body.paragraphs.get(j as usize));
-    if paragraph.is_some_and(|p| p.end.is_some()) {
-        return [span.end(); 2];
-    }
+    let ended = paragraph.is_some_and(|p| p.end.is_some());
     let plain = |inline: &&Inline| match inline.basis {
         Basis::Leaf(n) => {
             let leaf = body.and_then(|b| b.leaves.get(n as usize));
-            !(leaf.and_then(|leaf| leaf.properties.as_ref())).is_some_and(|site| site.linked)
+            leaf.is_some_and(|leaf| {
+                leaf.formats && !leaf.properties.as_ref().is_some_and(|site| site.linked)
+            })
         }
         _ => true,
     };
-    [inlines.iter().find(plain), inlines.iter().rfind(plain)]
-        .map(|inline| inline.map_or(span.end(), |inline| inline.basis))
+    [inlines.iter().find(plain), inlines.iter().rfind(plain)].map(|inline| match inline {
+        Some(inline) if ended => (span.end(), inline.format),
+        Some(inline) => (inline.basis, inline.format),
+        None => (span.end(), Format::default()),
+    })
 }
 
 pub(crate) fn text_body(shape: &NodeId, items: &[Item], body: Option<&Body>) -> TextBody {
@@ -415,10 +418,6 @@ pub(crate) fn text_body(shape: &NodeId, items: &[Item], body: Option<&Body>) -> 
             let mut inlines: Vec<Inline> = Vec::new();
             let mut run: Option<(Basis, Format)> = None;
             let content = formatted(&span, items, &formats, body);
-            let format = match content.is_empty() {
-                true => formats[span.place(items, 0)],
-                false => Format::default(),
-            };
             for (at, (item, format)) in content.iter().enumerate() {
                 let basis = match item {
                     Item::Char(_, basis) => *basis,
@@ -474,7 +473,7 @@ pub(crate) fn text_body(shape: &NodeId, items: &[Item], body: Option<&Body>) -> 
                 run = None;
             }
             let beside = match inlines.is_empty() {
-                true => [span.empty_basis(items); 2],
+                true => [(span.empty_basis(items), formats[span.place(items, 0)]); 2],
                 false => beside(&span, &inlines, body),
             };
             Paragraph {
@@ -483,7 +482,6 @@ pub(crate) fn text_body(shape: &NodeId, items: &[Item], body: Option<&Body>) -> 
                 text,
                 inlines,
                 formatting: None,
-                format,
                 beside,
                 span,
             }

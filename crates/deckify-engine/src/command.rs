@@ -10,7 +10,7 @@ use crate::deck::{Deck, Frame, NodeId, Paragraph, Shape, ShapeKind, Slide, Suppo
 use crate::error::{EditError, PrepareError, Refusal};
 use crate::import::Base;
 use crate::read::read;
-use crate::state::{self, Basis, Format, Ink, Item, Position, RangeId, Span, State, Write};
+use crate::state::{Basis, Format, Ink, Item, Position, RangeId, Span, State, Write};
 use crate::style;
 use crate::xml;
 
@@ -246,7 +246,7 @@ fn one(
             let basis = match neighbour {
                 Some(Item::Char(_, basis)) => basis,
                 Some(Item::Leaf(n)) => Basis::Leaf(n),
-                _ => paragraph.beside[0],
+                _ => paragraph.beside[0].0,
             };
             let write = Write::TextInsert {
                 body: shape.id.0.clone(),
@@ -279,8 +279,6 @@ fn one(
                 })
                 .collect();
             if end - start == text_at.len() {
-                // The line still looks as its first character did.
-                let look = state::formats(items)[text_at[0]];
                 let mut left = items.to_vec();
                 for at in gone.iter().rev() {
                     left.remove(*at);
@@ -290,7 +288,7 @@ fn one(
                     ..span.clone()
                 };
                 let index = line.place(&left, 0);
-                let items = line_look(&left, span, look, paragraph.beside[0], range);
+                let items = line_look(&left, span, paragraph.beside[0], range);
                 if !items.is_empty() {
                     let body = shape.id.0.clone();
                     writes.push(Write::TextInsert { body, index, items });
@@ -350,17 +348,11 @@ fn one(
             let span = &paragraph.span;
             let index = span.split(items, at.offset);
             let mark = Item::Mark(span.basis);
-            // An empty line, above or below, looks as the character beside it.
-            let text_at = span.text(items);
-            let formats = state::formats(items);
-            let [above, below] = paragraph.beside;
-            let empty = |at: usize, basis| line_look(items, span, formats[at], basis, range);
-            let new = match (text_at.first(), text_at.last()) {
-                (Some(first), _) if at.offset == 0 => [empty(*first, above), vec![mark]].concat(),
-                (_, Some(last)) if at.offset == text_at.len() => {
-                    [vec![mark], empty(*last, below)].concat()
-                }
-                (None, _) => [vec![mark], empty(span.place(items, 0), below)].concat(),
+            let len = span.text(items).len();
+            let [above, below] = (paragraph.beside).map(|look| line_look(items, span, look, range));
+            let new = match at.offset {
+                offset if offset == len => [vec![mark], below].concat(),
+                0 => [above, vec![mark]].concat(),
                 _ => vec![mark],
             };
             let write = Write::TextInsert {
@@ -512,14 +504,19 @@ fn new_range(items: &[Item], id: RangeId, format: Format, basis: Option<Basis>) 
     [open, Item::Close(id)]
 }
 
-/// The empty range that makes an empty line of the paragraph `span` look like
-/// `look` over the properties of `basis`. A line that looks as the source
-/// paragraph's end needs none.
-fn line_look(items: &[Item], span: &Span, look: Format, basis: Basis, id: RangeId) -> Vec<Item> {
+/// The empty range that makes an empty line of the paragraph `span` take the
+/// properties of `basis`, with what commands set over them. A line that looks
+/// as the source paragraph's end needs none.
+fn line_look(
+    items: &[Item],
+    span: &Span,
+    (basis, format): (Basis, Format),
+    id: RangeId,
+) -> Vec<Item> {
     let basis = Some(basis).filter(|basis| *basis != span.end());
-    match look == Format::default() && basis.is_none() {
+    match format == Format::default() && basis.is_none() {
         true => Vec::new(),
-        false => new_range(items, id, look, basis).to_vec(),
+        false => new_range(items, id, format, basis).to_vec(),
     }
 }
 

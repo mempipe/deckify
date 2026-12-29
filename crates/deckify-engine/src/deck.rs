@@ -380,15 +380,12 @@ pub struct Paragraph {
     /// How text typed into the paragraph would look, when it is empty.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub formatting: Option<TextFormatting>,
-    /// What commands set on an empty paragraph.
+    /// Whose properties an empty line above the paragraph's text takes, with
+    /// what commands set, and the same for one below it. An empty paragraph's
+    /// own are both.
     #[serde(skip)]
     #[cfg_attr(feature = "schema", schemars(skip))]
-    pub(crate) format: crate::state::Format,
-    /// Whose properties an empty line above the paragraph's text takes, and
-    /// one below it. An empty paragraph's own are both.
-    #[serde(skip)]
-    #[cfg_attr(feature = "schema", schemars(skip))]
-    pub(crate) beside: [crate::state::Basis; 2],
+    pub(crate) beside: [(crate::state::Basis, crate::state::Format); 2],
     #[serde(skip)]
     #[cfg_attr(feature = "schema", schemars(skip))]
     pub(crate) span: crate::state::Span,
