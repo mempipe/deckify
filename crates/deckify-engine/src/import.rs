@@ -280,6 +280,8 @@ pub(crate) struct RunSite {
     /// The end of the outline, which a fill follows. With none, a fill is
     /// first.
     pub outline_end: Option<usize>,
+    /// Whether clicking the text, or pointing at it, follows a link.
+    pub linked: bool,
 }
 
 pub(crate) enum LeafKind {
@@ -1097,6 +1099,9 @@ fn run_site(properties: Node) -> RunSite {
         outline_end: xml::elements(properties)
             .find(|el| compat::stands_for(*el, A, "ln"))
             .map(|el| el.range().end),
+        linked: xml::elements(properties).any(|el| {
+            (["hlinkClick", "hlinkMouseOver"].iter()).any(|name| compat::stands_for(el, A, name))
+        }),
     }
 }
 

@@ -447,12 +447,25 @@ fn an_empty_line_takes_the_look_the_file_sets_for_its_end_and_no_link() {
         (&json!("000000"), &json!(true))
     );
 
+    // An end that states nothing is still the end's look, as in PowerPoint.
+    let ended = color(text, &format!("{text}<a:endParaRPr/>"));
+    assert_eq!(ended["color"], "000000");
+
     let red = r#"<a:srgbClr val="FF0000"/></a:solidFill>"#;
-    let linked = color(red, &format!(r#"{red}<a:hlinkClick r:id=""/>"#));
-    assert_eq!(
-        (&linked["color"], linked.get("link")),
-        (&json!("000000"), None)
-    );
+    for link in ["hlinkClick", "hlinkMouseOver"] {
+        // A line that is all link, then one that only ends in it.
+        let linked = color(red, &format!(r#"{red}<a:{link} r:id=""/>"#));
+        assert_eq!(linked["color"], "000000", "{link}");
+        let ending = format!(
+            r#"<a:t>Second</a:t></a:r><a:r><a:rPr lang="en-US"><a:{link} r:id=""/></a:rPr><a:t> point</a:t></a:r>"#
+        );
+        let after = color(text, &ending);
+        assert_eq!(
+            (&after["color"], after.get("link")),
+            (&json!("FF0000"), None),
+            "{link}"
+        );
+    }
 }
 
 #[test]

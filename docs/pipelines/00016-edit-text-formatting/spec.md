@@ -70,12 +70,12 @@ Overturns: 00001 D6, for text typed in an empty paragraph when the file sets no 
 
 Enter inside a line leaves each half with its own ranges.
 
-**The look includes what the file set, unless the file sets one for the line's end.** The range names the source text whose properties the line takes, so its font and language go on too. The end properties, when the file states them, come first, as 00001 D6 says. PowerPoint 16.118 gave the same results for a line added at the end or the start of a line, and for a cleared line, when driven by AppleScript. The Return key itself was not tried. Two results differ:
+**The look includes what the file set, unless the file sets one for the line's end.** The range names the source text whose properties the line takes, so its font and language go on too. The end properties, when the file states them, come first, as 00001 D6 says. That holds even when they set only a language, or nothing: the line is then plain. PowerPoint 16.118 gave the same results for a line added at the end or the start of a line, and for a cleared line, when driven by AppleScript. The Return key itself was not tried. Two results differ:
 
-- **A link does not go on to an empty line.** PowerPoint's scripting carries it on. Here the line below a link is plain, so that Enter does not make more text a link.
+- **A link does not go on to an empty line,** so that Enter does not make more text a link. PowerPoint's scripting carries it on. Here the line looks as the nearest text of its paragraph that is not a link, and is plain when all of it is one.
 - **A cleared line of mixed text looks as its first character did.** PowerPoint's scripting took the last one's look.
 
-In the real sample decks, 387 lines end in text with a look of its own. The file states no end properties for 128 of them.
+In the real sample decks, 387 lines on slides end in a run that states bold, italic, underline, a size or a solid fill. The file states no end properties for 128 of them.
 
 ### D4 — An export changes only the properties a command set
 

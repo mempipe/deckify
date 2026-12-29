@@ -377,22 +377,25 @@ pub(crate) fn formatted(
         .collect()
 }
 
-/// Whose properties an empty line takes beside a character with these. What
-/// the file states for the line's end comes first, as in PowerPoint. A link
+/// Whose properties an empty line above a paragraph's text takes, and one
+/// below it. Any the file states for the line's end come first, as in
+/// PowerPoint. Else it is those of the nearest text that is not a link, which
 /// does not go on to another line.
-fn empty_line(span: &Span, beside: Basis, body: Option<&Body>) -> Basis {
-    let stated = |body: &Body| {
-        let paragraph = span.basis.and_then(|j| body.paragraphs.get(j as usize));
-        paragraph.is_some_and(|p| p.end.is_some())
-    };
-    let link = |body: &Body| match beside {
-        Basis::Leaf(n) => (body.leaves.get(n as usize)).is_some_and(|leaf| leaf.style.link),
-        _ => false,
-    };
-    match body.is_some_and(|body| stated(body) || link(body)) {
-        true => span.end(),
-        false => beside,
+fn beside(span: &Span, inlines: &[Inline], body: Option<&Body>) -> [Basis; 2] {
+    let source = body.zip(span.basis);
+    let paragraph = source.and_then(|(body, j)| body.paragraphs.get(j as usize));
+    if paragraph.is_some_and(|p| p.end.is_some()) {
+        return [span.end(); 2];
     }
+    let plain = |inline: &&Inline| match inline.basis {
+        Basis::Leaf(n) => {
+            let leaf = body.and_then(|b| b.leaves.get(n as usize));
+            !(leaf.and_then(|leaf| leaf.properties.as_ref())).is_some_and(|site| site.linked)
+        }
+        _ => true,
+    };
+    [inlines.iter().find(plain), inlines.iter().rfind(plain)]
+        .map(|inline| inline.map_or(span.end(), |inline| inline.basis))
 }
 
 pub(crate) fn text_body(shape: &NodeId, items: &[Item], body: Option<&Body>) -> TextBody {
@@ -470,11 +473,9 @@ pub(crate) fn text_body(shape: &NodeId, items: &[Item], body: Option<&Body>) -> 
                 }
                 run = None;
             }
-            let beside = match (inlines.first(), inlines.last()) {
-                (Some(first), Some(last)) => {
-                    [first, last].map(|inline| empty_line(&span, inline.basis, body))
-                }
-                _ => [span.empty_basis(items); 2],
+            let beside = match inlines.is_empty() {
+                true => [span.empty_basis(items); 2],
+                false => beside(&span, &inlines, body),
             };
             Paragraph {
                 id,
