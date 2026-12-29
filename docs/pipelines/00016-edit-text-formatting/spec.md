@@ -65,15 +65,19 @@ Overturns: 00001 D6, for text typed in an empty paragraph when the file sets no 
 | Command | How text typed in the empty paragraph looks |
 | --- | --- |
 | `format_text` on it | As it says |
-| `delete_text` that empties it | As its first text did. Making one word in the middle of a line bold does not make the retyped line bold |
+| `delete_text` that empties it | As a line made above it would. Making one word in the middle of a line bold does not make the retyped line bold |
 | `split_paragraph` at the end or the start of a line | As the text beside it does |
 
-Enter inside a line leaves each half with its own ranges.
+Enter inside a line leaves each half with its own ranges. Joining an empty line to one with text takes its range away.
 
-**The look includes what the file set, unless the file sets one for the line's end.** The range names the source text whose properties the line takes, so its font and language go on too. The end properties, when the file states them, come first, as 00001 D6 says. That holds even when they set only a language, or nothing: the line is then plain. PowerPoint 16.118 gave the same results for a line added at the end or the start of a line, and for a cleared line, when driven by AppleScript. The Return key itself was not tried. Two results differ:
+**The look is the whole look of one piece of text: what the file set and what commands set.** The range names the source text whose properties the line takes, so its font and language go on too.
 
-- **A link does not go on to an empty line,** so that Enter does not make more text a link. PowerPoint's scripting carries it on. Here the line looks as the nearest text of its paragraph that is not a link, in what the file and commands set alike, and is plain when all of it is one. A link the file sets on the line's end itself does go on, as the rest of that look does. No sample deck has one.
-- **A cleared line of mixed text looks as its first text did.** PowerPoint's scripting took the last one's look.
+- **Properties the file states for the line's end come first,** as 00001 D6 says, with what commands set on the last of the text over them. An export writes that on the line's end too (D4). They come first even when they set only a language, or nothing.
+- **A link does not go on to an empty line,** so that Enter does not make more text a link. The line looks as the nearest text that is not a link, and is plain when all of it is one. A link the file sets on the line's end itself does go on. No sample deck has one.
+
+So Enter gives the same line before a deck is saved and after it is opened again.
+
+PowerPoint 16.118, driven by AppleScript, gave the same results for a line added at the end or the start of a line, and for a cleared line, with two exceptions. It carries a link on, and a cleared line with no end properties took the last text's look, not the first's. The Return key itself was not tried.
 
 In the real sample decks, 387 lines on slides end in a run that states bold, italic, underline, a size or a solid fill. The file states no end properties for 128 of them.
 
@@ -91,7 +95,7 @@ A formatted run gets its own copy of its source properties, with the values that
 | Colour | One `a:solidFill` in place of whatever stated the text's fill. A theme colour is an `a:schemeClr`, so it follows the theme |
 
 - **A line break and a field in the range are formatted too.** A break's size sets how tall its line is in PowerPoint. The drawing does not show that, except in an empty line. A field shows text. Markup the engine does not model is left as it is.
-- **A paragraph's end properties change only when the paragraph is empty.** They then set its line's height and how text typed there looks.
+- **A paragraph's end properties take what commands set on the last of its text,** when the file states them. They say how the next line looks (D3). PowerPoint does the same. A paragraph with text gets none that the file did not state. An empty one gets them, because they are all it shows.
 - **A paragraph no command reached is still copied as it was.**
 - **Text whose fill is stated inside alternate content cannot be edited,** under 00014 D8. Writing a colour would drop the markup around the old one, and anything else in it. No sample deck has such text.
 

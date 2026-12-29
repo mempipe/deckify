@@ -269,15 +269,7 @@ fn one(
             let span = &paragraph.span;
             let text_at = span.text(items);
             let gone = span.deleted(items, *start..*end);
-            // The last stretch goes first, so the places before it hold.
-            let mut writes: Vec<Write> = (gone.chunk_by(|a, b| a + 1 == *b))
-                .rev()
-                .map(|stretch| Write::TextRemove {
-                    body: shape.id.0.clone(),
-                    index: stretch[0],
-                    len: stretch.len(),
-                })
-                .collect();
+            let mut writes = removed(shape, &gone);
             if end - start == text_at.len() {
                 let mut left = items.to_vec();
                 for at in gone.iter().rev() {
@@ -377,13 +369,18 @@ fn one(
                     "it is the last paragraph, with none after it to join",
                 ));
             }
-            // The next paragraph's mark follows this one's content.
-            let write = Write::TextRemove {
-                body: shape.id.0.clone(),
-                index: paragraph.span.start + paragraph.span.len,
-                len: 1,
+            // The look of an empty line goes with the line. The next
+            // paragraph's mark follows this one's content.
+            let items = items_of(shape);
+            let place = paragraphs.iter().position(|p| p.id == paragraph.id);
+            let next = &paragraphs[place.expect("its own paragraph") + 1];
+            let mut gone = match next.inlines.is_empty() {
+                true => Vec::new(),
+                false => paragraph.span.deleted(items, 0..0),
             };
-            Ok((vec![write], None))
+            gone.push(paragraph.span.start + paragraph.span.len);
+            gone.extend(next.span.deleted(items, 0..0));
+            Ok((removed(shape, &gone), None))
         }
         Command::MoveShape { shape, x, y } => {
             if let Some(reason) = framed(deck, shape)?.move_locked {
@@ -486,6 +483,18 @@ fn one(
             Ok((writes, None))
         }
     }
+}
+
+/// Takes these places, in order, out of a shape's sequence.
+fn removed(shape: &Shape, gone: &[usize]) -> Vec<Write> {
+    // The last stretch goes first, so the places before it hold.
+    (gone.chunk_by(|a, b| a + 1 == *b).rev())
+        .map(|stretch| Write::TextRemove {
+            body: shape.id.0.clone(),
+            index: stretch[0],
+            len: stretch.len(),
+        })
+        .collect()
 }
 
 /// The two ends of a new range, which holds over every other in the sequence.

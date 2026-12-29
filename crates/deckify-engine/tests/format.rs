@@ -181,8 +181,8 @@ fn a_break_and_a_field_take_formatting_and_unknown_markup_keeps_its_own() {
     for part in [
         r#"<a:br><a:rPr sz="4000" lang="en-US"/></a:br>"#,
         r#"type="slidenum"><a:rPr sz="4000" lang="en-US"/><a:t>2</a:t></a:fld>"#,
-        // The end's properties are not the text's.
-        r#"<a:endParaRPr lang="en-US" i="1"/>"#,
+        // The end is formatted with the last of the text.
+        r#"<a:endParaRPr sz="4000" lang="en-US" i="1"/>"#,
     ] {
         assert!(slide.contains(part), "{part}: {slide}");
     }
@@ -466,6 +466,24 @@ fn an_empty_line_takes_the_look_the_file_sets_for_its_end_and_no_link() {
             "{link}"
         );
     }
+
+    // Text typed where the end is a link, joined to a line with no end.
+    let end = r#"<a:p><a:pPr lvl="1"/><a:endParaRPr lang="en-US"#;
+    let bytes = patched(
+        &fixture("basic.pptx"),
+        SLIDE,
+        &format!(r#"{end}"/>"#),
+        &format!(r#"{end}"><a:hlinkClick r:id=""/></a:endParaRPr>"#),
+    );
+    let batch = json!([
+        insert(BODY, 2, 0, "x"),
+        {"type": "join_paragraphs", "paragraph": format!("{BODY}/p:1")},
+        split(BODY, 1, 13),
+        insert(BODY, 2, 0, "next"),
+    ]);
+    let (s, _) = edited(&bytes, batch);
+    assert_eq!(looks(&s, BODY, 1)[1].1["link"], true);
+    assert_eq!(looks(&s, BODY, 2)[0].1.get("link"), None);
 }
 
 /// The file's look and what commands set come from the same text.
@@ -496,6 +514,90 @@ fn an_empty_line_beside_a_link_takes_the_whole_look_of_the_text_before_it() {
         (&look["bold"], &look["color"]),
         (&json!(true), &json!("FF0000"))
     );
+}
+
+/// What Enter and clearing a line give, typed on, for every line of a deck
+/// after each of these edits.
+#[test]
+fn a_new_line_looks_the_same_before_and_after_saving() {
+    let ended = patched(
+        &fixture("links.pptx"),
+        SLIDE,
+        "</a:r></a:p>",
+        r#"</a:r><a:endParaRPr lang="en-US" sz="1200"/></a:p>"#,
+    );
+    let math = patched(
+        &fixture("basic.pptx"),
+        SLIDE,
+        "<a:t>Second point</a:t></a:r>",
+        r#"<a:t>Second point</a:t></a:r><m:oMath xmlns:m="urn:example:math"/>"#,
+    );
+    let decks = [fixture("basic.pptx"), fixture("links.pptx"), ended, math];
+    let mut compared = 0;
+    for bytes in &decks {
+        let deck = Session::open(bytes).deck();
+        let shapes = deck.slides.iter().flat_map(|slide| &slide.shapes);
+        for shape in shapes.filter(|s| s.text.as_ref().is_some_and(|t| t.reason.is_none())) {
+            let at = shape.id.as_str();
+            for (p, line) in shape.text.as_ref().unwrap().paragraphs.iter().enumerate() {
+                let len = line.text.chars().count();
+                if len < 2 {
+                    continue;
+                }
+                let look = json!({"bold": true, "color": {"rgb": "12AB34"}});
+                let join = json!({"type": "join_paragraphs", "paragraph": format!("{at}/p:{p}")});
+                for (before, len) in [
+                    (vec![], len),
+                    (vec![format(at, p, [0, len], look.clone())], len),
+                    (vec![format(at, p, [0, 1], look.clone())], len),
+                    (vec![format(at, p, [len - 1, len], look.clone())], len),
+                    (
+                        vec![
+                            insert(at, p, len, "x"),
+                            format(at, p, [len, len + 1], look.clone()),
+                        ],
+                        len + 1,
+                    ),
+                    // An empty line made above or below, formatted, and joined.
+                    (
+                        vec![
+                            split(at, p, 0),
+                            format(at, p, [0, 0], look.clone()),
+                            join.clone(),
+                        ],
+                        len,
+                    ),
+                    (
+                        vec![split(at, p, len), format(at, p + 1, [0, 0], look), join],
+                        len,
+                    ),
+                ] {
+                    let mut live = Session::open(bytes);
+                    live.apply(&commands(Value::Array(before.clone())));
+                    let saved = live.export();
+                    for (edit, new) in [
+                        (split(at, p, len), p + 1),
+                        (split(at, p, 0), p),
+                        (delete(at, p, [0, len]), p),
+                    ] {
+                        let typed = |mut s: Session| {
+                            s.apply(&commands(json!([edit, insert(at, new, 0, "next")])));
+                            looks(&s, at, new)
+                        };
+                        let mut now = Session::open(bytes);
+                        now.apply(&commands(Value::Array(before.clone())));
+                        assert_eq!(
+                            typed(now),
+                            typed(Session::open(&saved)),
+                            "{before:?} {edit}"
+                        );
+                        compared += 1;
+                    }
+                }
+            }
+        }
+    }
+    assert!(compared > 200, "{compared}");
 }
 
 #[test]

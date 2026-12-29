@@ -21,7 +21,7 @@ use crate::import::{
     Xfrm, XfrmSite,
 };
 use crate::package::{REL_EXTENDED_PROPERTIES, REL_SLIDE_LAYOUT, SLIDE_CONTENT_TYPE};
-use crate::read::{created_placeholders, formatted, read};
+use crate::read::{beside, created_placeholders, formatted, read};
 use crate::space::{Place, Space, css};
 use crate::state::{self, Basis, Format, Ink, Item, State};
 use crate::xml::{self, A, P, R};
@@ -381,10 +381,12 @@ fn paragraphs_markup(
     let mut out = String::new();
     for span in state::paragraphs(items, body.filter(|b| !b.paragraphs.is_empty()).map(|_| 0)) {
         let content = &formatted(&span, items, &formats, body);
-        // The end's properties are what an empty paragraph shows. Those of
-        // one with text stay as the file has them.
+        // The end's properties are what an empty paragraph shows, and what the
+        // next line takes. One with text gets none that the file does not state.
+        let stated = |j: u32| body.and_then(|b| b.paragraphs.get(j as usize)?.end.as_ref());
         let (basis, end) = match content.is_empty() {
             true => (span.empty_basis(items), formats[span.place(items, 0)]),
+            false if span.basis.and_then(stated).is_some() => beside(&span, content, body)[1],
             false => (span.end(), Format::default()),
         };
         let end_markup = properties_markup(text, body, a, "endParaRPr", basis, &end)?;

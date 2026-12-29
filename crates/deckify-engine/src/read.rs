@@ -378,27 +378,39 @@ pub(crate) fn formatted(
 }
 
 /// How an empty line above a paragraph's text looks, and one below it: as the
-/// nearest text that is not a link, which does not go on to another line.
-/// Properties the file states for the line's end come before that text's, as
-/// in PowerPoint.
-fn beside(span: &Span, inlines: &[Inline], body: Option<&Body>) -> [(Basis, Format); 2] {
-    let source = body.zip(span.basis);
-    let paragraph = source.and_then(|(body, j)| body.paragraphs.get(j as usize));
-    let ended = paragraph.is_some_and(|p| p.end.is_some());
-    let plain = |inline: &&Inline| match inline.basis {
-        Basis::Leaf(n) => {
-            let leaf = body.and_then(|b| b.leaves.get(n as usize));
-            leaf.is_some_and(|leaf| {
-                leaf.formats && !leaf.properties.as_ref().is_some_and(|site| site.linked)
-            })
-        }
-        _ => true,
+/// nearest text that is not a link, which does not go on to another line. When
+/// the file states properties for the line's end, both take those, with what
+/// commands set on the last such text over them, as in PowerPoint.
+pub(crate) fn beside(
+    span: &Span,
+    content: &[(Item, Format)],
+    body: Option<&Body>,
+) -> [(Basis, Format); 2] {
+    let leaf = |n: u32| body.and_then(|b| b.leaves.get(n as usize));
+    let end = |j: u32| body.and_then(|b| b.paragraphs.get(j as usize)?.end.as_ref());
+    let linked = |basis: Basis| {
+        let site = match basis {
+            Basis::Leaf(n) => leaf(n).and_then(|leaf| leaf.properties.as_ref()),
+            Basis::ParagraphEnd(j) => end(j),
+            Basis::None => None,
+        };
+        site.is_some_and(|site| site.linked)
     };
-    [inlines.iter().find(plain), inlines.iter().rfind(plain)].map(|inline| match inline {
-        Some(inline) if ended => (span.end(), inline.format),
-        Some(inline) => (inline.basis, inline.format),
-        None => (span.end(), Format::default()),
-    })
+    let mut looks = content.iter().filter_map(|(item, format)| {
+        let basis = match item {
+            Item::Char(_, basis) => *basis,
+            Item::Leaf(n) if leaf(*n)?.formats => Basis::Leaf(*n),
+            _ => return None,
+        };
+        (!linked(basis)).then_some((basis, *format))
+    });
+    let plain = (span.end(), Format::default());
+    let above = looks.next().unwrap_or(plain);
+    let below = looks.next_back().unwrap_or(above);
+    match span.basis.and_then(end) {
+        Some(_) => [(span.end(), below.1); 2],
+        None => [above, below],
+    }
 }
 
 pub(crate) fn text_body(shape: &NodeId, items: &[Item], body: Option<&Body>) -> TextBody {
@@ -472,9 +484,9 @@ pub(crate) fn text_body(shape: &NodeId, items: &[Item], body: Option<&Body>) -> 
                 }
                 run = None;
             }
-            let beside = match inlines.is_empty() {
+            let beside = match content.is_empty() {
                 true => [(span.empty_basis(items), formats[span.place(items, 0)]); 2],
-                false => beside(&span, &inlines, body),
+                false => beside(&span, &content, body),
             };
             Paragraph {
                 id,

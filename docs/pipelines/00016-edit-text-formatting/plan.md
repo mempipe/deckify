@@ -24,17 +24,18 @@ The goal is the outcome in the [intent](intent.md). The decisions are in the [sp
 | Command with B, I and U | `demo:browser`, on macOS. Control on Windows and Linux was not tried |
 | Colours from the theme or free. A theme colour is saved as one | `demo:browser` sets both. `crates/deckify-engine/tests/format.rs` checks the file, and the colours a slide or layout renames |
 | A line made with Enter, or cleared, keeps the look the file gave the text | `crates/deckify-engine/tests/format.rs`. In PowerPoint 16.118, on 2026-12-29, 19 edited copies of 10 decks read as the engine reads them, with the comparison of `powerpoint_check.py` |
+| Enter gives the same line before a deck is saved and after it is opened again | `crates/deckify-engine/tests/format.rs`, for every line of four decks after seven kinds of edit |
 | Inherited formatting can be turned off | `crates/deckify-engine/tests/format.rs` |
 | An agent can do the same | The command and the inspection are what the tests above use |
 | Only what was asked for changes | `crates/deckify-engine/tests/format.rs`. `fixtures.rs` formats every paragraph of all 26 decks, and reads the same look after reopening |
 | People can format together | `crates/deckify-engine-yrs/tests/format.rs` runs every row of D2's table. `pairs.rs` runs 8,649 pairs of edits. `demo:browser`, with two tabs: both format one word, and one types before the word the other is colouring |
 | Undo takes back one's own formatting | `demo:browser`, and `crates/deckify-engine-yrs/tests/format.rs` |
-| PowerPoint opens the export and reads the same formatting | `python3 scripts/powerpoint_check.py`, PowerPoint 16.118, on 2026-12-29: 175 copies of the 26 decks, none failed. 23 of them are the formatted copies, one for each deck with text to format. The engine changed after that run, and writes the same 175 files, byte for byte |
+| PowerPoint opens the export and reads the same formatting | `python3 scripts/powerpoint_check.py`, PowerPoint 16.118, on 2026-12-29: 175 copies of the 26 decks, none failed. 23 of them are the formatted copies, one for each deck with text to format. The engine changed after that run. It writes 145 of the 175 files as before, byte for byte. The other 30 now format the line's end too, and passed again |
 | Every check passes | `moon run demo:browser` and `moon check --all` |
 
 Safari and Firefox were not tried.
 
-The PowerPoint check formats and compares the first paragraph of each shape. It also fails when PowerPoint gives the look of only some of it. That was added after the full run, and the 23 formatted copies passed again with it.
+The PowerPoint check formats and compares the first paragraph of each shape. It also fails when PowerPoint gives the look of only some of it. That was added after the full run, and the formatted copies passed again with it.
 
 PowerPoint's scripting limits two of its comparisons:
 
