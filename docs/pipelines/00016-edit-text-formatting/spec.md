@@ -11,8 +11,6 @@ These are not the builder's to change.
 
 ### D1 — A formatting command puts the two ends of a range in the text
 
-Proposed: awaiting operator approval.
-
 `format_text` names a stretch of one paragraph and any of `bold`, `italic`, `underline`, `size` and `color`. It adds two items to the text body's sequence: one that starts a range and says what it sets, and one that ends it. The characters are not touched. This follows docxify 00002 D3.
 
 - **Text typed inside the range by someone else takes its formatting,** because the text lands between the two ends.
@@ -29,8 +27,6 @@ The ends are not part of the text. Offsets in commands and in the inspection cou
 **Why not Yrs's own text formatting.** A text body is a sequence of characters, paragraph marks and kept markup, each with the source properties it takes (00001 D7). Moving it to Yrs's text type would replace that model, and its undo, to gain what two items give.
 
 ### D2 — The later command holds, for each property on its own
-
-Proposed: awaiting operator approval.
 
 Each range carries a turn, one past the highest its author could see in the text body. Of the ranges over a character, the one with the highest turn holds for each property it sets. Two made at the same time have the same turn, and the range's name decides, the same for everyone.
 
@@ -53,8 +49,6 @@ In the table the text reads `abcde`, and the two edits happen at the same time a
 Row 3 differs from a shape's offset in 00001 D7. There, undoing the value that holds returns to what it was before either.
 
 ### D3 — Typed text is put in the ranges of the character before it
-
-Proposed: awaiting operator approval.
 
 Overturns: 00001 D6, for text typed in an empty paragraph when the file sets no look for the paragraph's end.
 
@@ -86,8 +80,6 @@ In the real sample decks, 387 lines on slides end in a run that states bold, ita
 
 ### D4 — An export changes only the properties a command set
 
-Proposed: awaiting operator approval.
-
 A formatted run gets its own copy of its source properties, with the values that were set written over them.
 
 | Set | Written |
@@ -104,8 +96,6 @@ A formatted run gets its own copy of its source properties, with the values that
 
 ### D5 — The inspection says how text looks
 
-Proposed: awaiting operator approval.
-
 Overturns: 00003 D1, for the inspection, which it leaves as it was.
 
 An agent cannot change formatting it cannot see, and the toolbar has to show it. Everything in a paragraph on a slide now has `formatting`, and so does an empty paragraph. For a line break or unknown markup, it is how text typed after it would look. For unknown markup, it leaves out what commands set there. It is the result of the text's own properties, its layout, its master, the theme and the commands, as the drawing shows it.
@@ -119,15 +109,11 @@ An agent cannot change formatting it cannot see, and the toolbar has to show it.
 
 ### D6 — The shared state has a new format, `deckify-engine.yrs/3`
 
-Proposed: awaiting operator approval.
-
 Overturns: 00014 D9, which names the format `deckify-engine.yrs/2`.
 
 An older engine reports a range's ends as damage and stops reading the deck. A new format keeps such engines apart, as 00014 D9 describes. A session saved by version 0.2.0 is refused. The operator accepted this with the intent.
 
 ### D7 — Formatting set at a caret waits in the editor for the next typed text
-
-Proposed: awaiting operator approval.
 
 With only a caret there is no text to format. The editor holds what was set and shows it in the toolbar. The next typed or pasted text is added and formatted in one step, so one undo takes back both. Moving the caret forgets it.
 
@@ -137,7 +123,5 @@ With only a caret there is no text to format. The editor holds what was set and 
 - **Someone else's edit does not move the selection off its text.** The replica holds the characters at its ends, by the names Yrs gives them, while an update is applied. So a colour chosen while a collaborator types goes where it was meant to. A caret keeps its place the same way. When someone deletes the selected text while its colour is being chosen, the choice closes. Comparing the text before and after was tried and dropped: it cannot tell which `go` in `go go go` is new.
 
 ### D8 — A mixed selection turns on
-
-Proposed: awaiting operator approval.
 
 Where part of the selected text is bold, the bold control is neither on nor off, and the size field is empty. Pressing bold then makes all of the text bold, and pressing it again makes all of it plain. Italic and underline work alike. An empty line between lines of text is formatted with them, and does not count as a difference.
