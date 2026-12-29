@@ -384,6 +384,11 @@ pub struct Paragraph {
     #[serde(skip)]
     #[cfg_attr(feature = "schema", schemars(skip))]
     pub(crate) format: crate::state::Format,
+    /// Whose properties an empty line above the paragraph's text takes, and
+    /// one below it. An empty paragraph's own are both.
+    #[serde(skip)]
+    #[cfg_attr(feature = "schema", schemars(skip))]
+    pub(crate) beside: [crate::state::Basis; 2],
     #[serde(skip)]
     #[cfg_attr(feature = "schema", schemars(skip))]
     pub(crate) span: crate::state::Span,

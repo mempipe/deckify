@@ -77,6 +77,9 @@ pub enum Item {
         id: RangeId,
         turn: u32,
         format: Format,
+        /// On the range that says how an empty paragraph looks: whose
+        /// properties it takes, when not its source paragraph's end's.
+        basis: Option<Basis>,
     },
     /// Ends the range of that name.
     Close(RangeId),
@@ -327,6 +330,23 @@ impl Span {
         gap.start + from + whole.count()
     }
 
+    /// The end properties of the source paragraph.
+    pub(crate) fn end(&self) -> Basis {
+        self.basis.map_or(Basis::None, Basis::ParagraphEnd)
+    }
+
+    /// Whose properties the paragraph takes when it is empty.
+    pub(crate) fn empty_basis(&self, items: &[Item]) -> Basis {
+        let stated = (items[self.start..self.place(items, 0)].iter().rev())
+            .map_while(|item| match item {
+                Item::Open { basis, .. } => Some(*basis),
+                _ => None,
+            })
+            .flatten()
+            .next();
+        stated.unwrap_or(self.end())
+    }
+
     /// Where in the sequence a mark that splits the paragraph at `offset`
     /// goes: outside every range that ends there or starts there.
     pub(crate) fn split(&self, items: &[Item], offset: usize) -> usize {
@@ -380,7 +400,9 @@ pub(crate) fn formats(items: &[Item]) -> Vec<Format> {
     for (i, item) in items.iter().enumerate() {
         out.push(now);
         match item {
-            Item::Open { id, turn, format } if whole.contains(&i) => {
+            Item::Open {
+                id, turn, format, ..
+            } if whole.contains(&i) => {
                 let at = open.partition_point(|(t, other, _)| (t, other) < (turn, id));
                 open.insert(at, (*turn, *id, *format));
             }
@@ -412,6 +434,7 @@ mod tests {
             id: range(client),
             turn,
             format,
+            basis: None,
         }
     }
 

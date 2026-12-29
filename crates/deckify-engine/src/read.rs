@@ -377,6 +377,24 @@ pub(crate) fn formatted(
         .collect()
 }
 
+/// Whose properties an empty line takes beside a character with these. What
+/// the file states for the line's end comes first, as in PowerPoint. A link
+/// does not go on to another line.
+fn empty_line(span: &Span, beside: Basis, body: Option<&Body>) -> Basis {
+    let stated = |body: &Body| {
+        let paragraph = span.basis.and_then(|j| body.paragraphs.get(j as usize));
+        paragraph.is_some_and(|p| p.end.is_some())
+    };
+    let link = |body: &Body| match beside {
+        Basis::Leaf(n) => (body.leaves.get(n as usize)).is_some_and(|leaf| leaf.style.link),
+        _ => false,
+    };
+    match body.is_some_and(|body| stated(body) || link(body)) {
+        true => span.end(),
+        false => beside,
+    }
+}
+
 pub(crate) fn text_body(shape: &NodeId, items: &[Item], body: Option<&Body>) -> TextBody {
     let lock = body.and_then(|b| b.lock);
     let support = match lock {
@@ -452,6 +470,12 @@ pub(crate) fn text_body(shape: &NodeId, items: &[Item], body: Option<&Body>) -> 
                 }
                 run = None;
             }
+            let beside = match (inlines.first(), inlines.last()) {
+                (Some(first), Some(last)) => {
+                    [first, last].map(|inline| empty_line(&span, inline.basis, body))
+                }
+                _ => [span.empty_basis(items); 2],
+            };
             Paragraph {
                 id,
                 support,
@@ -459,6 +483,7 @@ pub(crate) fn text_body(shape: &NodeId, items: &[Item], body: Option<&Body>) -> 
                 inlines,
                 formatting: None,
                 format,
+                beside,
                 span,
             }
         })

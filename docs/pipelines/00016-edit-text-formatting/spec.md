@@ -56,6 +56,8 @@ Row 3 differs from a shape's offset in 00001 D7. There, undoing the value that h
 
 Proposed: awaiting operator approval.
 
+Overturns: 00001 D6, for text typed in an empty paragraph when the file sets no look for the paragraph's end.
+
 00001 D6 says typed text takes the formatting of the character before it, or of the first character at the start of a paragraph. The engine now also puts it next to that character, inside every range that holds it.
 
 **An empty paragraph has no such character, so it holds its look in a range of its own.** The range has nothing between its ends, and text typed there goes between them. The look does not depend on what happens to the lines beside it, or on someone undoing the formatting around it. Of two looks two people set there at the same time, one holds whole. A command writes the range when it leaves a paragraph empty that should not look plain:
@@ -63,12 +65,17 @@ Proposed: awaiting operator approval.
 | Command | How text typed in the empty paragraph looks |
 | --- | --- |
 | `format_text` on it | As it says |
-| `delete_text` that empties it | As commands made its first character look. Making one word in the middle of a line bold does not make the retyped line bold |
-| `split_paragraph` at the end or the start of a line | As commands made the character beside it look |
+| `delete_text` that empties it | As its first character did. Making one word in the middle of a line bold does not make the retyped line bold |
+| `split_paragraph` at the end or the start of a line | As the character beside it does |
 
 Enter inside a line leaves each half with its own ranges.
 
-**Formatting from the file does not go on to an empty paragraph.** 00001 D6 gives it the file's end properties. So text that is red in the file, and was made bold here, is followed by a line that is bold and not red.
+**The look includes what the file set, unless the file sets one for the line's end.** The range names the source text whose properties the line takes, so its font and language go on too. The end properties, when the file states them, come first, as 00001 D6 says. PowerPoint 16.118 gave the same results for a line added at the end or the start of a line, and for a cleared line, when driven by AppleScript. The Return key itself was not tried. Two results differ:
+
+- **A link does not go on to an empty line.** PowerPoint's scripting carries it on. Here the line below a link is plain, so that Enter does not make more text a link.
+- **A cleared line of mixed text looks as its first character did.** PowerPoint's scripting took the last one's look.
+
+In the real sample decks, 387 lines end in text with a look of its own. The file states no end properties for 128 of them.
 
 ### D4 — An export changes only the properties a command set
 

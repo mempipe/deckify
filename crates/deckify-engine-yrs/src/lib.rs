@@ -97,28 +97,46 @@ fn as_int(any: &Any) -> Option<i64> {
 /// A character is `[char, basis]`, a paragraph mark is `[null, paragraph]`,
 /// and a source inline is its number. A basis is a source inline's number,
 /// minus one minus a source paragraph's number for its end properties, or
-/// null for none. A formatted range starts with `[name, turn, format]` and
-/// ends with `[name]`.
+/// null for none. A formatted range starts with `[name, turn, format]`, with
+/// a basis after them when an empty paragraph takes one from it, and ends
+/// with `[name]`.
 fn encode(item: &Item) -> Any {
     let pair = |a: Any, b: Any| Any::Array(Arc::from([a, b]));
     match item {
-        Item::Char(c, basis) => {
-            let basis = match basis {
-                Basis::Leaf(n) => int(*n as i64),
-                Basis::ParagraphEnd(j) => int(-1 - *j as i64),
-                Basis::None => Any::Null,
-            };
-            pair(Any::String(c.to_string().into()), basis)
-        }
+        Item::Char(c, basis) => pair(Any::String(c.to_string().into()), encode_basis(basis)),
         Item::Mark(basis) => pair(Any::Null, basis.map_or(Any::Null, |j| int(j as i64))),
         Item::Leaf(n) => int(*n as i64),
-        Item::Open { id, turn, format } => Any::Array(Arc::from([
-            name(id),
-            int(*turn as i64),
-            encode_format(format),
-        ])),
+        Item::Open {
+            id,
+            turn,
+            format,
+            basis,
+        } => {
+            let fields = [name(id), int(*turn as i64), encode_format(format)];
+            let basis = basis.as_ref().map(encode_basis);
+            Any::Array(fields.into_iter().chain(basis).collect())
+        }
         Item::Close(id) => Any::Array(Arc::from([name(id)])),
     }
+}
+
+fn encode_basis(basis: &Basis) -> Any {
+    match basis {
+        Basis::Leaf(n) => int(*n as i64),
+        Basis::ParagraphEnd(j) => int(-1 - *j as i64),
+        Basis::None => Any::Null,
+    }
+}
+
+fn decode_basis(any: &Any) -> Option<Basis> {
+    if let Any::Null = any {
+        return Some(Basis::None);
+    }
+    let n = as_int(any)?;
+    Some(match n >= 0 {
+        true => Basis::Leaf(u32::try_from(n).ok()?),
+        false => Basis::ParagraphEnd(u32::try_from(-1 - n).ok()?),
+    })
 }
 
 /// A range's name: its client, clock and command.
@@ -198,11 +216,6 @@ fn decode(any: &Any) -> Option<Item> {
     };
     match &pair[..] {
         [id] => Some(Item::Close(named(id)?)),
-        [id, turn, format] => Some(Item::Open {
-            id: named(id)?,
-            turn: number(as_int(turn)?)?,
-            format: decode_format(format)?,
-        }),
         [Any::Null, Any::Null] => Some(Item::Mark(None)),
         [Any::Null, basis] => Some(Item::Mark(Some(number(as_int(basis)?)?))),
         [Any::String(text), basis] => {
@@ -210,15 +223,17 @@ fn decode(any: &Any) -> Option<Item> {
             let (Some(c), None) = (chars.next(), chars.next()) else {
                 return None;
             };
-            let basis = match basis {
-                Any::Null => Basis::None,
-                basis => match as_int(basis)? {
-                    n if n >= 0 => Basis::Leaf(number(n)?),
-                    n => Basis::ParagraphEnd(number(-1 - n)?),
-                },
-            };
-            Some(Item::Char(c, basis))
+            Some(Item::Char(c, decode_basis(basis)?))
         }
+        [id, turn, format, basis @ ..] if basis.len() < 2 => Some(Item::Open {
+            id: named(id)?,
+            turn: number(as_int(turn)?)?,
+            format: decode_format(format)?,
+            basis: match basis.first() {
+                Some(basis) => Some(decode_basis(basis)?),
+                None => None,
+            },
+        }),
         _ => None,
     }
 }
@@ -713,14 +728,18 @@ mod tests {
                 ..Format::default()
             },
         ];
-        let ranges = formats.map(|format| Item::Open {
-            id: RangeId {
-                client: 1,
-                clock: 0,
-                command: 0,
-            },
-            turn: 3,
-            format,
+        let bases = [None, Some(Basis::Leaf(2)), Some(Basis::None)];
+        let ranges = bases.into_iter().flat_map(|basis| {
+            formats.map(|format| Item::Open {
+                id: RangeId {
+                    client: 1,
+                    clock: 0,
+                    command: 0,
+                },
+                turn: 3,
+                format,
+                basis,
+            })
         });
         for item in items.into_iter().chain(ranges) {
             assert_eq!(decode(&encode(&item)), Some(item));

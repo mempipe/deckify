@@ -379,6 +379,82 @@ fn an_empty_line_keeps_its_look_when_the_lines_beside_it_change() {
     assert_eq!(retyped(replaced, 8), "");
 }
 
+/// "Second point" is red in the file, which sets no look for the line's end.
+#[test]
+fn an_empty_line_keeps_the_files_look_when_the_file_sets_none_for_its_end() {
+    const RED: &str =
+        r#"<a:solidFill><a:srgbClr val="FF0000"/></a:solidFill><a:latin typeface="Georgia"/>"#;
+    let red = r#"<a:solidFill><a:srgbClr val="FF0000"/></a:solidFill>"#;
+    let bytes = patched(&fixture("basic.pptx"), SLIDE, red, RED);
+    let run = |text: &str| {
+        format!(r#"<a:r><a:rPr lang="en-US" dirty="0">{RED}</a:rPr><a:t>{text}</a:t></a:r>"#)
+    };
+    let end = format!(r#"<a:endParaRPr lang="en-US" dirty="0">{RED}</a:endParaRPr>"#);
+    for (batch, line) in [
+        // Enter at the end, once and twice, and at the start.
+        (json!([split(BODY, 1, 12)]), 2),
+        (json!([split(BODY, 1, 12), split(BODY, 2, 0)]), 3),
+        (json!([split(BODY, 1, 0)]), 1),
+        // The line cleared, and the one Enter made typed on and cleared.
+        (json!([delete(BODY, 1, [0, 12])]), 1),
+        (
+            json!([
+                split(BODY, 1, 12),
+                insert(BODY, 2, 0, "x"),
+                delete(BODY, 2, [0, 1])
+            ]),
+            2,
+        ),
+    ] {
+        let (mut s, slide) = edited(&bytes, batch.clone());
+        let deck = serde_json::to_value(s.deck().shape(&id(BODY)).unwrap()).unwrap();
+        let look = &deck["text"]["paragraphs"][line]["formatting"];
+        assert_eq!(look["color"], "FF0000", "{batch}");
+        assert!(slide.contains(&end), "{batch}: {slide}");
+        s.apply(&commands(json!([insert(BODY, line, 0, "next")])));
+        let slide = part_text(&s.export(), SLIDE);
+        assert!(slide.contains(&run("next")), "{batch}: {slide}");
+    }
+
+    // What a command sets there goes over it.
+    let (_, slide) = edited(
+        &bytes,
+        json!([
+            split(BODY, 1, 12),
+            format(BODY, 2, [0, 0], json!({"bold": true})),
+            insert(BODY, 2, 0, "next"),
+        ]),
+    );
+    let bold = run("next").replace("<a:rPr ", r#"<a:rPr b="1" "#);
+    assert!(slide.contains(&bold), "{slide}");
+}
+
+#[test]
+fn an_empty_line_takes_the_look_the_file_sets_for_its_end_and_no_link() {
+    let color = |from: &str, to: &str| {
+        let bytes = patched(&fixture("basic.pptx"), SLIDE, from, to);
+        let batch = json!([split(BODY, 1, 12), insert(BODY, 2, 0, "next")]);
+        let (s, _) = edited(&bytes, batch);
+        looks(&s, BODY, 2)[0].1.clone()
+    };
+    let text = "<a:t>Second point</a:t></a:r>";
+    let ended = color(
+        text,
+        &format!(r#"{text}<a:endParaRPr lang="en-US" i="1"/>"#),
+    );
+    assert_eq!(
+        (&ended["color"], &ended["italic"]),
+        (&json!("000000"), &json!(true))
+    );
+
+    let red = r#"<a:srgbClr val="FF0000"/></a:solidFill>"#;
+    let linked = color(red, &format!(r#"{red}<a:hlinkClick r:id=""/>"#));
+    assert_eq!(
+        (&linked["color"], linked.get("link")),
+        (&json!("000000"), None)
+    );
+}
+
 #[test]
 fn deleted_formatted_text_leaves_nothing_for_the_next_line_to_take() {
     let (s, _) = edited(

@@ -383,10 +383,11 @@ fn paragraphs_markup(
         let content = &formatted(&span, items, &formats, body);
         // The end's properties are what an empty paragraph shows. Those of
         // one with text stay as the file has them.
-        let end = match content.is_empty() {
-            true => formats[span.place(items, 0)],
-            false => Format::default(),
+        let (basis, end) = match content.is_empty() {
+            true => (span.empty_basis(items), formats[span.place(items, 0)]),
+            false => (span.end(), Format::default()),
         };
+        let end_markup = properties_markup(text, body, a, "endParaRPr", basis, &end)?;
         let source = match (body, span.basis) {
             (Some(body), Some(j)) => {
                 let j = j as usize;
@@ -406,14 +407,14 @@ fn paragraphs_markup(
         };
         let Some((body, paragraph, seeded)) = source else {
             out.push_str(&format!(
-                "<{a}p>{}{}</{a}p>",
+                "<{a}p>{}{end_markup}</{a}p>",
                 inlines_markup(text, body, a, content)?,
-                run_markup(text, None, a, "endParaRPr", &end)
             ));
             continue;
         };
         let unset = Format::default();
         if end == unset
+            && basis == span.end()
             && content
                 .iter()
                 .copied()
@@ -425,13 +426,7 @@ fn paragraphs_markup(
         out.push_str(&xml::open_tag(text, &paragraph.range));
         out.extend(paragraph.properties.clone().map(|range| &text[range]));
         out.push_str(&inlines_markup(text, Some(body), a, content)?);
-        out.push_str(&run_markup(
-            text,
-            paragraph.end.as_ref(),
-            a,
-            "endParaRPr",
-            &end,
-        ));
+        out.push_str(&end_markup);
         out.push_str(&format!("</{}>", xml::qname(text, &paragraph.range)));
     }
     Ok(out)
@@ -476,35 +471,53 @@ fn inlines_markup(
             })
             .collect();
         at += run.chars().count();
-        let properties = match basis {
-            Basis::Leaf(n) => {
-                let leaf = leaf(n)?;
-                if format == Format::default()
-                    && matches!(&leaf.kind, LeafKind::Run(source) if *source == run)
-                {
-                    out.push_str(&text[leaf.range.clone()]);
-                    continue;
-                }
-                run_markup(text, leaf.properties.as_ref(), a, "rPr", &format)
+        if let Basis::Leaf(n) = basis {
+            let leaf = leaf(n)?;
+            if format == Format::default()
+                && matches!(&leaf.kind, LeafKind::Run(source) if *source == run)
+            {
+                out.push_str(&text[leaf.range.clone()]);
+                continue;
             }
-            Basis::ParagraphEnd(j) => {
-                let paragraph = body.and_then(|b| b.paragraphs.get(j as usize));
-                let paragraph = paragraph
-                    .ok_or("text takes the end properties of a paragraph the file lacks")?;
-                let end = run_markup(text, paragraph.end.as_ref(), a, "rPr", &format);
-                match end.is_empty() {
-                    true => end,
-                    false => renamed(&end, "rPr"),
-                }
-            }
-            Basis::None => run_markup(text, None, a, "rPr", &format),
-        };
+        }
+        let properties = properties_markup(text, body, a, "rPr", basis, &format)?;
         out.push_str(&format!(
             "<{a}r>{properties}<{a}t>{}</{a}t></{a}r>",
             xml::escape_text(&run)
         ));
     }
     Ok(out)
+}
+
+/// The properties `basis` names, with what commands set written over them, in
+/// an element named `local`.
+fn properties_markup(
+    text: &str,
+    body: Option<&Body>,
+    a: &str,
+    local: &str,
+    basis: Basis,
+    format: &Format,
+) -> Result<String, String> {
+    let site = match basis {
+        Basis::Leaf(n) => {
+            let leaf = body.and_then(|b| b.leaves.get(n as usize));
+            let leaf = leaf.ok_or("text names an inline the file lacks")?;
+            leaf.properties.as_ref()
+        }
+        Basis::ParagraphEnd(j) => {
+            let paragraph = body.and_then(|b| b.paragraphs.get(j as usize));
+            let paragraph =
+                paragraph.ok_or("text takes the end properties of a paragraph the file lacks")?;
+            paragraph.end.as_ref()
+        }
+        Basis::None => None,
+    };
+    let markup = run_markup(text, site, a, local, format);
+    Ok(match markup.is_empty() {
+        true => markup,
+        false => renamed(&markup, local),
+    })
 }
 
 /// A run's properties with what commands set written over them, or as the
