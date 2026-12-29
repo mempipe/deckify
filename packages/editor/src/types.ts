@@ -13,4 +13,8 @@ export type {
   Shape,
   Slide,
   TextBody,
+  TextColor,
+  TextFormatting,
+  ThemeColor,
+  ThemeSwatch,
 } from "./wire.generated.ts";

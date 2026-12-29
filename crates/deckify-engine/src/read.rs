@@ -3,12 +3,13 @@
 
 use std::collections::BTreeSet;
 
+use crate::cascade::{self, Origin, Scope};
 use crate::deck::*;
 use crate::error::Corrupt;
 use crate::import::{
     Base, Body, LAYOUT_ONLY, LeafKind, SourceLayout, SourcePlaceholder, SourceShape, XfrmSite,
 };
-use crate::state::{self, Basis, Item, Position, State};
+use crate::state::{self, Basis, Format, Item, Position, Span, State};
 use crate::table::SourceTable;
 
 /// PowerPoint puts a new slide in the section of the slide before it, and
@@ -60,8 +61,14 @@ pub fn read(base: &Base, state: &State) -> Result<Deck, Corrupt> {
         let id = source_id(i);
         let layout = slide.layout.map(|l| &base.layouts[l]);
         let position = state.positions.get(id.as_str()).cloned();
+        let mut shapes = shapes(base, state, &id, &slide.shapes, layout, true);
+        let origins = slide.shapes.iter().map(Origin::Own);
+        let scope = Scope::of(base, Some(i), slide.layout);
+        cascade::describe(&scope, &mut shapes, origins);
         slides.push(Slide {
-            shapes: shapes(base, state, &id, &slide.shapes, layout, true),
+            theme_colors: (slide.color_map.as_ref())
+                .map(|_| cascade::swatches(scope.theme, scope.map)),
+            shapes,
             support: Support::Editable,
             part: Some(slide.part.name.clone()),
             layout: slide.layout.map(layout_id),
@@ -82,8 +89,12 @@ pub fn read(base: &Base, state: &State) -> Result<Deck, Corrupt> {
             });
         };
         let id = NodeId(id.clone());
+        let mut shapes = created_shapes(base, state, &id, &base.layouts[index]);
+        let origins = created_placeholders(&base.layouts[index]).map(Origin::Layout);
+        cascade::describe(&Scope::of(base, None, Some(index)), &mut shapes, origins);
         slides.push(Slide {
-            shapes: created_shapes(base, state, &id, &base.layouts[index]),
+            theme_colors: None,
+            shapes,
             support: Support::Editable,
             part: None,
             layout: Some(layout_id(index)),
@@ -110,11 +121,19 @@ pub fn read(base: &Base, state: &State) -> Result<Deck, Corrupt> {
                     part: master.part.clone(),
                     theme: master.theme.map(|t| NodeId(format!("theme:{}", t + 1))),
                     layouts: master.layouts.iter().map(|l| layout_id(*l)).collect(),
+                    theme_colors: cascade::swatches(
+                        master.theme.map(|t| &base.themes[t].style),
+                        Some(&master.color_map),
+                    ),
                 }
             })
             .collect(),
         layouts: (base.layouts.iter().enumerate())
             .map(|(i, layout)| Layout {
+                theme_colors: layout
+                    .color_map
+                    .as_ref()
+                    .map(|map| cascade::swatches(Scope::of(base, None, Some(i)).theme, Some(map))),
                 shapes: fixed(&layout_id(i), &layout.shapes),
                 id: layout_id(i),
                 support: Support::ReadOnly,
@@ -339,6 +358,61 @@ fn created_shapes(base: &Base, state: &State, slide: &NodeId, layout: &SourceLay
         .collect()
 }
 
+/// A paragraph's characters, each with what commands set on it.
+pub(crate) fn formatted(
+    span: &Span,
+    items: &[Item],
+    formats: &[Format],
+    body: Option<&Body>,
+) -> Vec<(Item, Format)> {
+    let kept = |n: u32| {
+        let leaf = body.and_then(|b| b.leaves.get(n as usize));
+        !leaf.is_some_and(|leaf| leaf.formats)
+    };
+    (span.text(items).into_iter())
+        .map(|i| match items[i] {
+            Item::Leaf(n) if kept(n) => (items[i], Format::default()),
+            item => (item, formats[i]),
+        })
+        .collect()
+}
+
+/// How an empty line above a paragraph's text looks, and one below it: as the
+/// nearest text that is not a link, which does not go on to another line. When
+/// the file states properties for the line's end, both take those, with what
+/// commands set on the last such text over them, as in PowerPoint.
+pub(crate) fn beside(
+    span: &Span,
+    content: &[(Item, Format)],
+    body: Option<&Body>,
+) -> [(Basis, Format); 2] {
+    let leaf = |n: u32| body.and_then(|b| b.leaves.get(n as usize));
+    let end = |j: u32| body.and_then(|b| b.paragraphs.get(j as usize)?.end.as_ref());
+    let linked = |basis: Basis| {
+        let site = match basis {
+            Basis::Leaf(n) => leaf(n).and_then(|leaf| leaf.properties.as_ref()),
+            Basis::ParagraphEnd(j) => end(j),
+            Basis::None => None,
+        };
+        site.is_some_and(|site| site.linked)
+    };
+    let mut looks = content.iter().filter_map(|(item, format)| {
+        let basis = match item {
+            Item::Char(_, basis) => *basis,
+            Item::Leaf(n) if leaf(*n)?.formats => Basis::Leaf(*n),
+            _ => return None,
+        };
+        (!linked(basis)).then_some((basis, *format))
+    });
+    let plain = (span.end(), Format::default());
+    let above = looks.next().unwrap_or(plain);
+    let below = looks.next_back().unwrap_or(above);
+    match span.basis.and_then(end) {
+        Some(_) => [(span.end(), below.1); 2],
+        None => [above, below],
+    }
+}
+
 pub(crate) fn text_body(shape: &NodeId, items: &[Item], body: Option<&Body>) -> TextBody {
     let lock = body.and_then(|b| b.lock);
     let support = match lock {
@@ -346,6 +420,7 @@ pub(crate) fn text_body(shape: &NodeId, items: &[Item], body: Option<&Body>) -> 
         None => Support::Editable,
     };
     let first = body.filter(|b| !b.paragraphs.is_empty()).map(|_| 0);
+    let formats = state::formats(items);
     let paragraphs = state::paragraphs(items, first)
         .into_iter()
         .enumerate()
@@ -353,12 +428,13 @@ pub(crate) fn text_body(shape: &NodeId, items: &[Item], body: Option<&Body>) -> 
             let id = shape.child("p", i);
             let mut text = String::new();
             let mut inlines: Vec<Inline> = Vec::new();
-            let mut run: Option<Basis> = None;
-            for (at, item) in items[span.start..span.start + span.len].iter().enumerate() {
+            let mut run: Option<(Basis, Format)> = None;
+            let content = formatted(&span, items, &formats, body);
+            for (at, (item, format)) in content.iter().enumerate() {
                 let basis = match item {
                     Item::Char(_, basis) => *basis,
                     Item::Leaf(n) => Basis::Leaf(*n),
-                    Item::Mark(_) => unreachable!("a paragraph holds no mark"),
+                    _ => unreachable!("a paragraph's text is characters and inlines"),
                 };
                 let mut inline = |kind, support, shown: String| {
                     inlines.push(Inline {
@@ -367,17 +443,19 @@ pub(crate) fn text_body(shape: &NodeId, items: &[Item], body: Option<&Body>) -> 
                         support,
                         start: at,
                         text: shown,
+                        formatting: None,
+                        format: *format,
                         basis,
                     })
                 };
                 match item {
                     Item::Char(c, basis) => {
                         text.push(*c);
-                        if run != Some(*basis) {
+                        if run != Some((*basis, *format)) {
                             inline(InlineKind::Run, support, String::new());
                         }
                         inlines.last_mut().expect("a run").text.push(*c);
-                        run = Some(*basis);
+                        run = Some((*basis, *format));
                         continue;
                     }
                     Item::Leaf(n) => match body
@@ -402,15 +480,21 @@ pub(crate) fn text_body(shape: &NodeId, items: &[Item], body: Option<&Body>) -> 
                             inline(InlineKind::Opaque, Support::Opaque, String::new());
                         }
                     },
-                    Item::Mark(_) => unreachable!("a paragraph holds no mark"),
+                    _ => unreachable!("a paragraph's text is characters and inlines"),
                 }
                 run = None;
             }
+            let beside = match content.is_empty() {
+                true => [(span.empty_basis(items), formats[span.place(items, 0)]); 2],
+                false => beside(&span, &content, body),
+            };
             Paragraph {
                 id,
                 support,
                 text,
                 inlines,
+                formatting: None,
+                beside,
                 span,
             }
         })

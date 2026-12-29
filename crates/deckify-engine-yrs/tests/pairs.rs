@@ -33,6 +33,10 @@ fn edits() -> Vec<Value> {
         json!({"type": "delete_text", "paragraph": c1, "start": 0, "end": 2}),
         json!({"type": "split_paragraph", "at": at(c1, 1)}),
         json!({"type": "insert_text", "at": at(c0, 2), "text": "V"}),
+        json!({"type": "format_text", "paragraph": b, "start": 1, "end": 4, "bold": true}),
+        json!({"type": "format_text", "paragraph": b, "start": 0, "end": 5, "bold": false, "size": 30}),
+        json!({"type": "format_text", "paragraph": b, "start": 2, "end": 5, "color": {"theme": "accent1"}}),
+        json!({"type": "format_text", "paragraph": c1, "start": 0, "end": 1, "italic": true}),
         json!({"type": "move_shape", "shape": title, "x": 1, "y": 1}),
         json!({"type": "move_shape", "shape": title, "x": 2, "y": 2}),
         json!({"type": "resize_shape", "shape": title, "width": 3, "height": 3}),
@@ -121,7 +125,7 @@ fn every_pair_of_edits_converges() {
             }
         }
     }
-    assert_eq!(runs, 27 * 27 * 3 * 3);
+    assert_eq!(runs, 31 * 31 * 3 * 3);
 }
 
 /// What a deck shows, leaving out the names of slides made since, which

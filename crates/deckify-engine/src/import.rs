@@ -249,7 +249,7 @@ pub(crate) enum BodySite {
 pub(crate) struct SourceParagraph {
     pub range: Range<usize>,
     pub properties: Option<Range<usize>>,
-    pub end: Option<Range<usize>>,
+    pub end: Option<RunSite>,
     pub style: ParagraphStyle,
     /// The run properties of text typed at the paragraph's end.
     pub end_style: RunStyle,
@@ -258,11 +258,30 @@ pub(crate) struct SourceParagraph {
 pub(crate) struct Leaf {
     pub kind: LeafKind,
     pub range: Range<usize>,
-    pub properties: Option<Range<usize>>,
+    pub properties: Option<RunSite>,
+    /// Whether a command can format it. Markup the engine does not model
+    /// keeps its look, and so does what holds some.
+    pub formats: bool,
     pub style: RunStyle,
     /// What a consumer processes in place of opaque markup, and shows
     /// something. It is drawn there.
     pub selected: Vec<Leaf>,
+}
+
+/// Where a run's properties state what a command can set.
+#[derive(Clone)]
+pub(crate) struct RunSite {
+    /// The properties element, such as `a:rPr`.
+    pub range: Range<usize>,
+    /// The values of `b`, `i`, `u` and `sz`.
+    pub attributes: [Option<Range<usize>>; 4],
+    /// What states the text's fill.
+    pub fills: Vec<Range<usize>>,
+    /// The end of the outline, which a fill follows. With none, a fill is
+    /// first.
+    pub outline_end: Option<usize>,
+    /// Whether clicking the text, or pointing at it, follows a link.
+    pub linked: bool,
 }
 
 pub(crate) enum LeafKind {
@@ -962,7 +981,8 @@ impl ShapeReader<'_> {
                 paragraph_style = style::paragraph(el);
             }
             if let Some(el) = compat::child(p, A, "endParaRPr") {
-                end = Some(el.range());
+                end = Some(run_site(el));
+                modelled &= !fill_wrapped(el);
                 end_style = style::run(el);
             }
             for child in xml::elements(p) {
@@ -973,6 +993,7 @@ impl ShapeReader<'_> {
                     !(PARAGRAPH_PROPERTIES.iter()).any(|name| compat::stands_for(child, A, name));
                 let n = leaves.len() as u32;
                 let leaf = leaf(child);
+                modelled &= !compat::child(child, A, "rPr").is_some_and(fill_wrapped);
                 match &leaf.kind {
                     LeafKind::Run(text) => {
                         modelled &= xml::elements(child)
@@ -1052,12 +1073,57 @@ fn leaf(el: Node) -> Leaf {
         .flat_map(compat::elements))
     .map(leaf);
     Leaf {
-        kind,
         range: el.range(),
-        properties: properties.map(|r| r.range()),
+        properties: properties.map(run_site),
+        formats: !matches!(kind, LeafKind::Opaque(_))
+            && xml::elements(el).all(|e| ["rPr", "pPr", "t"].iter().any(|n| xml::is(e, A, n))),
+        kind,
         style: properties.map(style::run).unwrap_or_default(),
         selected: selected.filter(shows).collect(),
     }
+}
+
+fn run_site(properties: Node) -> RunSite {
+    let value = |name: &str| {
+        let mut attributes = properties.attributes();
+        let found = attributes.find(|a| a.namespace().is_none() && a.name() == name);
+        found.map(|a| a.range_value())
+    };
+    RunSite {
+        range: properties.range(),
+        attributes: ["b", "i", "u", "sz"].map(value),
+        fills: xml::elements(properties)
+            .filter(|el| is_fill(*el))
+            .map(|el| el.range())
+            .collect(),
+        outline_end: xml::elements(properties)
+            .find(|el| compat::stands_for(*el, A, "ln"))
+            .map(|el| el.range().end),
+        linked: xml::elements(properties).any(|el| {
+            (["hlinkClick", "hlinkMouseOver"].iter()).any(|name| compat::stands_for(el, A, name))
+        }),
+    }
+}
+
+/// The elements that state a fill.
+const FILLS: [&str; 6] = [
+    "noFill",
+    "solidFill",
+    "gradFill",
+    "blipFill",
+    "pattFill",
+    "grpFill",
+];
+
+fn is_fill(el: Node) -> bool {
+    FILLS.iter().any(|name| xml::is(el, A, name))
+}
+
+/// Whether run properties state a fill inside markup, which an edit would
+/// have to write anew.
+fn fill_wrapped(properties: Node) -> bool {
+    xml::elements(properties)
+        .any(|el| !is_fill(el) && FILLS.iter().any(|name| compat::stands_for(el, A, name)))
 }
 
 /// Whether a leaf shows anything in a line.

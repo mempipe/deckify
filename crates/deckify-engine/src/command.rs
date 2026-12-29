@@ -2,20 +2,25 @@
 //! its author sees. A batch applies whole or is refused, and a refusal
 //! changes nothing.
 
-use std::ops::RangeInclusive;
+use std::ops::{Range, RangeInclusive};
 
 use serde::{Deserialize, Serialize};
 
-use crate::deck::{Deck, Frame, NodeId, Paragraph, Shape, ShapeKind, Slide, Support};
+use crate::deck::{Deck, Frame, NodeId, Paragraph, Shape, ShapeKind, Slide, Support, ThemeColor};
 use crate::error::{EditError, PrepareError, Refusal};
 use crate::import::Base;
 use crate::read::read;
-use crate::state::{Basis, Item, Position, State, Write};
+use crate::state::{Basis, Format, Ink, Item, Position, RangeId, Span, State, Write};
+use crate::style;
 use crate::xml;
 
 /// The places and sizes a file can state, in EMU: `ST_Coordinate` in
 /// ECMA-376 Part 1 §20.1.10.16.
 const COORDINATES: RangeInclusive<i64> = -27_273_042_329_600..=27_273_042_316_900;
+
+/// The sizes text can have, in hundredths of a point: `ST_TextFontSize` in
+/// ECMA-376 Part 1 §20.1.10.68.
+const TEXT_SIZES: RangeInclusive<f64> = 100.0..=400_000.0;
 
 /// A place in a paragraph's text.
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -27,8 +32,40 @@ pub struct Point {
     pub offset: usize,
 }
 
+/// Where a place is in its shape's sequence of items: from just after the
+/// character before it to just before the one after it.
+pub fn find(state: &State, deck: &Deck, at: &Point) -> Option<(NodeId, Range<usize>)> {
+    let (shape, paragraph) = deck.paragraph(&at.paragraph)?;
+    let items = state.text.get(shape.id.as_str())?;
+    inside(paragraph, at.offset, at.offset).ok()?;
+    Some((shape.id.clone(), paragraph.span.gap(items, at.offset)))
+}
+
+/// The place in a shape's text that is before item `index` of its sequence.
+pub fn point(state: &State, deck: &Deck, shape: &NodeId, index: usize) -> Option<Point> {
+    let items = state.text.get(shape.as_str())?;
+    let paragraphs = &deck.shape(shape)?.text.as_ref()?.paragraphs;
+    let paragraph = paragraphs.iter().rfind(|p| p.span.start <= index)?;
+    let text = paragraph.span.text(items);
+    Some(Point {
+        paragraph: paragraph.id.clone(),
+        offset: text.partition_point(|at| *at < index),
+    })
+}
+
+/// A colour for text.
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TextColor {
+    /// Six hexadecimal digits, such as `1F4E79`.
+    Rgb(String),
+    /// A colour of the theme, which follows the theme when it changes.
+    Theme(ThemeColor),
+}
+
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Command {
     /// Puts text at a place in a paragraph. The text takes the formatting of
@@ -39,6 +76,25 @@ pub enum Command {
         paragraph: NodeId,
         start: usize,
         end: usize,
+    },
+    /// Sets how `start..end` of a paragraph's text looks. What the command
+    /// does not name stays as it is. In an empty paragraph it sets how text
+    /// typed there looks.
+    FormatText {
+        paragraph: NodeId,
+        start: usize,
+        end: usize,
+        #[serde(default)]
+        bold: Option<bool>,
+        #[serde(default)]
+        italic: Option<bool>,
+        #[serde(default)]
+        underline: Option<bool>,
+        /// In points, to a hundredth.
+        #[serde(default)]
+        size: Option<f64>,
+        #[serde(default)]
+        color: Option<TextColor>,
     },
     /// Ends a paragraph at a place and starts a new one with the same
     /// properties.
@@ -92,10 +148,11 @@ pub fn prepare(base: &Base, state: &State, commands: &[Command]) -> Result<Prepa
     let mut minted = 0;
     let mut deck = read(base, &next)?;
     for (index, command) in commands.iter().enumerate() {
-        let (new, node) = one(base, &next, &deck, command, minted).map_err(|error| Refusal {
-            command: index,
-            error,
-        })?;
+        let (new, node) =
+            one(base, &next, &deck, command, index, minted).map_err(|error| Refusal {
+                command: index,
+                error,
+            })?;
         match command {
             Command::AddSlide { .. } => minted += 1,
             Command::SplitParagraph { .. } => {
@@ -148,7 +205,23 @@ fn renumber(made: &mut [Option<NodeId>], at: &NodeId, by: isize) {
 
 type Outcome = Result<(Vec<Write>, Option<NodeId>), EditError>;
 
-fn one(base: &Base, state: &State, deck: &Deck, command: &Command, minted: usize) -> Outcome {
+fn one(
+    base: &Base,
+    state: &State,
+    deck: &Deck,
+    command: &Command,
+    index: usize,
+    minted: usize,
+) -> Outcome {
+    let items_of = |shape: &Shape| {
+        let items = state.text.get(shape.id.as_str());
+        items.map(Vec::as_slice).unwrap_or(&[])
+    };
+    let range = RangeId {
+        client: state.client,
+        clock: state.clock,
+        command: index as u32,
+    };
     match command {
         Command::InsertText { at, text } => {
             let (shape, paragraph) = editable_paragraph(deck, &at.paragraph)?;
@@ -166,22 +239,18 @@ fn one(base: &Base, state: &State, deck: &Deck, command: &Command, minted: usize
             if text.is_empty() {
                 return Ok((Vec::new(), None));
             }
-            let items = state.text.get(shape.id.as_str());
-            let items = items.map(Vec::as_slice).unwrap_or(&[]);
-            let content = &items[paragraph.span.start..paragraph.span.start + paragraph.span.len];
+            let items = items_of(shape);
             // The character before the caret, or the first one at the start.
-            let neighbour = content.get(at.offset.saturating_sub(1));
+            let text_at = paragraph.span.text(items);
+            let neighbour = text_at.get(at.offset.saturating_sub(1)).map(|i| items[*i]);
             let basis = match neighbour {
-                Some(Item::Char(_, basis)) => *basis,
-                Some(Item::Leaf(n)) => Basis::Leaf(*n),
-                Some(Item::Mark(_)) | None => match paragraph.span.basis {
-                    Some(source) => Basis::ParagraphEnd(source),
-                    None => Basis::None,
-                },
+                Some(Item::Char(_, basis)) => basis,
+                Some(Item::Leaf(n)) => Basis::Leaf(n),
+                _ => paragraph.beside[0].0,
             };
             let write = Write::TextInsert {
                 body: shape.id.0.clone(),
-                index: paragraph.span.start + at.offset,
+                index: paragraph.span.place(items, at.offset),
                 items: text.chars().map(|c| Item::Char(c, basis)).collect(),
             };
             Ok((vec![write], None))
@@ -196,20 +265,92 @@ fn one(base: &Base, state: &State, deck: &Deck, command: &Command, minted: usize
             if start == end {
                 return Ok((Vec::new(), None));
             }
-            let write = Write::TextRemove {
-                body: shape.id.0.clone(),
-                index: paragraph.span.start + start,
-                len: end - start,
+            let items = items_of(shape);
+            let span = &paragraph.span;
+            let text_at = span.text(items);
+            let gone = span.deleted(items, *start..*end);
+            let mut writes = removed(shape, &gone);
+            if end - start == text_at.len() {
+                let mut left = items.to_vec();
+                for at in gone.iter().rev() {
+                    left.remove(*at);
+                }
+                let line = Span {
+                    len: span.len - gone.len(),
+                    ..span.clone()
+                };
+                let index = line.place(&left, 0);
+                let items = line_look(&left, span, paragraph.beside[0], range);
+                if !items.is_empty() {
+                    let body = shape.id.0.clone();
+                    writes.push(Write::TextInsert { body, index, items });
+                }
+            }
+            Ok((writes, None))
+        }
+        Command::FormatText {
+            paragraph: id,
+            start,
+            end,
+            bold,
+            italic,
+            underline,
+            size,
+            color,
+        } => {
+            let (shape, paragraph) = editable_paragraph(deck, id)?;
+            inside(paragraph, *start, *end)?;
+            let format = Format {
+                bold: *bold,
+                italic: *italic,
+                underline: *underline,
+                size: size.map(|size| text_size(id, size)).transpose()?,
+                color: color.as_ref().map(|c| ink(id, c)).transpose()?,
             };
-            Ok((vec![write], None))
+            if format == Format::default() {
+                return Err(refused(id, "the command names no formatting to set"));
+            }
+            let empty = paragraph.inlines.is_empty();
+            if start == end && !empty {
+                return Ok((Vec::new(), None));
+            }
+            let items = items_of(shape);
+            let [opened, closed] = new_range(items, range, format, None);
+            let insert = |index: usize, items: Vec<Item>| Write::TextInsert {
+                body: shape.id.0.clone(),
+                index,
+                items,
+            };
+            if empty {
+                let at = paragraph.span.place(items, 0);
+                return Ok((vec![insert(at, vec![opened, closed])], None));
+            }
+            let text_at = paragraph.span.text(items);
+            // The end first, so the start's place holds.
+            let writes = vec![
+                insert(text_at[end - 1] + 1, vec![closed]),
+                insert(text_at[*start], vec![opened]),
+            ];
+            Ok((writes, None))
         }
         Command::SplitParagraph { at } => {
             let (shape, paragraph) = editable_paragraph(deck, &at.paragraph)?;
             inside(paragraph, at.offset, at.offset)?;
+            let items = items_of(shape);
+            let span = &paragraph.span;
+            let index = span.split(items, at.offset);
+            let mark = Item::Mark(span.basis);
+            let len = span.text(items).len();
+            let [above, below] = (paragraph.beside).map(|look| line_look(items, span, look, range));
+            let new = match at.offset {
+                offset if offset == len => [vec![mark], below].concat(),
+                0 => [above, vec![mark]].concat(),
+                _ => vec![mark],
+            };
             let write = Write::TextInsert {
                 body: shape.id.0.clone(),
-                index: paragraph.span.start + at.offset,
-                items: vec![Item::Mark(paragraph.span.basis)],
+                index,
+                items: new,
             };
             let paragraphs = &shape.text.as_ref().expect("a text body").paragraphs;
             let place = paragraphs.iter().position(|p| p.id == paragraph.id);
@@ -228,13 +369,18 @@ fn one(base: &Base, state: &State, deck: &Deck, command: &Command, minted: usize
                     "it is the last paragraph, with none after it to join",
                 ));
             }
-            // The next paragraph's mark follows this one's content.
-            let write = Write::TextRemove {
-                body: shape.id.0.clone(),
-                index: paragraph.span.start + paragraph.span.len,
-                len: 1,
+            // The look of an empty line goes with the line. The next
+            // paragraph's mark follows this one's content.
+            let items = items_of(shape);
+            let place = paragraphs.iter().position(|p| p.id == paragraph.id);
+            let next = &paragraphs[place.expect("its own paragraph") + 1];
+            let mut gone = match next.inlines.is_empty() {
+                true => Vec::new(),
+                false => paragraph.span.deleted(items, 0..0),
             };
-            Ok((vec![write], None))
+            gone.push(paragraph.span.start + paragraph.span.len);
+            gone.extend(next.span.deleted(items, 0..0));
+            Ok((removed(shape, &gone), None))
         }
         Command::MoveShape { shape, x, y } => {
             if let Some(reason) = framed(deck, shape)?.move_locked {
@@ -339,10 +485,73 @@ fn one(base: &Base, state: &State, deck: &Deck, command: &Command, minted: usize
     }
 }
 
+/// Takes these places, in order, out of a shape's sequence.
+fn removed(shape: &Shape, gone: &[usize]) -> Vec<Write> {
+    // The last stretch goes first, so the places before it hold.
+    (gone.chunk_by(|a, b| a + 1 == *b).rev())
+        .map(|stretch| Write::TextRemove {
+            body: shape.id.0.clone(),
+            index: stretch[0],
+            len: stretch.len(),
+        })
+        .collect()
+}
+
+/// The two ends of a new range, which holds over every other in the sequence.
+fn new_range(items: &[Item], id: RangeId, format: Format, basis: Option<Basis>) -> [Item; 2] {
+    let turns = items.iter().filter_map(|item| match item {
+        Item::Open { turn, .. } => Some(*turn),
+        _ => None,
+    });
+    let turn = turns.max().unwrap_or(0).saturating_add(1);
+    let open = Item::Open {
+        id,
+        turn,
+        format,
+        basis,
+    };
+    [open, Item::Close(id)]
+}
+
+/// The empty range that makes an empty line of the paragraph `span` take the
+/// properties of `basis`, with what commands set over them. A line that looks
+/// as the source paragraph's end needs none.
+fn line_look(
+    items: &[Item],
+    span: &Span,
+    (basis, format): (Basis, Format),
+    id: RangeId,
+) -> Vec<Item> {
+    let basis = Some(basis).filter(|basis| *basis != span.end());
+    match format == Format::default() && basis.is_none() {
+        true => Vec::new(),
+        false => new_range(items, id, format, basis).to_vec(),
+    }
+}
+
 fn refused(node: &NodeId, reason: &str) -> EditError {
     EditError::Refused {
         node: node.clone(),
         reason: reason.to_string(),
+    }
+}
+
+/// A size in hundredths of a point.
+fn text_size(node: &NodeId, points: f64) -> Result<u32, EditError> {
+    let size = (points * 100.0).round();
+    if !TEXT_SIZES.contains(&size) {
+        let [from, to] = [TEXT_SIZES.start() / 100.0, TEXT_SIZES.end() / 100.0];
+        let reason = format!("a text size must be from {from} to {to} points");
+        return Err(refused(node, &reason));
+    }
+    Ok(size as u32)
+}
+
+fn ink(node: &NodeId, color: &TextColor) -> Result<Ink, EditError> {
+    match color {
+        TextColor::Theme(theme) => Ok(Ink::Theme(*theme)),
+        TextColor::Rgb(rgb) => (style::hex(rgb).map(Ink::Rgb))
+            .ok_or_else(|| refused(node, "a colour must be six hexadecimal digits")),
     }
 }
 
@@ -405,7 +614,7 @@ fn editable_paragraph<'a>(
 }
 
 fn inside(paragraph: &Paragraph, start: usize, end: usize) -> Result<(), EditError> {
-    let len = paragraph.span.len;
+    let len = paragraph.text.chars().count();
     if start > end || end > len {
         return Err(EditError::Range {
             node: paragraph.id.clone(),

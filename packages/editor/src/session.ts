@@ -17,6 +17,7 @@
 
 import { HocuspocusProvider, Y } from "./collab-deps.ts";
 import type { Applied, DeckEngine, DeckShared } from "./engine.ts";
+import type { Selected } from "./text.ts";
 import type { Command, Deck } from "./types.ts";
 
 /** The client ID the server seeds with. Browsers never use it. */
@@ -49,6 +50,8 @@ export class DeckSession {
   readonly replica: DeckShared;
   /** Bumped by every change, here or elsewhere, so a view knows to read again. */
   version = 0;
+  /** What is selected in the deck's text, and what to call with where it is after an undo or someone else's change. */
+  selection?: () => { at: Selected; moved(to: Selected): void } | undefined;
   private readonly ydoc?: Y.Doc;
   private readonly listeners = new Set<() => void>();
   private queued: Uint8Array[] = [];
@@ -101,7 +104,7 @@ export class DeckSession {
   /** Applies the updates from elsewhere that have arrived. */
   resume() {
     if (!this.queued.length) return;
-    this.replica.applyUpdate(Y.mergeUpdates(this.queued.splice(0)));
+    this.keeping(() => this.replica.applyUpdate(Y.mergeUpdates(this.queued.splice(0))));
     this.changed();
   }
 
@@ -111,9 +114,19 @@ export class DeckSession {
   }
 
   private step(change: () => boolean): boolean {
-    if (!change()) return false;
+    if (!this.keeping(change)) return false;
     this.sent();
     return true;
+  }
+
+  /** Makes a change, and keeps the selection on its text. */
+  private keeping<T>(change: () => T): T {
+    const selection = this.selection?.();
+    if (selection) this.replica.hold(selection.at);
+    const changed = change();
+    const to = selection && this.replica.held();
+    if (to) selection.moved(to);
+    return changed;
   }
 
   /** Sends what a change here wrote, and tells the listeners. */

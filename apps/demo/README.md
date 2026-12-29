@@ -41,6 +41,7 @@ Anyone who can reach the port can read and edit every room on it, and make rooms
 The editor edits only what the engine supports today.
 
 - **Text.** Double-click a shape's text to edit it where it is drawn. Typing, Backspace, Delete, Enter and paste become engine commands; pasted lines become paragraphs. A line break within a paragraph needs a command the engine lacks, and the editor says so.
+- **Formatting.** Set bold, italic, underline, size and colour from the toolbar, on the selected text or on a selected shape's whole text. At a caret, they apply to what is typed next. Press Command (Control on Windows and Linux) with B, I or U for the first three. A colour from the theme follows the theme.
 - **Shapes.** Click a shape to select it. Drag it to move it, or drag a handle to resize it. A shape whose frame the engine refuses to set, such as a table's size, shows no handle for it.
 - **Slides.** Add a slide from a layout, delete one, or drag a slide in the list to reorder the deck.
 - **Undo and redo** take back and restore your own changes. Use the toolbar or press Command-Z (Control-Z on Windows and Linux). Add Shift to redo.
@@ -61,4 +62,4 @@ The third needs Google Chrome, so it is run by hand:
 moon run demo:browser
 ```
 
-It drives the built demo in headless Chrome. It checks typing, bullet positions, keyboard history, leaving text, dragging, resizing, selection handles after resizing the window, a locked table, adding and deleting slides, the unsupported line break notice and the licenses link. It checks that Carlito stands in for Calibri with PowerPoint's line breaks, and that no font is fetched where the browser has Calibri. Two editors share a room, check that a move preserves the other person's caret and open a view-only link.
+It drives the built demo in headless Chrome. It checks typing, formatting from the toolbar and the keyboard, bullet positions, keyboard history, leaving text, dragging, resizing, selection handles after resizing the window, a locked table, adding and deleting slides, the unsupported line break notice and the licenses link. It checks that Carlito stands in for Calibri with PowerPoint's line breaks, and that no font is fetched where the browser has Calibri. Two editors share a room, check that a move preserves the other person's caret, format the same text in two ways and open a view-only link.

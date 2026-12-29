@@ -9,26 +9,27 @@
 //! Removals are a `Y.Array`, so each delete command stays its own fact.
 
 use std::collections::HashMap;
+use std::ops::Range;
 use std::sync::{Arc, Mutex};
 
-use deckify_engine::state::{Basis, Item, Position};
+use deckify_engine::state::{Basis, Format, Ink, Item, Position, RangeId};
 use deckify_engine::{
-    Base, Command, Corrupt, Deck, ExportError, NodeId, OpenError, PrepareError, Refusal, State,
-    Write, prepare, read,
+    Base, Command, Corrupt, Deck, ExportError, NodeId, OpenError, Point, PrepareError, Refusal,
+    State, ThemeColor, Write, prepare, read,
 };
 use sha2::{Digest, Sha256};
 use yrs::undo::Options as UndoOptions;
 use yrs::updates::decoder::Decode;
 use yrs::updates::encoder::Encode;
 use yrs::{
-    Any, Array, ArrayRef, ClientID, Doc, Map, MapRef, Number, Options, Origin, Out, ReadTxn,
-    StateVector, Transact, UndoManager, Update,
+    Any, Array, ArrayRef, Assoc, ClientID, Doc, IndexedSequence, Map, MapRef, Number, Options,
+    Origin, Out, ReadTxn, StateVector, StickyIndex, Transact, UndoManager, Update,
 };
 
 /// The shared state's format. Replicas of different formats cannot share a
 /// session. Edits name places in the seed by number, so an engine that reads
 /// other text, or locks other text, in the same bytes needs a new one.
-pub const FORMAT: &str = "deckify-engine.yrs/2";
+pub const FORMAT: &str = "deckify-engine.yrs/3";
 
 /// Every replica writes the seed as this client, so the seeds of two replicas
 /// opened from the same bytes are the same items.
@@ -96,21 +97,113 @@ fn as_int(any: &Any) -> Option<i64> {
 /// A character is `[char, basis]`, a paragraph mark is `[null, paragraph]`,
 /// and a source inline is its number. A basis is a source inline's number,
 /// minus one minus a source paragraph's number for its end properties, or
-/// null for none.
+/// null for none. A formatted range starts with `[name, turn, format]`, with
+/// a basis after them when an empty paragraph takes one from it, and ends
+/// with `[name]`.
 fn encode(item: &Item) -> Any {
     let pair = |a: Any, b: Any| Any::Array(Arc::from([a, b]));
     match item {
-        Item::Char(c, basis) => {
-            let basis = match basis {
-                Basis::Leaf(n) => int(*n as i64),
-                Basis::ParagraphEnd(j) => int(-1 - *j as i64),
-                Basis::None => Any::Null,
-            };
-            pair(Any::String(c.to_string().into()), basis)
-        }
+        Item::Char(c, basis) => pair(Any::String(c.to_string().into()), encode_basis(basis)),
         Item::Mark(basis) => pair(Any::Null, basis.map_or(Any::Null, |j| int(j as i64))),
         Item::Leaf(n) => int(*n as i64),
+        Item::Open {
+            id,
+            turn,
+            format,
+            basis,
+        } => {
+            let fields = [name(id), int(*turn as i64), encode_format(format)];
+            let basis = basis.as_ref().map(encode_basis);
+            Any::Array(fields.into_iter().chain(basis).collect())
+        }
+        Item::Close(id) => Any::Array(Arc::from([name(id)])),
     }
+}
+
+fn encode_basis(basis: &Basis) -> Any {
+    match basis {
+        Basis::Leaf(n) => int(*n as i64),
+        Basis::ParagraphEnd(j) => int(-1 - *j as i64),
+        Basis::None => Any::Null,
+    }
+}
+
+fn decode_basis(any: &Any) -> Option<Basis> {
+    if let Any::Null = any {
+        return Some(Basis::None);
+    }
+    let n = as_int(any)?;
+    Some(match n >= 0 {
+        true => Basis::Leaf(u32::try_from(n).ok()?),
+        false => Basis::ParagraphEnd(u32::try_from(-1 - n).ok()?),
+    })
+}
+
+/// A range's name: its client, clock and command.
+fn name(id: &RangeId) -> Any {
+    Any::String(format!("{}.{}.{}", id.client, id.clock, id.command).into())
+}
+
+fn named(any: &Any) -> Option<RangeId> {
+    let Any::String(text) = any else {
+        return None;
+    };
+    let mut parts = text.split('.');
+    let id = RangeId {
+        client: parts.next()?.parse().ok()?,
+        clock: parts.next()?.parse().ok()?,
+        command: parts.next()?.parse().ok()?,
+    };
+    parts.next().is_none().then_some(id)
+}
+
+/// `[bold, italic, underline, size, color]`, with null for what it leaves
+/// alone. A colour is the theme's name for it, or its RGB value as a number.
+fn encode_format(format: &Format) -> Any {
+    let flag = |on: Option<bool>| on.map_or(Any::Null, Any::Bool);
+    let color = match format.color {
+        None => Any::Null,
+        Some(Ink::Theme(theme)) => Any::String(theme.name().into()),
+        Some(Ink::Rgb([r, g, b])) => int(i64::from(u32::from_be_bytes([0, r, g, b]))),
+    };
+    Any::Array(Arc::from([
+        flag(format.bold),
+        flag(format.italic),
+        flag(format.underline),
+        format.size.map_or(Any::Null, |size| int(i64::from(size))),
+        color,
+    ]))
+}
+
+fn decode_format(any: &Any) -> Option<Format> {
+    let Any::Array(fields) = any else {
+        return None;
+    };
+    let [bold, italic, underline, size, color] = &fields[..] else {
+        return None;
+    };
+    let flag = |any: &Any| match any {
+        Any::Null => Some(None),
+        Any::Bool(on) => Some(Some(*on)),
+        _ => None,
+    };
+    Some(Format {
+        bold: flag(bold)?,
+        italic: flag(italic)?,
+        underline: flag(underline)?,
+        size: match size {
+            Any::Null => None,
+            size => Some(u32::try_from(as_int(size)?).ok()?),
+        },
+        color: match color {
+            Any::Null => None,
+            Any::String(name) => Some(Ink::Theme(ThemeColor::named(name)?)),
+            rgb => match u32::try_from(as_int(rgb)?).ok()?.to_be_bytes() {
+                [0, r, g, b] => Some(Ink::Rgb([r, g, b])),
+                _ => return None,
+            },
+        },
+    })
 }
 
 fn decode(any: &Any) -> Option<Item> {
@@ -122,6 +215,7 @@ fn decode(any: &Any) -> Option<Item> {
         return None;
     };
     match &pair[..] {
+        [id] => Some(Item::Close(named(id)?)),
         [Any::Null, Any::Null] => Some(Item::Mark(None)),
         [Any::Null, basis] => Some(Item::Mark(Some(number(as_int(basis)?)?))),
         [Any::String(text), basis] => {
@@ -129,15 +223,17 @@ fn decode(any: &Any) -> Option<Item> {
             let (Some(c), None) = (chars.next(), chars.next()) else {
                 return None;
             };
-            let basis = match basis {
-                Any::Null => Basis::None,
-                basis => match as_int(basis)? {
-                    n if n >= 0 => Basis::Leaf(number(n)?),
-                    n => Basis::ParagraphEnd(number(-1 - n)?),
-                },
-            };
-            Some(Item::Char(c, basis))
+            Some(Item::Char(c, decode_basis(basis)?))
         }
+        [id, turn, format, basis @ ..] if basis.len() < 2 => Some(Item::Open {
+            id: named(id)?,
+            turn: number(as_int(turn)?)?,
+            format: decode_format(format)?,
+            basis: match basis.first() {
+                Some(basis) => Some(decode_basis(basis)?),
+                None => None,
+            },
+        }),
         _ => None,
     }
 }
@@ -209,6 +305,13 @@ pub struct Replica {
     unsent: Arc<Mutex<Vec<Vec<u8>>>>,
     /// The facts as last read from Yrs, until something changes them.
     state: Option<State>,
+}
+
+/// A selection in a shape's text, from [`Replica::hold`].
+pub struct Held {
+    shape: NodeId,
+    ends: [StickyIndex; 2],
+    backward: bool,
 }
 
 impl Replica {
@@ -497,6 +600,55 @@ impl Replica {
         self.undo.reset();
     }
 
+    /// Holds a selection by the characters at its ends, so `held` can say
+    /// where it is once others have changed the text. None when it names
+    /// places the deck does not have.
+    pub fn hold(&mut self, [anchor, focus]: &[Point; 2]) -> Result<Option<Held>, ReplicaError> {
+        let deck = self.deck()?;
+        let state = self.state.as_ref().expect("just read");
+        let find = |at| deckify_engine::find(state, &deck, at);
+        let (Some((shape, a)), Some((other, b))) = (find(anchor), find(focus)) else {
+            return Ok(None);
+        };
+        if shape != other {
+            return Ok(None);
+        }
+        let text = self.text(shape.as_str());
+        let txn = self.doc.transact();
+        // A caret or an end stays by the character before it, and a start by
+        // the one after it, so text put in beside a selection stays outside.
+        let hold =
+            |at: &Range<usize>, starts: bool| match starts && at.end < text.len(&txn) as usize {
+                true => text.sticky_index(&txn, at.end as u32, Assoc::After),
+                false => text.sticky_index(&txn, at.start as u32, Assoc::Before),
+            };
+        let ends = hold(&a, a.start < b.start).zip(hold(&b, b.start < a.start));
+        Ok(ends.map(|(anchor, focus)| Held {
+            backward: b.start < a.start,
+            shape,
+            ends: [anchor, focus],
+        }))
+    }
+
+    /// Where a selection is now. None when its shape is gone.
+    pub fn held(&mut self, held: &Held) -> Result<Option<[Point; 2]>, ReplicaError> {
+        let deck = self.deck()?;
+        let state = self.state.as_ref().expect("just read");
+        let txn = self.doc.transact();
+        let [anchor, focus] = &held.ends;
+        let index = |end: &StickyIndex| end.get_offset(&txn).map(|at| at.index as usize);
+        let (Some(mut a), Some(mut b)) = (index(anchor), index(focus)) else {
+            return Ok(None);
+        };
+        // With all its text gone, its start can be after its end.
+        match held.backward {
+            true => b = b.min(a),
+            false => a = a.min(b),
+        }
+        let point = |index| deckify_engine::point(state, &deck, &held.shape, index);
+        Ok(point(a).zip(point(b)).map(|(a, b)| [a, b]))
+    }
+
     /// Takes back this replica's last batch, and leaves everyone else's.
     /// Returns whether there was one.
     pub fn undo(&mut self) -> bool {
@@ -556,8 +708,40 @@ mod tests {
             Item::Mark(Some(4)),
             Item::Leaf(0),
             Item::Leaf(9),
+            Item::Close(RangeId {
+                client: MAX_CLIENT,
+                clock: 7,
+                command: 1,
+            }),
         ];
-        for item in items {
+        let formats = [
+            Format {
+                bold: Some(true),
+                underline: Some(false),
+                color: Some(Ink::Rgb([0, 1, 255])),
+                ..Format::default()
+            },
+            Format {
+                italic: Some(true),
+                size: Some(1050),
+                color: Some(Ink::Theme(ThemeColor::Accent1)),
+                ..Format::default()
+            },
+        ];
+        let bases = [None, Some(Basis::Leaf(2)), Some(Basis::None)];
+        let ranges = bases.into_iter().flat_map(|basis| {
+            formats.map(|format| Item::Open {
+                id: RangeId {
+                    client: 1,
+                    clock: 0,
+                    command: 0,
+                },
+                turn: 3,
+                format,
+                basis,
+            })
+        });
+        for item in items.into_iter().chain(ranges) {
             assert_eq!(decode(&encode(&item)), Some(item));
         }
     }
@@ -565,6 +749,15 @@ mod tests {
     #[test]
     fn what_no_command_writes_is_not_read_as_an_item() {
         let pair = |a: Any, b: Any| Any::Array(Arc::from([a, b]));
+        let text = |text: &str| Any::String(text.into());
+        let open = |format: Vec<Any>| {
+            Any::Array(Arc::from([
+                text("1.0.0"),
+                int(1),
+                Any::Array(format.into()),
+            ]))
+        };
+        let none = Any::Null;
         for any in [
             Any::Null,
             int(-1),
@@ -574,6 +767,30 @@ mod tests {
             pair(Any::String("a".into()), Any::Bool(true)),
             pair(Any::Null, int(-1)),
             Any::Array(Arc::from([Any::Null])),
+            Any::Array(Arc::from([text("1.0")])),
+            Any::Array(Arc::from([text("1.0.0.0")])),
+            open(vec![Any::Bool(true)]),
+            open(vec![
+                int(1),
+                none.clone(),
+                none.clone(),
+                none.clone(),
+                none.clone(),
+            ]),
+            open(vec![
+                none.clone(),
+                none.clone(),
+                none.clone(),
+                none.clone(),
+                text("red"),
+            ]),
+            open(vec![
+                none.clone(),
+                none.clone(),
+                none.clone(),
+                none.clone(),
+                int(1 << 24),
+            ]),
         ] {
             assert_eq!(decode(&any), None, "{any:?}");
         }

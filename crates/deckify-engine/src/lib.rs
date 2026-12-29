@@ -6,6 +6,7 @@
 //! as `deckify-engine-yrs`, commits them. [`export`] writes a PPTX in which
 //! every part no edit reached is copied from the source.
 
+mod cascade;
 mod command;
 mod compat;
 mod deck;
@@ -24,7 +25,7 @@ mod table;
 mod validate;
 mod xml;
 
-pub use command::{Command, Point, Prepared, prepare};
+pub use command::{Command, Point, Prepared, TextColor, find, point, prepare};
 pub use deck::*;
 pub use error::{Corrupt, EditError, ExportError, OpenError, PrepareError, Refusal};
 pub use export::export;

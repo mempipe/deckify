@@ -1,6 +1,7 @@
 mod common;
 
 use common::*;
+use deckify_engine::Point;
 use deckify_engine_yrs::{Replica, ReplicaError};
 use serde_json::json;
 
@@ -165,14 +166,14 @@ fn joining_checks_the_format_and_the_base() {
         Replica::join(2, &bytes, &empty),
         Err(ReplicaError::Format { found: None })
     ));
-    meta.insert(&mut other.transact_mut(), "format", "deckify-engine.yrs/1");
+    meta.insert(&mut other.transact_mut(), "format", "deckify-engine.yrs/2");
     let old = other
         .transact()
         .encode_state_as_update_v1(&yrs::StateVector::default());
     let refused = Replica::join(2, &bytes, &old).err().unwrap();
     assert_eq!(
         refused.to_string(),
-        r#"the saved state has format Some("deckify-engine.yrs/1"), and this engine reads deckify-engine.yrs/2"#
+        r#"the saved state has format Some("deckify-engine.yrs/2"), and this engine reads deckify-engine.yrs/3"#
     );
 }
 
@@ -222,4 +223,66 @@ fn a_state_that_holds_what_no_command_writes_is_reported_not_read_around() {
         created.contains("which is not a layout of this deck"),
         "{created}"
     );
+}
+
+/// Bob's edit moves what Alice has selected. In a text, `[` is where her
+/// selection starts, `]` is where it ends, and `/` is between paragraphs.
+#[test]
+fn a_selection_stays_on_its_characters_when_someone_else_edits() {
+    let place = |marked: &str, mark: char| {
+        let before = marked.split(mark).next().unwrap().replace(['[', ']'], "");
+        let last = before.rsplit('/').next().unwrap().chars().count();
+        json!({"paragraph": format!("{A_BODY}/p:{}", before.matches('/').count()), "offset": last})
+    };
+    let insert = |offset: usize, text: &str| typing(offset, text)[0].clone();
+    let delete = |start: usize, end: usize| json!({"type": "delete_text", "paragraph": format!("{A_BODY}/p:0"), "start": start, "end": end});
+    let split = |offset: usize| json!({"type": "split_paragraph", "at": {"paragraph": format!("{A_BODY}/p:0"), "offset": offset}});
+    let join = json!({"type": "join_paragraphs", "paragraph": format!("{A_BODY}/p:0")});
+    let bold = json!({"type": "format_text", "paragraph": format!("{A_BODY}/p:0"), "start": 0, "end": 5, "bold": true});
+    for (before, edits, after) in [
+        ("[go] go", json!([insert(5, " go")]), "[go] go go"),
+        ("[go] go", json!([insert(0, "go ")]), "go [go] go"),
+        ("[go] go", json!([insert(2, "ne")]), "[go]ne go"),
+        ("[go] go", json!([insert(1, "🙂")]), "[g🙂o] go"),
+        (
+            "[go] go",
+            json!([insert(5, "Y"), insert(0, "X")]),
+            "X[go] goY",
+        ),
+        ("go [go]", json!([bold]), "go [go]"),
+        ("go [go]", json!([split(1)]), "g/o [go]"),
+        ("g[o go]", json!([split(2)]), "g[o/ go]"),
+        ("g[o/g]o", json!([join]), "g[og]o"),
+        ("[go] go", json!([delete(0, 3)]), "[]go"),
+        ("go[]", json!([insert(0, "X")]), "Xgo[]"),
+        ("g[]o", json!([insert(1, "X")]), "g[]Xo"),
+        ("[]go", json!([insert(0, "X")]), "[]Xgo"),
+        ("go/[]", json!([insert(2, "X")]), "goX/[]"),
+    ] {
+        for backward in [false, true] {
+            let mut session = Session::open("contract.pptx", Delivery::AliceFirst);
+            let lines: Vec<String> = (before.replace(['[', ']'], "").split('/'))
+                .map(str::to_string)
+                .collect();
+            let mut batch = vec![delete(0, 3), insert(0, &lines.concat())];
+            if lines.len() > 1 {
+                batch.push(split(lines[0].chars().count()));
+            }
+            apply(&mut session.alice, batch.into());
+            session.sync();
+            let ends = |marked: &str| -> [Point; 2] {
+                let mut ends = [place(marked, '['), place(marked, ']')];
+                if backward {
+                    ends.reverse();
+                }
+                serde_json::from_value(json!(ends)).unwrap()
+            };
+            let held = session.alice.hold(&ends(before)).unwrap().unwrap();
+            apply(&mut session.bob, edits.clone());
+            let deck = session.sync();
+            assert_eq!(text(&deck, A_BODY).join("/"), after.replace(['[', ']'], ""));
+            let now = session.alice.held(&held).unwrap().unwrap();
+            assert_eq!(now, ends(after), "{before} to {after}");
+        }
+    }
 }

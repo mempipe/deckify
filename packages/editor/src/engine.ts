@@ -2,6 +2,7 @@
 // in Node and in the browser; only how the .wasm bytes are obtained differs.
 
 import init, { DeckReplica, initSync, notices, sharedFormat } from "./pkg/deckify_engine_wasm.js";
+import type { Place, Selected } from "./text.ts";
 import type { Command, Deck, NodeId, Refusal } from "./types.ts";
 
 /** What a batch of commands did: what each made, or why the engine refused the whole batch, in its words. */
@@ -18,6 +19,10 @@ export interface DeckShared {
   render(): string[];
   /** A batch of commands as one change: all of them, or none if the engine refuses one. */
   apply(commands: Command[]): Applied;
+  /** Holds a selection by its characters, so `held` can say where it is once the text has changed. Each call replaces the last. */
+  hold(selected: Selected): void;
+  /** Where the selection held last is now. Undefined when its text is gone. */
+  held(): Selected | undefined;
   /** Takes back this person's last change, and nobody else's. False if there is none. */
   undo(): boolean;
   redo(): boolean;
@@ -52,6 +57,13 @@ function shared(replica: DeckReplica): DeckShared {
     inspect: () => JSON.parse(replica.inspect()) as Deck,
     render: () => JSON.parse(replica.render()) as string[],
     apply: (commands) => JSON.parse(replica.apply(JSON.stringify(commands))) as Applied,
+    hold: ({ anchor, focus }) => replica.hold(JSON.stringify([anchor, focus])),
+    held: () => {
+      const held = replica.held();
+      if (!held) return undefined;
+      const [anchor, focus] = JSON.parse(held) as [Place, Place];
+      return { anchor, focus };
+    },
     undo: () => replica.undo(),
     redo: () => replica.redo(),
     save: () => replica.save(),

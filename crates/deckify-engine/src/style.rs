@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use roxmltree::Node;
 
 use crate::compat;
+use crate::state::{Format, Ink};
 use crate::xml::{self, A, P};
 
 /// The properties of a run, from `a:rPr`, `a:endParaRPr` or `a:defRPr`.
@@ -272,6 +273,28 @@ fn flag(node: Node, name: &str) -> Option<bool> {
     node.attribute(name).map(|v| v == "1" || v == "true")
 }
 
+/// The properties a command set on text.
+pub(crate) fn set(format: &Format) -> RunStyle {
+    RunStyle {
+        size: format.size.map(|size| f64::from(size) / 100.0),
+        bold: format.bold,
+        italic: format.italic,
+        underline: format.underline,
+        color: format.color.map(set_color),
+        ..RunStyle::default()
+    }
+}
+
+pub(crate) fn set_color(ink: Ink) -> Color {
+    Color {
+        base: match ink {
+            Ink::Rgb(rgb) => ColorBase::Rgb(rgb),
+            Ink::Theme(theme) => ColorBase::Scheme(theme.name().to_string()),
+        },
+        modifiers: Vec::new(),
+    }
+}
+
 /// A run's properties from `a:rPr`, `a:endParaRPr` or `a:defRPr`.
 pub(crate) fn run(properties: Node) -> RunStyle {
     RunStyle {
@@ -382,10 +405,9 @@ pub(crate) fn color(el: Node) -> Option<Color> {
     Some(Color { base, modifiers })
 }
 
-fn hex(value: &str) -> Option<[u8; 3]> {
-    let n = u32::from_str_radix(value, 16)
-        .ok()
-        .filter(|_| value.len() == 6)?;
+pub(crate) fn hex(value: &str) -> Option<[u8; 3]> {
+    let six = value.len() == 6 && value.bytes().all(|b| b.is_ascii_hexdigit());
+    let n = six.then(|| u32::from_str_radix(value, 16).ok())??;
     Some([(n >> 16) as u8, (n >> 8) as u8, n as u8])
 }
 

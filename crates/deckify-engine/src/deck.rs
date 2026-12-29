@@ -114,6 +114,10 @@ pub struct Slide {
     pub part: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub layout: Option<NodeId>,
+    /// The theme's colours as this slide names them, when it renames them
+    /// itself. Otherwise its layout's or its master's hold.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub theme_colors: Option<Vec<ThemeSwatch>>,
     pub shapes: Vec<Shape>,
     #[serde(skip)]
     #[cfg_attr(feature = "schema", schemars(skip))]
@@ -137,7 +141,104 @@ pub struct Master {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub theme: Option<NodeId>,
     pub layouts: Vec<NodeId>,
+    /// The theme's colours as this master names them.
+    pub theme_colors: Vec<ThemeSwatch>,
     pub shapes: Vec<Shape>,
+}
+
+/// A colour of the deck's theme, as text names it. A master says which of
+/// its theme's colours each one is.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ThemeColor {
+    /// The first background colour.
+    Bg1,
+    /// The first text colour.
+    Tx1,
+    Bg2,
+    Tx2,
+    Accent1,
+    Accent2,
+    Accent3,
+    Accent4,
+    Accent5,
+    Accent6,
+    /// The colour of a link.
+    Hlink,
+    /// The colour of a link that was followed.
+    FolHlink,
+}
+
+impl ThemeColor {
+    pub const ALL: [ThemeColor; 12] = [
+        ThemeColor::Bg1,
+        ThemeColor::Tx1,
+        ThemeColor::Bg2,
+        ThemeColor::Tx2,
+        ThemeColor::Accent1,
+        ThemeColor::Accent2,
+        ThemeColor::Accent3,
+        ThemeColor::Accent4,
+        ThemeColor::Accent5,
+        ThemeColor::Accent6,
+        ThemeColor::Hlink,
+        ThemeColor::FolHlink,
+    ];
+
+    /// The colour's name in a file.
+    pub fn name(&self) -> &'static str {
+        match self {
+            ThemeColor::Bg1 => "bg1",
+            ThemeColor::Tx1 => "tx1",
+            ThemeColor::Bg2 => "bg2",
+            ThemeColor::Tx2 => "tx2",
+            ThemeColor::Accent1 => "accent1",
+            ThemeColor::Accent2 => "accent2",
+            ThemeColor::Accent3 => "accent3",
+            ThemeColor::Accent4 => "accent4",
+            ThemeColor::Accent5 => "accent5",
+            ThemeColor::Accent6 => "accent6",
+            ThemeColor::Hlink => "hlink",
+            ThemeColor::FolHlink => "folHlink",
+        }
+    }
+
+    pub fn named(name: &str) -> Option<ThemeColor> {
+        Self::ALL.into_iter().find(|color| color.name() == name)
+    }
+}
+
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ThemeSwatch {
+    pub theme: ThemeColor,
+    /// As six hexadecimal digits.
+    pub rgb: String,
+}
+
+/// How text looks, from its own properties, its layout, its master and the
+/// theme.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct TextFormatting {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub bold: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub italic: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub underline: bool,
+    /// In points, before any scale that shrinks the text to fit its shape.
+    pub size: f64,
+    /// The colour it is drawn in, as six hexadecimal digits.
+    pub color: String,
+    /// The theme's colour it takes, when it takes one unchanged.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub theme_color: Option<ThemeColor>,
+    /// Whether it is in a link, which is drawn underlined and in the theme's
+    /// link colour whatever is set on it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub link: bool,
 }
 
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -153,6 +254,10 @@ pub struct Layout {
     pub kind: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub master: Option<NodeId>,
+    /// The theme's colours as this layout names them, when it renames them
+    /// itself.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub theme_colors: Option<Vec<ThemeSwatch>>,
     pub shapes: Vec<Shape>,
 }
 
@@ -272,6 +377,15 @@ pub struct Paragraph {
     /// unknown markup is one U+FFFC.
     pub text: String,
     pub inlines: Vec<Inline>,
+    /// How text typed into the paragraph would look, when it is empty.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub formatting: Option<TextFormatting>,
+    /// Whose properties an empty line above the paragraph's text takes, with
+    /// what commands set, and the same for one below it. An empty paragraph's
+    /// own are both.
+    #[serde(skip)]
+    #[cfg_attr(feature = "schema", schemars(skip))]
+    pub(crate) beside: [(crate::state::Basis, crate::state::Format); 2],
     #[serde(skip)]
     #[cfg_attr(feature = "schema", schemars(skip))]
     pub(crate) span: crate::state::Span,
@@ -299,6 +413,15 @@ pub struct Inline {
     /// markup.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub text: String,
+    /// How a run or a field on a slide looks. For a line break or other
+    /// markup, how text typed after it would look. Markup the engine does not
+    /// know leaves out what commands set there.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub formatting: Option<TextFormatting>,
+    /// What commands set, over the properties it takes.
+    #[serde(skip)]
+    #[cfg_attr(feature = "schema", schemars(skip))]
+    pub(crate) format: crate::state::Format,
     /// Whose properties the inline takes.
     #[serde(skip)]
     #[cfg_attr(feature = "schema", schemars(skip))]

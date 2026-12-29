@@ -75,6 +75,7 @@ fn every_deck_takes_each_kind_of_edit_it_allows() {
             }
             let mut shapes = Vec::new();
             walk(&slide.shapes, &mut shapes);
+            let mut formats = Vec::new();
             for shape in shapes {
                 let editable = shape.support == deckify_engine::Support::Editable;
                 if let Some(frame) = shape.frame.filter(|_| editable) {
@@ -94,6 +95,10 @@ fn every_deck_takes_each_kind_of_edit_it_allows() {
                         {"type": "insert_text", "at": {"paragraph": paragraph.id, "offset": len / 2}, "text": "édit 🙂"},
                         {"type": "split_paragraph", "at": {"paragraph": paragraph.id, "offset": len / 2}},
                     ]));
+                    formats.extend([
+                        json!({"type": "format_text", "paragraph": paragraph.id, "start": 0, "end": len, "bold": true, "italic": false, "underline": true, "size": 21.5, "color": {"theme": "accent3"}}),
+                        json!({"type": "format_text", "paragraph": paragraph.id, "start": len / 2, "end": len, "bold": false, "color": {"rgb": "12AB34"}}),
+                    ]);
                     if len > 0 {
                         edits.push(json!([{"type": "delete_text", "paragraph": paragraph.id, "start": 0, "end": len}]));
                     }
@@ -104,6 +109,7 @@ fn every_deck_takes_each_kind_of_edit_it_allows() {
                     );
                 }
             }
+            edits.push(json!(formats));
             edits.push(json!([{"type": "move_slide", "slide": slide.id, "after": deck.slides.last().unwrap().id}]));
             edits.push(json!([{"type": "delete_slide", "slide": slide.id}]));
         }
@@ -125,33 +131,37 @@ fn every_deck_takes_each_kind_of_edit_it_allows() {
             let exported = session.export();
             let again = Session::open(&exported);
             let (before, after) = (session.deck(), again.deck());
-            let texts = |deck: &deckify_engine::Deck| -> Vec<String> {
-                let json = serde_json::to_value(deck).unwrap();
-                let mut out = Vec::new();
-                fn collect(value: &serde_json::Value, out: &mut Vec<String>) {
-                    match value {
-                        serde_json::Value::Object(map) => {
-                            if let (Some(text), Some(_)) =
-                                (map.get("text").and_then(|t| t.as_str()), map.get("inlines"))
-                            {
-                                out.push(text.to_string());
-                            }
-                            map.values().for_each(|v| collect(v, out));
-                        }
-                        serde_json::Value::Array(list) => list.iter().for_each(|v| collect(v, out)),
-                        _ => {}
-                    }
-                }
-                collect(&json["slides"], &mut out);
-                out
-            };
-            assert_eq!(
-                texts(&before),
-                texts(&after),
-                "{name}: {edit}: the export reads differently"
-            );
+            for (before, after) in before.slides.iter().zip(&after.slides) {
+                let (before, after) = (looks(&before.shapes), looks(&after.shapes));
+                assert!(
+                    before == after,
+                    "{name}: {edit}: the export reads differently: {before:#?} {after:#?}"
+                );
+            }
             assert_eq!(before.slides.len(), after.slides.len(), "{name}: {edit}");
         }
         assert!(applied > 0, "{name}: every edit was refused");
     }
+}
+
+/// Each paragraph's text, with how each stretch of it looks.
+fn looks(shapes: &[deckify_engine::Shape]) -> Vec<(String, Vec<(String, serde_json::Value)>)> {
+    let mut out = Vec::new();
+    for shape in shapes {
+        for paragraph in shape.text.iter().flat_map(|body| &body.paragraphs) {
+            let end = serde_json::to_value(&paragraph.formatting).unwrap();
+            let mut stretches = vec![(String::new(), end)];
+            for inline in &paragraph.inlines {
+                // A run that holds no text is not written again.
+                let look = serde_json::to_value(&inline.formatting).unwrap();
+                match stretches.last_mut() {
+                    Some((text, last)) if *last == look => text.push_str(&inline.text),
+                    _ => stretches.push((inline.text.clone(), look)),
+                }
+            }
+            out.push((paragraph.text.clone(), stretches));
+        }
+        out.extend(looks(&shape.children));
+    }
+    out
 }
