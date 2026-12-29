@@ -72,10 +72,13 @@ Enter inside a line leaves each half with its own ranges. Joining an empty line 
 
 **The look is the whole look of one piece of text: what the file set and what commands set.** The range names the source text whose properties the line takes, so its font and language go on too.
 
-- **Properties the file states for the line's end come first,** as 00001 D6 says, with what commands set on the last of the text over them. An export writes that on the line's end too (D4). They come first even when they set only a language, or nothing.
+- **Properties the file states for the line's end come first,** as 00001 D6 says, with what commands set on the last text that is not a link over them. An export writes that on the line's end too (D4). They come first even when they set only a language, or nothing.
 - **A link does not go on to an empty line,** so that Enter does not make more text a link. The line looks as the nearest text that is not a link, and is plain when all of it is one. A link the file sets on the line's end itself does go on. No sample deck has one.
 
-So Enter gives the same line before a deck is saved and after it is opened again.
+So pressing Enter in a line gives the same result before a deck is saved and after it is opened again. Two rare cases differ:
+
+- **The formatted end of a line is deleted, then Enter pressed.** Before a save, the formatting goes with the text. After one it is on the line's end, and the new line has it, as in PowerPoint. Keeping it before a save too would need the line's end to hold formatting of its own in the shared state.
+- **Enter is pressed twice before a link, inside a range that holds the link.** The empty line between is formatted before a save and plain after it.
 
 PowerPoint 16.118, driven by AppleScript, gave the same results for a line added at the end or the start of a line, and for a cleared line, with two exceptions. It carries a link on, and a cleared line with no end properties took the last text's look, not the first's. The Return key itself was not tried.
 
@@ -95,7 +98,7 @@ A formatted run gets its own copy of its source properties, with the values that
 | Colour | One `a:solidFill` in place of whatever stated the text's fill. A theme colour is an `a:schemeClr`, so it follows the theme |
 
 - **A line break and a field in the range are formatted too.** A break's size sets how tall its line is in PowerPoint. The drawing does not show that, except in an empty line. A field shows text. Markup the engine does not model is left as it is.
-- **A paragraph's end properties take what commands set on the last of its text,** when the file states them. They say how the next line looks (D3). PowerPoint does the same. A paragraph with text gets none that the file did not state. An empty one gets them, because they are all it shows.
+- **A paragraph's end properties take what commands set on the last of its text that is not a link,** when the file states them. They say how the next line looks (D3). PowerPoint does the same, and counts a link too. A paragraph with text gets none that the file did not state. An empty one gets them, because they are all it shows.
 - **A paragraph no command reached is still copied as it was.**
 - **Text whose fill is stated inside alternate content cannot be edited,** under 00014 D8. Writing a colour would drop the markup around the old one, and anything else in it. No sample deck has such text.
 
